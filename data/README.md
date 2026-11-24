@@ -1,8 +1,7 @@
 # Data
 
-This folder holds the raw source downloads, the extracted records with their embeddings, and small reference files.
-The SQLite store described in [docs/04](../docs/04-data-model.md) is not built yet.
-The staged records are the input it will be loaded from.
+This folder holds the raw source downloads, the extracted records with their embeddings, the curated files, small reference files, and the SQLite store built from them.
+The store's tables are described in [docs/04](../docs/04-data-model.md).
 
 ## Layout
 
@@ -12,7 +11,10 @@ The staged records are the input it will be loaded from.
 | `staging/<source>/records.jsonl` | One extracted record per line, cleaned but not yet normalized into the store schema |
 | `staging/<source>/embeddings.npy` | A float32 matrix of unit-length vectors. Row i is the embedding of line i of `records.jsonl`. |
 | `staging/<source>/manifest.json` | The snapshot used, the record count, and the embedding model, size, and text format |
-| `reference/borough_boundaries.geojson` | NYC borough boundaries with water areas included, from NYC Open Data dataset `wh2p-dxnf`, used to place events by coordinates |
+| `curated/neighborhoods.csv` | The 33 community districts in Manhattan and Brooklyn that serve as neighborhoods, with display names |
+| `curated/place_aliases.csv` | Neighborhood names and landmarks that users type, each mapped to a neighborhood |
+| `reference/community_districts.geojson` | NYC community district boundaries with water areas included, from NYC Open Data dataset `6ak9-vek3`, plus each district's land centroid from dataset `5crt-au7u`. Used to place records by coordinates and to find their borough. |
+| `planner.db` | The store, built from `staging/` and `curated/`. It is not committed, because it can be rebuilt in under a second with no API key. |
 
 ## Sources in the current build
 
@@ -21,19 +23,21 @@ Fetched on 2026-11-24, New York time.
 | Source | Records | What a record is |
 |---|---|---|
 | `wikivoyage` | 335 venues | A "see" or "do" listing from the 23 Manhattan and Brooklyn district articles and the two borough articles. A venue listed on several pages is kept once, from the most specific page. |
-| `nyc_parks` | 216 events | One event occurrence from the NYC Parks events feed, which reaches about two weeks ahead. Events placed outside Manhattan and Brooklyn are dropped. |
-| `nyc_permitted_events` | 154 events | One date of a permitted public event: street events, farmers markets, plaza events, parades, open streets, and block parties. Sports permits, film shoots, and other non-public types are dropped. |
+| `nyc_parks` | 196 events | One event occurrence from the NYC Parks events feed, which reaches about two weeks ahead. Cancelled events, online events, and events placed outside Manhattan and Brooklyn are dropped. |
+| `nyc_permitted_events` | 67 events | One date of a permitted public event: farmers markets, plaza events, parades, open streets, and block parties. Street events, sports permits, film shoots, other non-public types, and permits longer than 24 hours are dropped. |
 
 ## Rebuilding
 
 ```bash
 python -m planner.ingest.run --source all
 python -m planner.ingest.run --source nyc_parks --snapshot data/snapshots/nyc_parks/2026-11-24.json.gz
+python -m planner.ingest.load
 ```
 
 The first command fetches every source again and writes new snapshots.
 The second rebuilds one source from a saved snapshot without fetching.
-Embedding new text needs `GEMINI_API_KEY`.
+The third loads every staged source and the curated files into `planner.db`.
+Embedding new text needs `GEMINI_API_KEY`, and loading does not.
 A record whose embedding text has not changed reuses its stored vector, so a rebuild only pays for new or edited text.
 
 ## Record fields
@@ -43,7 +47,7 @@ A record whose embedding text has not changed reuses its stored vector, so a reb
 | `record_id` | `<source>:<source_id>`, stable across fetches |
 | `kind` | `venue` or `event` |
 | `title`, `description` | Cleaned of markup, URLs, and control characters |
-| `category_hint` | The source's own label, such as a Wikivoyage section heading, a Parks category, or a permit type. Mapping to the fixed category list is a later step. |
+| `category_hint` | The source's own label, such as a Wikivoyage section heading, a Parks category, or a permit type. The load maps it to the fixed category list with the tables in `planner/ingest/categories.py`. |
 | `tags` | The source's extra labels, when it has any |
 | `location_text`, `lat`, `lon` | As the source gave them |
 | `borough` | `manhattan`, `brooklyn`, or null when it could not be determined |
@@ -51,26 +55,48 @@ A record whose embedding text has not changed reuses its stored vector, so a reb
 | `start`, `end` | Local New York time as `YYYY-MM-DDTHH:MM`, for events |
 | `url` | The venue's or event's own page |
 | `source_url` | Where the record came from. For Wikivoyage it is a permanent link to the exact page revision. |
-| `details` | Source-specific fields, such as Wikivoyage's `price_text`, `hours_text`, and `lastedit`, or how a Parks event's borough was found |
+| `details` | Source-specific fields, such as Wikivoyage's `price_text`, `hours_text`, and `lastedit`, a permitted event's `community_board`, or how a Parks event's borough was found |
 | `embedding_text` | The exact text that was embedded |
 | `embedding_sha256` | A hash of the model, the size, and the text, used to reuse vectors |
+
+A new source joins the store by writing these three staging files and adding a category table for its labels.
+The load does the rest: placement, plan dates, drop-in events, deduplication, and upserts.
+
+## The store
+
+The 2026-11-24 build holds 259 events and 313 venues.
+
+| Count | What |
+|---|---|
+| 192 | Parks events. 4 have no coordinates and no park id, so they cannot be placed and are skipped. |
+| 67 | Permitted events, placed by their community board |
+| 64 | Events longer than 3 hours, loaded as drop-in events, mostly farmers markets |
+| 313 | Wikivoyage venues, all with `visitable` set to 0. 22 have no coordinates and are skipped. |
+| 0 | Visitable venues. These come only from the curated venue file, which is not written yet. |
+
+Until curated venues exist, `search_events` returns events only.
+With a 10:00 to 21:00 window from Midtown, most dates from Nov 24 to Dec 8 have 9 to 16 candidates, about half of them fitness classes, and Saturday Dec 5 has 29.
+After Dec 8 the Parks feed has not published yet, so those dates have almost nothing.
 
 ## Embeddings
 
 - Model: `gemini-embedding-2` at 768 dimensions.
 - Documents are embedded as `title: {title} | text: {category}. {tags}. {description}`.
-- Queries must be embedded as `task: search result | query: {query}`, through `planner.ingest.embed.embed_queries`, or the scores are not comparable.
+- Queries must be embedded as `task: search result | query: {query}`, through `planner.embeddings.embed_queries`, or the scores are not comparable.
 - Both formats follow Google's guidance for retrieval with this model.
+- The store keeps each query vector in `embedding_cache`, so a repeated interest costs no API call.
 
 ## Known gaps
 
 - Wikivoyage prices and hours are free text written by volunteers.
   Most listings have no edit date or one from before 2022.
   They are leads for the checking pass, never prices to quote.
+- 209 of the 313 Wikivoyage venues are in the `other` category, mostly landmarks and sights, because the fixed list has no category for them.
 - 22 Wikivoyage venues have no coordinates.
 - Permitted events have no description and no coordinates, and their titles are often terse.
   The "Special Event" type has 1,434 rows in Manhattan and Brooklyn, mostly private park permits, and is left out until someone filters it by hand.
-- 4 Parks events have neither a park id nor coordinates, so their borough is null.
+- 4 Parks events have neither a park id nor coordinates, so their borough is null and the load skips them.
+- No source gives a price, so every event's price is unknown.
 - A recurring event has one record per date, so the same title can fill a raw similarity ranking.
   Retrieval filters by date first, which removes most of this.
 
@@ -78,5 +104,6 @@ A record whose embedding text has not changed reuses its stored vector, so a reb
 
 - Wikivoyage text is available under CC BY-SA 4.0.
   Any description shown to users must credit Wikivoyage and link to `source_url`.
-- The permitted events dataset and the borough boundaries come from NYC Open Data, under the city's terms of use.
+- The neighborhood names and aliases come from Wikipedia's lists of community boards, under CC BY-SA 4.0, with the exact revision in each row's `source_url`.
+- The permitted events dataset and the community district boundaries come from NYC Open Data, under the city's terms of use.
 - The terms for the NYC Parks events feed have not been read yet, which is an open point in [docs/06](../docs/06-data-pipeline.md#9-open-points-for-the-data-owner).

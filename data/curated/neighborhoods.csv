@@ -1,0 +1,34 @@
+id,district,name,borough,source_url,verified_at
+mn-01,101,Financial District and Tribeca,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-02,102,Greenwich Village and SoHo,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-03,103,Lower East Side and East Village,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-04,104,Chelsea and Hell's Kitchen,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-05,105,Midtown,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-06,106,Murray Hill and Turtle Bay,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-07,107,Upper West Side,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-08,108,Upper East Side,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-09,109,Morningside Heights and Hamilton Heights,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-10,110,Central Harlem,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-11,111,East Harlem,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-12,112,Washington Heights and Inwood,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+mn-64,164,Central Park,manhattan,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Manhattan&oldid=1323545286,2026-11-24
+bk-01,301,Williamsburg and Greenpoint,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-02,302,Downtown Brooklyn and DUMBO,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-03,303,Bedford-Stuyvesant,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-04,304,Bushwick,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-05,305,East New York,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-06,306,Park Slope and Carroll Gardens,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-07,307,Sunset Park and Windsor Terrace,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-08,308,Crown Heights and Prospect Heights,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-09,309,Prospect Lefferts Gardens,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-10,310,Bay Ridge and Dyker Heights,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-11,311,Bensonhurst and Bath Beach,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-12,312,Borough Park and Kensington,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-13,313,Coney Island and Brighton Beach,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-14,314,Flatbush and Midwood,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-15,315,Sheepshead Bay,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-16,316,Brownsville,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-17,317,East Flatbush,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-18,318,Canarsie and Marine Park,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-55,355,Prospect Park,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24
+bk-56,356,Gateway National Recreation Area,brooklyn,https://en.wikipedia.org/w/index.php?title=Community_boards_of_Brooklyn&oldid=1378556874,2026-11-24

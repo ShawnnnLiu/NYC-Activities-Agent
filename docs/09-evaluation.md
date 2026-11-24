@@ -84,7 +84,7 @@ One JSON file per case in `eval/cases/`.
     "outcome": "valid_plan",
     "dates": ["2026-12-05"],
     "budget_cents": 15000,
-    "start_neighborhood_id": "mn-midtown",
+    "start_neighborhood_id": "mn-05",
     "eligibility": ["student"]
   }
 }

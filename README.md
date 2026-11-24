@@ -3,7 +3,9 @@
 An agent that turns a free-text request into a validated, priced itinerary for one to three dates in Manhattan and Brooklyn.
 It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 
-**Status on 2026-11-23:** the first piece of code is in: `planner/ingest` downloads the sources and embeds them, and [data/README.md](data/README.md) describes the result.
+**Status on 2026-11-24:** ingest and retrieval are in.
+`planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, and `planner/tools/search_events.py` returns the ranked candidates for a date.
+[data/README.md](data/README.md) describes the data and how thin it still is.
 The agent itself is not built yet.
 Run instructions will replace this notice once it is, because the course requires a README that explains how to run the agent.
 
@@ -12,6 +14,7 @@ To work on the code:
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+python -m planner.ingest.load
 python -m pytest
 ```
 

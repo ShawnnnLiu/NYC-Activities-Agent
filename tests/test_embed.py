@@ -1,6 +1,7 @@
 import numpy as np
 
 from planner.config import EMBED_DIMENSIONS
+from planner import embeddings
 from planner.ingest import embed
 from planner.ingest.records import StagedRecord
 
@@ -68,12 +69,12 @@ def test_document_text_with_empty_body():
 
 
 def test_query_text():
-    assert embed.query_text("jazz") == "task: search result | query: jazz"
+    assert embeddings.query_text("jazz") == "task: search result | query: jazz"
 
 
 def test_embed_records_reuses_vectors_and_embeds_each_new_text_once():
     kept = make_record("Kept", "Unchanged.")
-    kept_hash = embed.text_hash(embed.document_text(kept))
+    kept_hash = embeddings.text_hash(embed.document_text(kept))
     previous_vector = np.zeros(EMBED_DIMENSIONS, dtype=np.float32)
     previous_vector[0] = 1.0
     records = [kept, make_record("New", "Same text."), make_record("New", "Same text.")]

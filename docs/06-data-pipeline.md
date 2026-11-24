@@ -52,11 +52,16 @@ The permitted-events dataset still fits that wording, and the Parks feed is the 
 - It has 6,769 rows citywide, of which 2,353 are in Manhattan and 1,987 in Brooklyn.
 - 61 percent of the rows are sports field permits, typed "Sport - Youth" and "Sport - Adult".
   These are not public events and must be filtered out.
-- Useful types: "Street Event", "Farmers Market", "Plaza Event", "Plaza Partner Event", "Open Street Partner Event", "Parade", "Block Party", and a hand-checked subset of "Special Event".
-- Types to drop: the two sport types, "Production Event", "Theater Load in and Load Outs", "Religious Event", "Sidewalk Sale".
+- Kept types: "Farmers Market", "Plaza Event", "Plaza Partner Event", "Open Street Partner Event", "Parade", and "Block Party".
+  A hand-checked subset of "Special Event" could be added later.
+- Types to drop: the two sport types, "Production Event", "Theater Load in and Load Outs", "Religious Event", "Sidewalk Sale", and "Street Event".
+- "Street Event" was dropped on 2026-11-24.
+  In the 2026-11-24 snapshot, nearly all of its 82 rows in Manhattan and Brooklyn were health outreach vans, food pantries, store displays, beverage carts, and corporate permits.
+  The few real activities among them, such as a tree lighting, are one-off events that the special-events sources cover.
+- A permit that spans more than 24 hours is dropped, because those are installations and displays, not events with a time.
 - Fields: an id, a name, start and end date-times, the agency, the type, the borough, a location as text, and a community board.
 - It has no price, no coordinates, and no description.
-  The neighborhood has to come from the location text or the community board.
+  The neighborhood comes from the community board, which matches the community districts the store uses as neighborhoods.
 - Rows can be dated more than a year ahead, so always filter by date.
 
 **NYC Parks events feed**
@@ -69,6 +74,9 @@ The permitted-events dataset still fits that wording, and the Parks feed is the 
   It has to be fetched within two weeks of the dates being planned.
 - The largest categories were fitness classes.
   The more distinctive ones for this project are art, history, nature, tours, and waterfront.
+- The feed marks a cancellation only in the title, which starts with "CANCELED:".
+  Those events are dropped, 30 in the 2026-11-24 snapshot, 17 of them in Manhattan and Brooklyn.
+- Events tagged "Virtual/Online Events" are dropped, because there is nowhere to go.
 - The site's terms for using this feed have not been read yet.
 
 ### 2.3 Niche sources (Decided as optional)
@@ -137,24 +145,32 @@ python -m planner.ingest.run --source nyc_parks
 python -m planner.ingest.run --source curated
 ```
 
-Each run writes one row to `ingest_runs` with its counts, so the team can see what a run changed.
-A run is safe to repeat: rows are matched on the source and the source's own event id, and updated in place.
+As built on 2026-11-24, this is two steps.
+`python -m planner.ingest.run` fetches a source, saves the snapshot, extracts records, and embeds them into `data/staging/<source>/`.
+`python -m planner.ingest.load` loads every staged source and the curated files into the store, and needs no API key.
+The load does the placement, plan dates, categories, and deduplication, so a teammate's source only has to write staging files in the same format and add a category table in `planner/ingest/categories.py`.
+
+Each load writes one row per source to `ingest_runs` with its counts, so the team can see what a load changed.
+A load is safe to repeat: rows are matched on the source and the source's own id, and updated in place, so an unchanged event keeps its id.
+A row whose source no longer stages it, such as a cancelled event, is deleted.
+The whole load is one transaction, so a failed load leaves the store as it was.
 
 ## 5. Normalization (Proposed)
 
 | Topic | Rule |
 |---|---|
 | Area | Keep only Manhattan and Brooklyn |
-| Neighborhood | From coordinates when present, else from a matched venue, else from an alias found in the location text. An event that cannot be placed is skipped and counted. |
+| Neighborhood | The community district that contains the coordinates, else the first community board the source names. An item that cannot be placed, or falls outside Manhattan and Brooklyn, is skipped and counted. |
 | Plan date | An event that starts before 05:00 belongs to the previous plan date, with 1440 added to its minutes |
-| End time | When the source gives none, use a default length for the category and set `end_estimated` |
+| End time | When the source gives none, use a default length and set `end_estimated`. The default is 120 minutes for every category until a source needs it. |
 | Multi-day events | One row per date |
+| Drop-in events | An event longer than 3 hours becomes a drop-in event with a 60-minute visit, see [04](04-data-model.md#24-events) |
 | Price | Stored only when the source states it. A missing price is null, never 0. A source-wide default, such as "all events from this source are free", is allowed only with a cited page saying so. |
 | Price ranges | The low end goes to `list_price_cents` and the high end to `price_max_cents` |
-| Category | One mapping table per source into the fixed list in [04](04-data-model.md#210-categories) |
+| Category | One mapping table per source into the fixed list in [04](04-data-model.md#210-categories). The first of the source's labels that the table knows decides it, and an item with no known label gets `other`. |
 | Minimum age | From the source when present. Every `nightlife` item gets 21 unless the source states a different limit. |
 | Text | Strip HTML, URLs, and control characters, collapse whitespace, cap the title at 120 characters and the summary at 300. Raw page text is never stored. |
-| Suspicious text | A title or summary that matches instruction-like patterns is quarantined: the event is skipped and logged for review |
+| Suspicious text | A title or summary that matches instruction-like patterns is quarantined: the event is skipped and logged for review. Not built yet. |
 | Deduplication | The key is the normalized title, the plan date, the start hour, and the neighborhood. On a match, keep the row from the higher-priority source and fill its empty fields from the other. |
 | Source priority | Curated, then Ticketmaster, then Parks, then permitted events, then niche snapshots |
 | Provenance | Every row keeps its source, source id, source URL, and fetch time |
@@ -183,8 +199,9 @@ The fare is read from the official fare page, stored in the table with its date,
 - A document is embedded as `title: {title} | text: {category}. {tags}. {description}`, and a query as `task: search result | query: {query}`, following Google's retrieval guidance for this model.
   The two formats must always be used together.
 - Rows are embedded at ingest, in batches of at most 100, and only when their text is new or changed.
-- Until the store is built, records and their vectors are staged in `data/staging/<source>/`, as described in [data/README.md](../data/README.md).
-- Query-side embeddings go through `embedding_cache`.
+- Records and their vectors are staged in `data/staging/<source>/`, as described in [data/README.md](../data/README.md), and the load copies the vectors into the store.
+- Query-side embeddings go through `embedding_cache`, using `planner.embeddings.embed_queries`, which the request side shares with ingest.
+  On the request side it retries a rate-limit or server error twice, after 1 and 2 seconds, and ingest waits longer.
 
 ## 8. Freshness and snapshots (Decided in outline)
 
@@ -198,7 +215,7 @@ The fare is read from the official fare page, stored in the table with its date,
 
 1. Confirm the Ticketmaster key works and how many NYC events a two-week window returns.
 2. Read the terms for the Parks feed.
-3. Decide which permitted-event types to keep, and whether "Special Event" is worth a hand filter.
+3. Decide whether "Special Event" is worth a hand filter. The other permitted-event types were settled on 2026-11-24, see 2.2.
 4. Decide how events from sources with no price field are priced: unknown, or a cited source-wide rule.
 5. Write the venue list and the discount rules, with a source and a verified date on every row.
 6. Choose the travel time method and measure its error.
