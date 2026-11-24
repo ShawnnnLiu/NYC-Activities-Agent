@@ -63,6 +63,7 @@ Other venues only host events.
 | `source` | TEXT | Where the row came from |
 | `source_url` | TEXT | The page the admission and hours were read from |
 | `verified_at` | TEXT | Date a person or the pipeline last confirmed the row |
+| `embedding` | BLOB, nullable | 768 float32 values, required when `visitable` is 1, so venue visits can be ranked by interest like events |
 
 `venue_hours` has one row per venue per weekday it is open.
 

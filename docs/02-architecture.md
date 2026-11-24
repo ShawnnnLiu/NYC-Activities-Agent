@@ -52,7 +52,7 @@ It reuses the stack that already passed in-person grading for HW3, where a clean
 | Language | Python 3.11 or newer | Matches HW3 and the course examples | None |
 | Orchestration runtime | Plain Python: one function per node over a typed turn state | The flow is a fixed pipeline with one loop, so a framework adds a dependency without removing code. Explicit nodes are easy to test and to draw. | LangGraph, if the team wants its built-in graph export and checkpointing |
 | Model | Gemini Flash family through `google-genai`, with a lite tier for short classification calls and the main tier for extraction and selection | The course names Gemini Flash as sufficient and HW3 already has a tested client | A free OpenRouter model behind the same client interface |
-| Embeddings | `gemini-embedding-001` at 768 dimensions, stored in the events table | One API key for graders. 768 dimensions keeps the zip small, where HW3's 3,072 dimensions made it 27 MB. | A local embedding model, which was too slow and memory-hungry in HW3 |
+| Embeddings | `gemini-embedding-2` at 768 dimensions, stored with each event and venue | One API key for graders. Google's newer stable model, free on the free tier, and normalized at 768 dimensions. 768 dimensions keeps the zip small, where HW3's 3,072 dimensions made it 27 MB. | `gemini-embedding-001`, the older text-only model. A local embedding model, which was too slow and memory-hungry in HW3. |
 | Vector search | Brute-force cosine in `numpy` over the rows that survive the SQL filters | A few thousand events at most, so there is no separate vector database to keep in sync | sqlite-vec |
 | Store | One SQLite file through the standard library `sqlite3` module | Decided. Graders run the zip from a README with no services to start. | None |
 | Data contracts | Pydantic models, shared by the tools, the orchestrator, and the API | One definition gives validation, the JSON schema for model output, and the API types | Hand-written dicts |
@@ -160,6 +160,8 @@ NYC-Activities-Agent/
 | `data/planner.db` | The store. It ships in the zip so graders need no ingest step. |
 | `data/curated/` | Hand-maintained CSV files, each row with a source and a verified date |
 | `data/snapshots/` | Raw source responses per ingest run, kept so a run can be reproduced |
+| `data/staging/` | Extracted records and their embeddings per source, the input the store is loaded from |
+| `data/reference/` | Small fixed files the pipeline needs, such as the borough boundaries |
 
 ## 4. Configuration (Proposed)
 
@@ -173,7 +175,7 @@ All settings are read once in `planner/config.py` from environment variables wit
 | `PLANNER_TODAY` | unset | A date such as `2026-12-05`. When set, it replaces the real date everywhere. Used for evaluation and demo rehearsal. |
 | `MODEL_LITE` | to confirm | Short classification calls |
 | `MODEL_MAIN` | to confirm | Extraction, selection, question answering |
-| `MODEL_EMBED` | `gemini-embedding-001` | Interest and event embeddings |
+| `MODEL_EMBED` | `gemini-embedding-2` | Interest, event, and venue embeddings |
 | `LLM_CACHE` | unset | Path to a reply cache. Set only by the evaluation scripts. |
 
 The numeric limits live in the same file and are listed in [03](03-orchestration.md#8-limits-proposed).
