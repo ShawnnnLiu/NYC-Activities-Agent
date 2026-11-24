@@ -248,6 +248,15 @@ def test_no_interests_alternates_categories_cheapest_first(connection):
     assert embedder.calls == []
 
 
+def test_candidates_carry_the_image_url(connection):
+    pictured = add_event(connection, "Pictured", axis_vector(JAZZ_AXIS), image_url="https://example.org/p.jpg")
+    plain = add_event(connection, "Plain", axis_vector(JAZZ_AXIS))
+    images = {}
+    for candidate in search_events(connection, request()).candidates:
+        images[candidate.candidate_id] = candidate.image_url
+    assert images == {pictured: "https://example.org/p.jpg", plain: None}
+
+
 def test_unknown_start_neighborhood_is_rejected(connection):
     with pytest.raises(ValueError):
         search_events(connection, request(start_neighborhood_id="mn-99"), FakeEmbedder())

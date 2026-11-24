@@ -86,7 +86,7 @@ def test_events_before_five_in_the_morning_belong_to_the_previous_plan_date():
 
 
 def test_missing_end_uses_the_default_length_and_bad_times_are_skipped():
-    plan_date, start_min, end_min, end_estimated = load.event_times(make_record("1", end=None))
+    _plan_date, start_min, end_min, end_estimated = load.event_times(make_record("1", end=None))
     assert (end_min - start_min, end_estimated) == (load.DEFAULT_EVENT_MIN, 1)
     with pytest.raises(load.Skip, match="end_before_start"):
         load.event_times(make_record("2", end="2026-12-05T12:00"))
@@ -117,6 +117,31 @@ def test_long_events_become_drop_in_visits():
     assert class_row["category"] == "outdoors"
     assert class_row["date"] == "2026-12-05"
     assert class_row["dedupe_key"] == "winter-tree-id|2026-12-05|13|mn-05"
+
+
+def test_an_image_from_a_merged_duplicate_fills_the_kept_row():
+    districts = neighborhood_by_district()
+    parks = load.event_row(make_record("1"), unit_vector(0), districts)
+    permitted_record = make_record("2", source="nyc_permitted_events", category_hint="Parade", image_url="https://example.org/a.jpg")
+    permitted = load.event_row(permitted_record, unit_vector(1), districts)
+    kept, _merged_away = load.merge_duplicates([permitted, parks])
+    assert kept[0]["source"] == "nyc_parks"
+    assert kept[0]["image_url"] == "https://example.org/a.jpg"
+
+
+def test_an_older_store_gains_the_image_columns(tmp_path):
+    old_schema_lines = []
+    for line in db.SCHEMA_PATH.read_text(encoding="utf-8").splitlines():
+        if "image_url" not in line:
+            old_schema_lines.append(line)
+    connection = db.connect(tmp_path / "old.db")
+    connection.executescript("\n".join(old_schema_lines))
+    assert "image_url" not in db.column_names(connection, "events")
+    db.create_schema(connection)
+    for table in ("venues", "events"):
+        assert "image_url" in db.column_names(connection, table)
+    db.create_schema(connection)
+    connection.close()
 
 
 def test_duplicates_keep_the_higher_priority_source_and_fill_its_gaps():

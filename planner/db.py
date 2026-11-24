@@ -4,6 +4,7 @@ from pathlib import Path
 from planner import config
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+ADDED_COLUMNS = [("venues", "image_url", "TEXT"), ("events", "image_url", "TEXT")]
 
 
 def connect(path=None):
@@ -15,6 +16,21 @@ def connect(path=None):
     return connection
 
 
+def column_names(connection, table):
+    names = set()
+    for row in connection.execute("SELECT name FROM pragma_table_info(?)", (table,)):
+        names.add(row["name"])
+    return names
+
+
+def add_missing_columns(connection):
+    with connection:
+        for table, column, column_type in ADDED_COLUMNS:
+            if column not in column_names(connection, table):
+                connection.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + column_type)
+
+
 def create_schema(connection):
     with open(SCHEMA_PATH, encoding="utf-8") as handle:
         connection.executescript(handle.read())
+    add_missing_columns(connection)

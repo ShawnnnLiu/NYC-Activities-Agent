@@ -72,6 +72,7 @@ Other venues only host events.
 | `admission_cents` | INTEGER, nullable | General adult admission. Null means unknown. 0 means free. |
 | `min_age` | INTEGER, nullable | Null means no limit |
 | `url` | TEXT, nullable | |
+| `image_url` | TEXT, nullable | A picture of the venue from its source, shown on the option card |
 | `source_url` | TEXT | The page the admission and hours were read from |
 | `fetched_at` | TEXT, nullable | When a pipeline source was fetched |
 | `verified_at` | TEXT, nullable | Date a person last confirmed the admission and hours. Required when `visitable` is 1. |
@@ -114,6 +115,7 @@ An event is a dated happening with a start time.
 | `price_max_cents` | INTEGER, nullable | The top of the range, when the source gives one |
 | `price_note` | TEXT, nullable | For example "cover at the door" |
 | `min_age` | INTEGER, nullable | |
+| `image_url` | TEXT, nullable | A picture from the source, shown on the option card. The NYC Parks feed has one for about a quarter of its events. |
 | `source` | TEXT | `ticketmaster`, `nyc_permitted`, `nyc_parks`, and so on |
 | `source_event_id` | TEXT | Unique together with `source` |
 | `source_url` | TEXT | |
@@ -359,6 +361,7 @@ One row of the candidate list for a date.
 | `score` | Cosine similarity to the closest interest, 0 when the user gave no interests |
 | `closest_interest` | The interest the item scored highest against, null when the user gave no interests. It is not evidence that the item matches, see [05](05-tools.md#2-search_events). |
 | `price` | The object in 3.4 |
+| `image_url` | The item's picture, or null. Each plan option carries it too. |
 
 ### 3.4 Price
 
@@ -562,7 +565,7 @@ How the example adds up:
 | `box` | The time range a swap in this slot must fit inside |
 | `options` | The pick and its alternatives. `selected` names the pick. |
 | `swap_safe` | True when the option fits the schedule and choosing it keeps the plan within the budget. Only a swap-safe option can be chosen. |
-| `blocked_by` | Null when swap-safe, otherwise `schedule` or `budget` |
+| `blocked_by` | Null when swap-safe, otherwise `schedule`, `budget`, or `duplicate`. `duplicate` means another slot already holds the same activity, such as another showing of the same show. |
 | `delta` | Difference against the current pick: admission price, fares, and total travel minutes for the two legs around the slot |
 | `legs` | One more than the number of slots: the first from `start`, the last back to `start` |
 | `potential_savings_cents` | Sum over picks of final minus potential final |

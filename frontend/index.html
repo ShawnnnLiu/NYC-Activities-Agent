@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NYC Activities Planner</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>NYC Activities Planner</h1>
+    <button id="new-chat" class="ghost" type="button">New chat</button>
+  </header>
+  <main class="layout">
+    <section class="chat" aria-label="Chat">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <form id="composer" class="composer">
+        <textarea id="message-input" rows="2" placeholder="Saturday 10am to 8pm from Times Square, $60, I like jazz" aria-label="Message"></textarea>
+        <button id="send" type="submit">Send</button>
+      </form>
+    </section>
+    <section class="plan" aria-label="Plan">
+      <div id="budget" class="budget"></div>
+      <div id="day-tabs" class="day-tabs" role="tablist"></div>
+      <div id="day-view" class="day-view"></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

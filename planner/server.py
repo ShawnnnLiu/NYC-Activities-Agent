@@ -1,0 +1,173 @@
+import argparse
+import threading
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from planner import config, db
+from planner.llm import GeminiClient
+from planner.memory.session import (
+    SessionNotFound,
+    create_session,
+    load_events_by_turn,
+    load_session,
+    load_turns,
+)
+from planner.orchestrator.swap import SwapRejected, apply_swap, parse_date
+from planner.orchestrator.turn import run_turn
+
+FRONTEND_DIR = config.REPO_ROOT / "frontend"
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
+
+state = {"llm": None}
+session_locks = {}
+locks_guard = threading.Lock()
+
+
+class MessageRequest(BaseModel):
+    text: str = Field(min_length=1)
+
+
+class SwapRequest(BaseModel):
+    date: str
+    slot_id: str
+    candidate_id: str
+    plan_version: int
+
+
+def lock_for(session_id):
+    with locks_guard:
+        if session_id not in session_locks:
+            session_locks[session_id] = threading.Lock()
+        return session_locks[session_id]
+
+
+def open_store():
+    return db.connect()
+
+
+def dump(value):
+    if value is None:
+        return None
+    return value.model_dump(mode="json")
+
+
+def event_dumps(events):
+    dumped = []
+    for event in events:
+        dumped.append(event.model_dump(mode="json"))
+    return dumped
+
+
+@asynccontextmanager
+async def lifespan(app):
+    connection = db.connect()
+    db.create_schema(connection)
+    connection.close()
+    state["llm"] = GeminiClient()
+    yield
+
+
+app = FastAPI(title="NYC Activities Planner", lifespan=lifespan)
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "today": config.today().isoformat(), "models": {"lite": config.MODEL_LITE, "main": config.MODEL_MAIN}}
+
+
+@app.post("/api/sessions")
+def start_session():
+    connection = open_store()
+    try:
+        return {"session_id": create_session(connection)}
+    finally:
+        connection.close()
+
+
+@app.get("/api/sessions/{session_id}")
+def read_session(session_id: str):
+    connection = open_store()
+    try:
+        session = load_session(connection, session_id)
+        events_by_turn = load_events_by_turn(connection, session_id)
+        turns = []
+        for turn in load_turns(connection, session_id):
+            turn["events"] = events_by_turn.get(turn["id"], [])
+            turns.append(turn)
+        return {
+            "session_id": session_id,
+            "constraints": dump(session["constraints"]),
+            "plan": dump(session["plan"]),
+            "turns": turns,
+        }
+    except SessionNotFound as error:
+        raise HTTPException(status_code=404, detail="That session does not exist.") from error
+    finally:
+        connection.close()
+
+
+@app.post("/api/sessions/{session_id}/messages")
+def send_message(session_id: str, request: MessageRequest):
+    if not request.text.strip():
+        raise HTTPException(status_code=400, detail="The message is empty.")
+    lock = lock_for(session_id)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="A turn is already running for this session.")
+    connection = open_store()
+    try:
+        result = run_turn(connection, session_id, request.text, state["llm"])
+    except SessionNotFound as error:
+        raise HTTPException(status_code=404, detail="That session does not exist.") from error
+    finally:
+        connection.close()
+        lock.release()
+    return {
+        "turn_id": result["turn_id"],
+        "outcome": result["outcome"],
+        "text": result["reply"],
+        "plan": dump(result["plan"]),
+        "constraints": dump(result["constraints"]),
+        "events": event_dumps(result["events"]),
+    }
+
+
+@app.post("/api/sessions/{session_id}/swap")
+def swap(session_id: str, request: SwapRequest):
+    lock = lock_for(session_id)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="A turn is running for this session.")
+    connection = open_store()
+    try:
+        plan = apply_swap(connection, session_id, parse_date(request.date), request.slot_id, request.candidate_id, request.plan_version)
+    except SessionNotFound as error:
+        raise HTTPException(status_code=404, detail="That session does not exist.") from error
+    except SwapRejected as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message) from error
+    finally:
+        connection.close()
+        lock.release()
+    return {"plan": dump(plan), "warnings": []}
+
+
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+
+
+def parse_arguments():
+    parser = argparse.ArgumentParser(description="Serve the planner API and the front end.")
+    parser.add_argument("--host", default=DEFAULT_HOST)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    return parser.parse_args()
+
+
+def main():
+    arguments = parse_arguments()
+    uvicorn.run(app, host=arguments.host, port=arguments.port)
+
+
+if __name__ == "__main__":
+    main()

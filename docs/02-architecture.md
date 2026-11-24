@@ -50,7 +50,7 @@ It reuses the stack that already passed in-person grading for HW3, where a clean
 | Layer | Choice | Why | Alternative considered |
 |---|---|---|---|
 | Language | Python 3.11 or newer | Matches HW3 and the course examples | None |
-| Orchestration runtime | Plain Python: one function per node over a typed turn state | The flow is a fixed pipeline with one loop, so a framework adds a dependency without removing code. Explicit nodes are easy to test and to draw. | LangGraph, if the team wants its built-in graph export and checkpointing |
+| Orchestration runtime | LangGraph: one function per node over a typed turn state, chosen on 2026-11-23 | The graph is the design document's system flow, and the nodes stay plain functions that are easy to test | Plain Python nodes with no framework |
 | Model | Gemini Flash family through `google-genai`, with a lite tier for short classification calls and the main tier for extraction and selection | The course names Gemini Flash as sufficient and HW3 already has a tested client | A free OpenRouter model behind the same client interface |
 | Embeddings | `gemini-embedding-2` at 768 dimensions, stored with each event and venue | One API key for graders. Google's newer stable model, free on the free tier, and normalized at 768 dimensions. 768 dimensions keeps the zip small, where HW3's 3,072 dimensions made it 27 MB. | `gemini-embedding-001`, the older text-only model. A local embedding model, which was too slow and memory-hungry in HW3. |
 | Vector search | Brute-force cosine in `numpy` over the rows that survive the SQL filters | A few thousand events at most, so there is no separate vector database to keep in sync | sqlite-vec |

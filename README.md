@@ -3,18 +3,31 @@
 An agent that turns a free-text request into a validated, priced itinerary for one to three dates in Manhattan and Brooklyn.
 It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 
-**Status on 2026-11-24:** ingest and retrieval are in.
+**Status on 2026-11-24:** ingest, retrieval, a first slice of the orchestration, and a basic front end are in.
 `planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, and `planner/tools/search_events.py` returns the ranked candidates for a date.
+`planner/orchestrator` runs one turn as a LangGraph graph: input check, constraint extraction, and for each date retrieval, selection, and scheduling, followed by the explanation.
+The front end is a chat beside the plan, with three choices per time slot that switch without a model call.
 [data/README.md](data/README.md) describes the data and how thin it still is.
-The agent itself is not built yet.
-Run instructions will replace this notice once it is, because the course requires a README that explains how to run the agent.
 
-To work on the code:
+Not built yet: `check_plan`, `live_search`, discount rules in `price_items`, profiles, the model-based repair attempt, and the streamed step log.
+Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
+
+## Running the agent
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m planner.ingest.load
+export GEMINI_API_KEY="..."
+python -m planner.server
+```
+
+Then open http://127.0.0.1:8000.
+Set `PLANNER_TODAY=2026-12-01` to pretend it is another day, and `MODEL_LITE` or `MODEL_MAIN` to try other Gemini models.
+
+To run the tests, which make no API calls:
+
+```bash
 python -m pytest
 ```
 

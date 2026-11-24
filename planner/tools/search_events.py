@@ -2,12 +2,18 @@ import json
 import re
 from dataclasses import dataclass
 
+import httpx
 import numpy as np
+from google.genai import errors
 
 from planner import embeddings
 from planner.embeddings import blob_to_vector
 from planner.memory.embedding_cache import query_vectors
-from planner.memory.knowledge import events_on, load_neighborhoods, visitable_venues_open_on
+from planner.memory.knowledge import (
+    events_on,
+    load_neighborhoods,
+    visitable_venues_open_on,
+)
 from planner.models import Candidate, SearchEventsResult, TimeWindow
 from planner.travel import lower_bound_transit_minutes, table_transit_minutes
 
@@ -17,6 +23,7 @@ FILTER_NAMES = ["hours", "area", "price", "age", "nightlife", "excluded"]
 WORD = re.compile(r"[a-z0-9]+")
 STOP_WORDS = {"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
 WHITESPACE = re.compile(r"\s+")
+EMBEDDING_ERRORS = (errors.APIError, httpx.HTTPError, RuntimeError, ValueError)
 
 
 @dataclass
@@ -32,6 +39,7 @@ class Item:
     duration_min: int
     list_price_cents: int | None
     min_age: int | None
+    image_url: str | None
     source: str
     source_url: str
     as_of: str
@@ -57,6 +65,7 @@ def event_item(row):
         duration_min=duration_min,
         list_price_cents=row["list_price_cents"],
         min_age=row["min_age"],
+        image_url=row["image_url"],
         source=row["source"],
         source_url=row["source_url"],
         as_of=row["fetched_at"][:10],
@@ -77,6 +86,7 @@ def venue_item(row):
         duration_min=row["visit_min"],
         list_price_cents=row["admission_cents"],
         min_age=row["min_age"],
+        image_url=row["image_url"],
         source=row["source"],
         source_url=row["source_url"],
         as_of=row["verified_at"][:10],
@@ -224,14 +234,14 @@ def keyword_scores(items, interests):
 
 
 def score_order(entry):
-    item, score, closest_interest = entry
+    item, score, _closest_interest = entry
     return (-score, item.candidate_id)
 
 
 def interest_vectors_or_none(connection, interests, embed_queries):
     try:
         return query_vectors(connection, interests, embed_queries)
-    except Exception:
+    except EMBEDDING_ERRORS:
         return None
 
 
@@ -290,6 +300,7 @@ def to_candidate(item, score, closest_interest, request, neighborhoods):
         min_age=item.min_age,
         score=round(score, 4),
         closest_interest=closest_interest,
+        image_url=item.image_url,
         source=item.source,
         source_url=item.source_url,
         as_of=item.as_of,

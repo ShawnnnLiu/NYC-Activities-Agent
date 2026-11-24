@@ -1,0 +1,76 @@
+from langgraph.runtime import Runtime
+
+from planner.config import SLOTS_BY_PACE
+from planner.models import SelectionResult
+from planner.orchestrator.formatting import candidate_row, date_label
+from planner.orchestrator.itinerary import PlanContext
+from planner.orchestrator.plan_updates import day_on, selected_titles
+from planner.orchestrator.prompts import select_prompt
+from planner.orchestrator.selection import check_selection, greedy_selection
+from planner.orchestrator.state import call_model
+
+NO_VALID_PICK = "none of the picked ids are in the candidate list"
+
+
+def titles_on_other_dates(plan, plan_date):
+    titles = []
+    for day in plan.days:
+        if day.date != plan_date:
+            titles.extend(selected_titles(day))
+    return titles
+
+
+def current_picks(state, plan_date):
+    if not state.get("instruction"):
+        return []
+    previous_day = day_on(state.get("previous_plan"), plan_date)
+    if previous_day is None:
+        return []
+    return selected_titles(previous_day)
+
+
+def model_selection(state, services, plan_date, candidates, slot_limit):
+    rows = []
+    candidates_by_id = {}
+    for candidate in candidates:
+        rows.append(candidate_row(candidate))
+        candidates_by_id[candidate.candidate_id] = candidate
+    problem = None
+    for attempt in range(2):
+        prompt = select_prompt(
+            plan_date,
+            state["constraints"].windows[plan_date],
+            rows,
+            slot_limit,
+            state["day_target"],
+            state["constraints"].interests,
+            titles_on_other_dates(state["plan"], plan_date),
+            state.get("instruction"),
+            current_picks(state, plan_date),
+            problem,
+        )
+        label = "Chose activities for " + date_label(plan_date)
+        result = call_model(services, "select_into_slots", "select_slots", label, prompt, SelectionResult, "main")
+        if result is None:
+            continue
+        picks, alternatives = check_selection(result, candidates_by_id, slot_limit)
+        if picks:
+            return picks, alternatives
+        problem = NO_VALID_PICK
+    return None, None
+
+
+def select_into_slots(state, runtime: Runtime):
+    services = runtime.context
+    plan_date = state["dates_to_plan"][state["date_index"]]
+    candidates = state["candidates"][plan_date.isoformat()]
+    slot_limit = SLOTS_BY_PACE[state["constraints"].pace]
+    picks, alternatives = model_selection(state, services, plan_date, candidates, slot_limit)
+    source = "model"
+    if picks is None:
+        context = PlanContext(constraints=state["constraints"], candidates=state["candidates"], travel=services.travel)
+        picks = greedy_selection(candidates, slot_limit, state["day_cap"], context.day_context(plan_date))
+        alternatives = {}
+        source = "greedy"
+        services.log.add("select_into_slots", "code", "fallback", "Picked activities by score because the model could not", {"picks": len(picks)})
+    return {"selection": {"picks": picks, "alternatives": alternatives, "source": source}}

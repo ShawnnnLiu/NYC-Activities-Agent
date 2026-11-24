@@ -23,20 +23,20 @@ DROP_IN_SPAN_MIN = 180
 DROP_IN_VISIT_MIN = 60
 NIGHTLIFE_MIN_AGE = 21
 SOURCE_PRIORITY = ["curated", "ticketmaster", "nyc_parks", "nyc_permitted_events"]
-FILLABLE_EVENT_FIELDS = ["summary", "lat", "lon", "list_price_cents", "price_max_cents", "price_note"]
+FILLABLE_EVENT_FIELDS = ["summary", "lat", "lon", "list_price_cents", "price_max_cents", "price_note", "image_url"]
 BOARD_NUMBER = re.compile(r"\d+")
 
 NEIGHBORHOOD_COLUMNS = ["id", "district", "name", "borough", "lat", "lon", "source_url", "verified_at"]
 ALIAS_COLUMNS = ["alias", "neighborhood_id", "source_url", "verified_at"]
 VENUE_COLUMNS = [
     "source", "source_id", "name", "summary", "address", "lat", "lon", "neighborhood_id", "category",
-    "visitable", "visit_min", "admission_cents", "min_age", "url", "source_url", "fetched_at",
+    "visitable", "visit_min", "admission_cents", "min_age", "url", "image_url", "source_url", "fetched_at",
     "verified_at", "embedding",
 ]
 EVENT_COLUMNS = [
     "source", "source_event_id", "title", "summary", "category", "tags", "location_text", "lat", "lon",
     "neighborhood_id", "date", "start_min", "end_min", "end_estimated", "drop_in", "visit_min",
-    "list_price_cents", "price_max_cents", "price_note", "min_age", "source_url", "fetched_at",
+    "list_price_cents", "price_max_cents", "price_note", "min_age", "image_url", "source_url", "fetched_at",
     "dedupe_key", "embedding",
 ]
 
@@ -193,6 +193,7 @@ def event_row(record, vector, neighborhood_by_district):
         "price_max_cents": None,
         "price_note": None,
         "min_age": minimum_age(category),
+        "image_url": record.image_url,
         "source_url": record.source_url,
         "fetched_at": record.fetched_at,
         "dedupe_key": dedupe_key(title, plan_date, start_min, neighborhood_id),
@@ -218,6 +219,7 @@ def venue_row(record, vector, neighborhood_by_district):
         "admission_cents": None,
         "min_age": minimum_age(category),
         "url": record.url,
+        "image_url": record.image_url,
         "source_url": record.source_url,
         "fetched_at": record.fetched_at,
         "verified_at": None,

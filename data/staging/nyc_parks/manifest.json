@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-11-24T10:15:35-05:00",
+  "built_at": "2026-11-24T14:14:46-05:00",
   "embedding_dimensions": 768,
   "embedding_document_format": "title: {title} | text: {text}",
   "embedding_model": "gemini-embedding-2",

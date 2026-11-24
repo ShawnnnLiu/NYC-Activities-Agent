@@ -1,0 +1,133 @@
+import datetime
+
+from planner.models import (
+    ClockWindow,
+    Constraints,
+    ConstraintsPatch,
+    DateMention,
+    PlanChange,
+    StartPlace,
+    TimeWindow,
+)
+from planner.orchestrator.constraints import (
+    dates_to_plan,
+    merge_patch,
+    missing_fields,
+    resolve_place,
+    resolve_window,
+)
+
+TODAY = datetime.date(2026, 12, 1)
+COVERAGE = (datetime.date(2026, 11, 24), datetime.date(2026, 12, 20))
+PLACE_NAMES = {"times square": "mn-05", "midtown": "mn-05", "midtown south": "mn-05", "williamsburg": "bk-01", "upper east side": "mn-08"}
+
+
+def empty_patch(**values):
+    fields = {}
+    for name in ConstraintsPatch.model_fields:
+        fields[name] = None
+    fields.update(values)
+    return ConstraintsPatch(**fields)
+
+
+def mention(iso, weekday=None):
+    return DateMention(iso=iso, weekday=weekday, phrase=iso)
+
+
+def test_a_weekday_that_does_not_match_the_date_is_recomputed_from_today():
+    patch = empty_patch(dates=[mention("2026-12-04", "saturday")])
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == [datetime.date(2026, 12, 5)]
+    assert notes == []
+
+
+def test_past_dates_and_dates_beyond_the_listings_are_dropped_with_a_note():
+    patch = empty_patch(dates=[mention("2026-11-28"), mention("2026-12-30"), mention("2026-12-05")])
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == [datetime.date(2026, 12, 5)]
+    assert notes == ["Sat, Nov 28 has already passed.", "I only have listings through Sun, Dec 20, so I can't plan Wed, Dec 30."]
+
+
+def test_a_window_that_ends_after_midnight_runs_into_the_next_day():
+    window, notes = resolve_window(ClockWindow(start="20:00", end="01:30"))
+    assert window == TimeWindow(start_min=1200, end_min=1530)
+    assert notes == []
+
+
+def test_a_window_under_an_hour_is_rejected():
+    window, notes = resolve_window(ClockWindow(start="10:00", end="10:45"))
+    assert window is None
+    assert len(notes) == 1
+
+
+def test_the_longest_place_name_in_the_text_wins():
+    assert resolve_place("near Midtown South", PLACE_NAMES).neighborhood_id == "mn-05"
+    assert resolve_place("I'm in Williamsburg!", PLACE_NAMES).neighborhood_id == "bk-01"
+    assert resolve_place("Upper East", PLACE_NAMES).neighborhood_id == "mn-08"
+    assert resolve_place("Astoria", PLACE_NAMES) is None
+
+
+def test_an_unplaceable_start_and_a_typo_budget_are_missing():
+    patch = empty_patch(
+        dates=[mention("2026-12-05")],
+        window=ClockWindow(start="10:00", end="18:00"),
+        start_location="Astoria",
+        budget_usd=150000,
+    )
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert missing_fields(constraints) == ["start", "budget"]
+    assert len(notes) == 2
+
+
+def test_a_new_date_reuses_the_known_window_and_merges_discount_cards():
+    known = Constraints(
+        dates=[datetime.date(2026, 12, 5)],
+        windows={datetime.date(2026, 12, 5): TimeWindow(start_min=600, end_min=1080)},
+        eligibility=["student"],
+    )
+    patch = empty_patch(dates=[mention("2026-12-05"), mention("2026-12-06")], eligibility=["idnyc"])
+    constraints, _notes = merge_patch(known, patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.windows[datetime.date(2026, 12, 6)] == TimeWindow(start_min=600, end_min=1080)
+    assert constraints.eligibility == ["student", "idnyc"]
+
+
+class PlannedDay:
+    def __init__(self, plan_date):
+        self.date = plan_date
+
+
+class PlannedPlan:
+    def __init__(self, dates):
+        self.days = []
+        for plan_date in dates:
+            self.days.append(PlannedDay(plan_date))
+
+
+def two_day_constraints(budget_cents):
+    saturday = datetime.date(2026, 12, 5)
+    sunday = datetime.date(2026, 12, 6)
+    window = TimeWindow(start_min=600, end_min=1080)
+    return Constraints(
+        dates=[saturday, sunday],
+        windows={saturday: window, sunday: window},
+        start=StartPlace(text="Midtown", neighborhood_id="mn-05"),
+        budget_cents=budget_cents,
+    )
+
+
+def test_only_new_dates_are_planned_when_nothing_else_changed():
+    saturday = datetime.date(2026, 12, 5)
+    plan = PlannedPlan([saturday])
+    assert dates_to_plan(two_day_constraints(5000), two_day_constraints(5000), plan, None) == [datetime.date(2026, 12, 6)]
+
+
+def test_a_changed_setting_replans_every_date():
+    plan = PlannedPlan([datetime.date(2026, 12, 5), datetime.date(2026, 12, 6)])
+    replanned = dates_to_plan(two_day_constraints(5000), two_day_constraints(3000), plan, None)
+    assert replanned == [datetime.date(2026, 12, 5), datetime.date(2026, 12, 6)]
+
+
+def test_a_change_to_one_date_replans_only_that_date():
+    plan = PlannedPlan([datetime.date(2026, 12, 5), datetime.date(2026, 12, 6)])
+    change = PlanChange(dates=["2026-12-06"], instruction="make Sunday cheaper")
+    assert dates_to_plan(two_day_constraints(5000), two_day_constraints(5000), plan, change) == [datetime.date(2026, 12, 6)]
