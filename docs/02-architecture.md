@@ -88,6 +88,8 @@ NYC-Activities-Agent/
     llm.py
     db.py
     schema.sql
+    embeddings.py
+    travel.py
     server.py
     orchestrator/
       turn.py
@@ -118,16 +120,20 @@ NYC-Activities-Agent/
       save_profile.py
     memory/
       knowledge.py
+      embedding_cache.py
       session.py
       profile.py
     ingest/
       run.py
+      load.py
       ticketmaster.py
       nyc_permitted_events.py
       nyc_parks.py
+      wikivoyage.py
       curated.py
+      districts.py
+      categories.py
       normalize.py
-      dedupe.py
       embed.py
   frontend/
   data/
@@ -140,6 +146,9 @@ NYC-Activities-Agent/
       discount_rules.csv
       travel_times.csv
     snapshots/
+    staging/
+    reference/
+      community_districts.geojson
   eval/
     cases/
     run_eval.py
@@ -155,13 +164,16 @@ NYC-Activities-Agent/
 | `planner/orchestrator/nodes/` | One file per node in the flow, each a function from turn state to turn state |
 | `planner/orchestrator/scheduler.py` | Pure code that turns a selection into timed slots and swap-safe alternatives |
 | `planner/tools/registry.py` | Argument validation, timeouts, caps, and step-event logging for every tool call |
-| `planner/memory/` | Read and write helpers for the three layers of the store |
+| `planner/memory/` | Read and write helpers for the three layers of the store, and the query embedding cache |
+| `planner/embeddings.py` | The embedding formats and API calls, shared by ingest and the request side |
+| `planner/travel.py` | Distance and travel-time helpers, used by the area filter now and by `get_travel` later |
 | `planner/ingest/` | Offline only. Nothing here is imported by the request side except `normalize.py`, which `live_search` reuses. |
+| `planner/ingest/load.py` | Loads the staged records and the curated files into the store: placement, plan dates, categories, deduplication, and upserts |
 | `data/planner.db` | The store. It ships in the zip so graders need no ingest step. |
 | `data/curated/` | Hand-maintained CSV files, each row with a source and a verified date |
 | `data/snapshots/` | Raw source responses per ingest run, kept so a run can be reproduced |
 | `data/staging/` | Extracted records and their embeddings per source, the input the store is loaded from |
-| `data/reference/` | Small fixed files the pipeline needs, such as the borough boundaries |
+| `data/reference/` | Small fixed files the pipeline needs, such as the community district boundaries |
 
 ## 4. Configuration (Proposed)
 

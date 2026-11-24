@@ -1,5 +1,6 @@
 google-genai==2.34.0
 mwparserfromhell==0.7.2
 numpy==2.4.6
-requests==2.34.2
+pydantic==2.13.5
 pytest==9.2.0
+requests==2.34.2

@@ -1,6 +1,6 @@
 import re
 
-from planner.ingest.boroughs import borough_at
+from planner.ingest.districts import borough_at
 from planner.ingest.http import get_json
 from planner.ingest.normalize import clean_text, parse_float
 from planner.ingest.records import StagedRecord, assign_unique_ids
@@ -16,6 +16,8 @@ BOROUGH_BY_PARK_ID_PREFIX = {
 }
 KEPT_BOROUGHS = {"manhattan", "brooklyn"}
 CLOCK = re.compile(r"(\d{1,2}):(\d{2})\s*(am|pm)")
+CANCELLED_TITLE = re.compile(r"^\s*cancell?ed\b", re.IGNORECASE)
+ONLINE_CATEGORY = "Virtual/Online Events"
 
 
 def fetch():
@@ -83,6 +85,11 @@ def locate_borough(park_ids, lat, lon):
     return None, None
 
 
+def is_cancelled(event):
+    title = event.get("title") or ""
+    return CANCELLED_TITLE.match(title) is not None
+
+
 def build_record(event, fetched_at):
     park_ids = split_list(event.get("parkids"), ",")
     lat, lon = first_coordinates(event.get("coordinates"))
@@ -90,6 +97,8 @@ def build_record(event, fetched_at):
     if borough is not None and borough not in KEPT_BOROUGHS:
         return None
     categories = split_list(event.get("categories"), "|")
+    if ONLINE_CATEGORY in categories:
+        return None
     category_hint = categories[0] if categories else ""
     details = {
         "park_ids": park_ids,
@@ -126,6 +135,8 @@ def build_record(event, fetched_at):
 def extract(payload, fetched_at):
     records = []
     for event in payload["events"]:
+        if is_cancelled(event):
+            continue
         record = build_record(event, fetched_at)
         if record is None or record.title == "":
             continue

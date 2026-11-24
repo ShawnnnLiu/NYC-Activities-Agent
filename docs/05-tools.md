@@ -29,9 +29,11 @@ Every call goes through `planner/tools/registry.py`, whether the workflow or the
 
 ## 2. `search_events`
 
-Returns the candidates for one date: fixed-start events and open-window venue visits.
+Returns the candidates for one date: fixed-start events, drop-in events, and open-window venue visits.
 
 **Called by:** `retrieve_and_price`, and the model in `answer_question`.
+
+**Built:** `planner/tools/search_events.py`, on 2026-11-24, with the request and result shapes in `planner/models.py`.
 
 **Input**
 
@@ -41,37 +43,62 @@ Returns the candidates for one date: fixed-start events and open-window venue vi
 | `window` | start and end minutes | Required |
 | `start_neighborhood_id` | string | Required |
 | `max_price_cents` | integer, nullable | The day cap. Null means no limit. |
-| `interests` | list of strings | May be empty |
-| `age_band` | string | |
+| `interests` | list of strings | May be empty. At most 10, each at most 40 characters. |
+| `age_band` | string | `unknown`, `under_18`, `18_to_20`, or `21_plus` |
 | `include_nightlife` | boolean | |
 | `exclude_ids` | list of candidate ids | Visited, disliked, or already picked |
 | `limit` | integer | Default 60 |
 
-**Hard filters, in SQL**
+**Hard filters**
+
+The date filter runs in SQL, together with the visitable flag and weekday for venues.
+The other filters run in code over that date's rows, one named function each, so every count in `filter_counts` is exact.
+A date holds a few hundred rows at most, so this costs nothing measurable.
 
 | Filter | Rule |
 |---|---|
-| Date | Events on that plan date. Venues open on that weekday. |
-| Hours | A fixed event must start and end inside the window. A venue's hours, clipped to the window, must leave room for its visit length. |
-| Area | The item's neighborhood is in Manhattan or Brooklyn and within 60 transit minutes of the start |
+| Date | Events on that plan date. Visitable venues with hours on that weekday. |
+| Hours | A fixed event must start and end inside the window. A drop-in event's span or a venue's hours, clipped to the window, must leave room for the visit length. |
+| Area | The item's neighborhood is within 60 transit minutes of the start. Every neighborhood in the store is in Manhattan or Brooklyn. |
 | Price | The list price is at or under the cap. Unknown prices pass this filter and are handled in pricing. |
-| Age | The item's minimum age is allowed by the age band. An item with a minimum age is excluded when the band is unknown. |
+| Age | The item's minimum age is at most the youngest age in the band: 0 for `under_18`, 18 for `18_to_20`, 21 for `21_plus`. An item with a minimum age is excluded when the band is unknown. |
 | Nightlife | The `nightlife` category is excluded unless requested |
 | Exclusions | Not in `exclude_ids` |
 
+The area filter reads the minutes from `travel_times`.
+For a pair the table lacks, which is every pair until that table is built, it uses the straight-line distance between the two centroids at the average subway speed of 28 km/h (17.4 mph).
+Real trips are slower than that, so the estimate drops only items that are clearly too far, such as Coney Island from Washington Heights.
+`check_plan` remains the real timing check.
+
 **Ranking**
 
-1. Embed the interests as one string, through the embedding cache.
-2. Score each survivor by cosine similarity with its stored embedding.
-3. Sort by score and return the top `limit`.
+1. Trim and lowercase the interests and drop repeats.
+2. Embed each interest separately, through the embedding cache, in one API call for the ones not cached yet.
+3. Score each survivor by its cosine similarity to its closest interest, and report that interest as `closest_interest`.
+4. Sort by score, then by candidate id so ties are stable, and return the top `limit`.
 
-With no interests, every score is 0 and results are ordered round-robin across categories, cheaper first.
-If the embedding call fails, the score falls back to the share of interest words found in the title, category, and tags.
+Each interest is embedded on its own because a combined string blurs them.
+In a check on 2026-11-24, "jazz" alone ranked Smoke, Small's, and Birdland first at about 0.74, and "modern art" alone ranked MoMA first at 0.74.
+"jazz and modern art" as one string dropped the best score to 0.68 and interleaved the two lists.
+
+Scores rank well but do not tell a real match from a near miss.
+Over the whole store, each query's scores have a mean near 0.6 and a standard deviation between 0.02 and 0.06.
+Real matches for "history", such as Federal Hall, Bowling Green, and the Old Stone House, sit 2.4 to 3.4 standard deviations above that mean.
+False matches land in the same range: Birdland Jazz Club for "birdwatching" and Carnegie Hall for "comedy" at 2.7, and Top of the Rock for "rock climbing" at 3.6.
+No threshold, raw or standardized, separates them, so retrieval makes no relevance claim.
+`closest_interest` is the nearest interest only, and the selection and explanation steps must judge from the title whether an item really fits.
+On a date with no jazz, a Zumba class still has "jazz" as its closest interest.
+
+With no interests, every score is 0 and results are ordered round-robin across categories in alphabetical order, cheapest known price first and unknown prices last.
+If the embedding call fails, the score falls back to the share of an interest's content words found in the title, category, and tags, taking the best interest.
 
 **Output**
 
 - `candidates`: a list of the candidate object from [04](04-data-model.md#33-candidate), without prices.
-- `filter_counts`: for each hard filter, how many more items would pass if that one filter were removed.
+- `ranking`: `embedding`, `keyword` when the embedding fallback ran, `category_round_robin` with no interests, or `none` when nothing passed the filters.
+  The step log shows it, so a quota failure is visible.
+- `filter_counts`: for each hard filter except the date, how many more items would pass if that one filter were removed.
+  The date is the user's choice, not something to relax.
   The orchestrator turns these into "what to relax".
 - `store_as_of`: the oldest fetch date among the returned items.
 

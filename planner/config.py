@@ -7,6 +7,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
 STAGING_DIR = DATA_DIR / "staging"
+CURATED_DIR = DATA_DIR / "curated"
+DATABASE_PATH = Path(os.environ.get("PLANNER_DB", DATA_DIR / "planner.db"))
 
 NYC_TIMEZONE = ZoneInfo("America/New_York")
 

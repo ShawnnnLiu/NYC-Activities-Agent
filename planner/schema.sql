@@ -1,0 +1,149 @@
+CREATE TABLE IF NOT EXISTS neighborhoods (
+    id TEXT PRIMARY KEY,
+    district INTEGER NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    borough TEXT NOT NULL CHECK (borough IN ('manhattan', 'brooklyn')),
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    source_url TEXT NOT NULL,
+    verified_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS place_aliases (
+    alias TEXT PRIMARY KEY,
+    neighborhood_id TEXT NOT NULL REFERENCES neighborhoods (id),
+    source_url TEXT NOT NULL,
+    verified_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS venues (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    summary TEXT,
+    address TEXT,
+    lat REAL,
+    lon REAL,
+    neighborhood_id TEXT NOT NULL REFERENCES neighborhoods (id),
+    category TEXT NOT NULL CHECK (category IN (
+        'museum', 'art', 'music', 'theater', 'comedy', 'film', 'outdoors', 'tour_talk',
+        'market_food', 'family', 'fitness', 'sports', 'festival', 'nightlife', 'other'
+    )),
+    visitable INTEGER NOT NULL DEFAULT 0 CHECK (visitable IN (0, 1)),
+    visit_min INTEGER CHECK (visit_min > 0),
+    admission_cents INTEGER CHECK (admission_cents >= 0),
+    min_age INTEGER,
+    url TEXT,
+    source_url TEXT NOT NULL,
+    fetched_at TEXT,
+    verified_at TEXT,
+    embedding BLOB,
+    UNIQUE (source, source_id),
+    CHECK (
+        visitable = 0
+        OR (visit_min IS NOT NULL AND embedding IS NOT NULL AND verified_at IS NOT NULL)
+    )
+);
+
+CREATE TABLE IF NOT EXISTS venue_hours (
+    venue_id INTEGER NOT NULL REFERENCES venues (id) ON DELETE CASCADE,
+    weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    open_min INTEGER NOT NULL,
+    close_min INTEGER NOT NULL,
+    PRIMARY KEY (venue_id, weekday),
+    CHECK (close_min > open_min)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_event_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT,
+    category TEXT NOT NULL CHECK (category IN (
+        'museum', 'art', 'music', 'theater', 'comedy', 'film', 'outdoors', 'tour_talk',
+        'market_food', 'family', 'fitness', 'sports', 'festival', 'nightlife', 'other'
+    )),
+    tags TEXT NOT NULL DEFAULT '[]',
+    venue_id INTEGER REFERENCES venues (id),
+    location_text TEXT,
+    lat REAL,
+    lon REAL,
+    neighborhood_id TEXT NOT NULL REFERENCES neighborhoods (id),
+    date TEXT NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    end_estimated INTEGER NOT NULL DEFAULT 0 CHECK (end_estimated IN (0, 1)),
+    drop_in INTEGER NOT NULL DEFAULT 0 CHECK (drop_in IN (0, 1)),
+    visit_min INTEGER CHECK (visit_min > 0),
+    list_price_cents INTEGER CHECK (list_price_cents >= 0),
+    price_max_cents INTEGER,
+    price_note TEXT,
+    min_age INTEGER,
+    source_url TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    embedding BLOB NOT NULL,
+    UNIQUE (source, source_event_id),
+    CHECK (end_min > start_min),
+    CHECK (drop_in = 0 OR visit_min IS NOT NULL)
+);
+
+CREATE INDEX IF NOT EXISTS events_by_date_and_neighborhood ON events (date, neighborhood_id);
+CREATE INDEX IF NOT EXISTS events_by_dedupe_key ON events (dedupe_key);
+
+CREATE TABLE IF NOT EXISTS discount_rules (
+    id INTEGER PRIMARY KEY,
+    venue_id INTEGER NOT NULL REFERENCES venues (id),
+    program TEXT NOT NULL,
+    label TEXT NOT NULL,
+    requires_flag TEXT,
+    price_type TEXT NOT NULL CHECK (price_type IN ('free', 'fixed', 'percent_off', 'amount_off', 'pay_what_you_wish')),
+    value INTEGER,
+    weekdays TEXT,
+    start_min INTEGER,
+    end_min INTEGER,
+    valid_from TEXT,
+    valid_to TEXT,
+    needs_advance_step INTEGER NOT NULL DEFAULT 0 CHECK (needs_advance_step IN (0, 1)),
+    advance_step TEXT,
+    source_url TEXT NOT NULL,
+    verified_at TEXT NOT NULL,
+    notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS travel_times (
+    origin_id TEXT NOT NULL REFERENCES neighborhoods (id),
+    dest_id TEXT NOT NULL REFERENCES neighborhoods (id),
+    period TEXT NOT NULL CHECK (period IN ('day', 'late')),
+    walk_min INTEGER,
+    transit_min INTEGER NOT NULL,
+    transit_fare_cents INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    computed_at TEXT NOT NULL,
+    PRIMARY KEY (origin_id, dest_id, period)
+);
+
+CREATE TABLE IF NOT EXISTS embedding_cache (
+    text_sha256 TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    dimensions INTEGER NOT NULL,
+    vector BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ingest_runs (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    staged INTEGER NOT NULL DEFAULT 0,
+    inserted INTEGER NOT NULL DEFAULT 0,
+    updated INTEGER NOT NULL DEFAULT 0,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    skipped_reasons TEXT NOT NULL DEFAULT '{}',
+    error TEXT,
+    snapshot TEXT
+);

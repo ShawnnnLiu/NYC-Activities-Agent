@@ -98,6 +98,7 @@ The recommendation is what the docs currently describe.
 | 20 | Events from sources with no price field | Unknown unless a cited page states a source-wide price | Assume free |
 | 21 | Travel time table | A calibrated estimate first, with its error measured | A routing API in batch |
 | 22 | Profiles | A picker with no accounts | Real sign-in |
+| 23 | A category for sights such as observation decks, bridges, and landmarks | Add `landmark` to the fixed list when the curated venues are written. Today 209 of the 313 Wikivoyage venues fall in `other`, most of them sights. | Leave sights in `other` |
 
 ### 3.4 Carried from earlier discussions
 
@@ -112,6 +113,9 @@ Both are now in the proposal.
 | Date | Decision |
 |---|---|
 | 2026-11-23 | The budget is a hard constraint. This replaces the earlier assumption that an over-budget swap is flagged and allowed. A swap that would go over budget cannot be chosen. |
+| 2026-11-24 | Neighborhoods are the city's community districts: 33 areas in Manhattan and Brooklyn, with official boundaries. See [04](04-data-model.md#21-neighborhoods). |
+| 2026-11-24 | `search_events` embeds each interest separately and scores an item by its closest interest. See [05](05-tools.md#2-search_events). |
+| 2026-11-24 | The "Street Event" permit type is dropped from ingest. See [06](06-data-pipeline.md#22-notes-per-source). |
 
 ## 4. Risks
 

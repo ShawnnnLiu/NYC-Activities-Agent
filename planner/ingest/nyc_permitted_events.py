@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 from planner.ingest.http import get_json
 from planner.ingest.normalize import clean_text
 from planner.ingest.records import StagedRecord, assign_unique_ids
@@ -7,7 +9,6 @@ DATASET_URL = "https://data.cityofnewyork.us/resource/tvpp-9vvx.json"
 PAGE_SIZE = 10000
 KEPT_BOROUGHS = {"Manhattan": "manhattan", "Brooklyn": "brooklyn"}
 KEPT_EVENT_TYPES = {
-    "Street Event",
     "Farmers Market",
     "Plaza Event",
     "Plaza Partner Event",
@@ -15,6 +16,7 @@ KEPT_EVENT_TYPES = {
     "Parade",
     "Block Party",
 }
+LONGEST_KEPT_SPAN = timedelta(hours=24)
 
 
 def fetch():
@@ -35,10 +37,21 @@ def minute_precision(timestamp):
     return timestamp[:16]
 
 
+def spans_more_than_a_day(row):
+    start = minute_precision(row.get("start_date_time"))
+    end = minute_precision(row.get("end_date_time"))
+    if start is None or end is None:
+        return False
+    span = datetime.fromisoformat(end) - datetime.fromisoformat(start)
+    return span > LONGEST_KEPT_SPAN
+
+
 def is_kept(row, fetch_date):
     if row.get("event_borough") not in KEPT_BOROUGHS:
         return False
     if row.get("event_type") not in KEPT_EVENT_TYPES:
+        return False
+    if spans_more_than_a_day(row):
         return False
     end = row.get("end_date_time") or row.get("start_date_time") or ""
     return end[:10] >= fetch_date

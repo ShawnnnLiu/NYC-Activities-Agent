@@ -24,22 +24,32 @@ Types are SQLite types.
 
 ### 2.1 `neighborhoods`
 
+A neighborhood is one of the city's community districts, a choice settled on 2026-11-24.
+There are 12 in Manhattan, 18 in Brooklyn, and three park areas the city numbers separately: Central Park, Prospect Park, and the Brooklyn part of Gateway National Recreation Area, 33 in all.
+The official boundaries place any item with coordinates, and the permitted-events dataset names a community board for every event, which is its only location data.
+The boundaries and the land centroids are in `data/reference/community_districts.geojson`, and the display names are in `data/curated/neighborhoods.csv`.
+
 | Column | Type | Notes |
 |---|---|---|
-| `id` | TEXT, primary key | A slug such as `mn-midtown` or `bk-williamsburg` |
+| `id` | TEXT, primary key | The borough and the district number, such as `mn-05` for Midtown or `bk-01` for Williamsburg and Greenpoint |
+| `district` | INTEGER | The city's community district code, such as 105. Central Park is 164 and Prospect Park is 355. |
 | `name` | TEXT | Display name |
 | `borough` | TEXT | `manhattan` or `brooklyn` |
-| `lat`, `lon` | REAL | Centroid |
+| `lat`, `lon` | REAL | Centroid of the district's land area, so a waterfront district's centroid does not fall in the harbor |
+| `source_url`, `verified_at` | TEXT | The page the district's neighborhoods were read from, and when |
 
 ### 2.2 `place_aliases`
 
 Maps what users type to a neighborhood.
 It covers neighborhood names, common spellings, and landmarks such as "Times Square".
+The first version holds the neighborhoods and landmarks that Wikipedia's lists of community boards name for each district.
+A neighborhood split across districts, such as Chinatown, maps to the district where it is listed without "part of".
 
 | Column | Type | Notes |
 |---|---|---|
 | `alias` | TEXT, primary key | Lowercase |
 | `neighborhood_id` | TEXT | References `neighborhoods` |
+| `source_url`, `verified_at` | TEXT | |
 
 ### 2.3 `venues` and `venue_hours`
 
@@ -50,20 +60,25 @@ Other venues only host events.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | INTEGER, primary key | |
+| `source`, `source_id` | TEXT | Where the row came from and the source's own id, unique together. A load matches rows on these. |
 | `name` | TEXT | |
-| `address` | TEXT | |
-| `lat`, `lon` | REAL | |
+| `summary` | TEXT, nullable | Sanitized, at most 300 characters |
+| `address` | TEXT, nullable | |
+| `lat`, `lon` | REAL, nullable | |
 | `neighborhood_id` | TEXT | References `neighborhoods` |
 | `category` | TEXT | From the category list in 2.10 |
 | `visitable` | INTEGER | 1 if it can be an open-window candidate |
 | `visit_min` | INTEGER | Typical visit length, required when `visitable` is 1 |
 | `admission_cents` | INTEGER, nullable | General adult admission. Null means unknown. 0 means free. |
 | `min_age` | INTEGER, nullable | Null means no limit |
-| `url` | TEXT | |
-| `source` | TEXT | Where the row came from |
+| `url` | TEXT, nullable | |
 | `source_url` | TEXT | The page the admission and hours were read from |
-| `verified_at` | TEXT | Date a person or the pipeline last confirmed the row |
-| `embedding` | BLOB, nullable | 768 float32 values, required when `visitable` is 1, so venue visits can be ranked by interest like events |
+| `fetched_at` | TEXT, nullable | When a pipeline source was fetched |
+| `verified_at` | TEXT, nullable | Date a person last confirmed the admission and hours. Required when `visitable` is 1. |
+| `embedding` | BLOB | 768 float32 values, required when `visitable` is 1, so venue visits can be ranked by interest like events |
+
+Wikivoyage listings load as venues with `visitable` set to 0, because their prices and hours are unverified free text.
+Only a curated row with verified hours and admission makes a venue visitable.
 
 `venue_hours` has one row per venue per weekday it is open.
 
@@ -93,6 +108,8 @@ An event is a dated happening with a start time.
 | `start_min` | INTEGER | |
 | `end_min` | INTEGER | Above 1440 when it ends after midnight |
 | `end_estimated` | INTEGER | 1 when the source gave no end time and the pipeline used a category default |
+| `drop_in` | INTEGER | 1 for a drop-in event, as described below |
+| `visit_min` | INTEGER, nullable | The time to budget for a drop-in event. Required when `drop_in` is 1. |
 | `list_price_cents` | INTEGER, nullable | The cheapest listed general ticket. Null means unknown. 0 means free. |
 | `price_max_cents` | INTEGER, nullable | The top of the range, when the source gives one |
 | `price_note` | TEXT, nullable | For example "cover at the door" |
@@ -105,6 +122,10 @@ An event is a dated happening with a start time.
 | `embedding` | BLOB | 768 float32 values |
 
 Indexes: `(date, neighborhood_id)`, `(source, source_event_id)` unique, `dedupe_key`.
+
+An event longer than 3 hours, such as a farmers market, a parade, or an exhibition, is a drop-in event.
+Nobody stays for the whole span, so retrieval offers it as an open-window candidate: the user can arrive any time while it runs and stays for `visit_min`, which is 60 minutes for now.
+Without this, a market open from 06:00 to 18:00 could never fit a free window that starts at 10:00.
 
 ### 2.5 `discount_rules`
 
@@ -216,15 +237,18 @@ Ranking that learns from it is a stretch goal.
 `embedding_cache` stores the vector for any text already embedded, keyed by a hash of the text and the model.
 Interest strings repeat across requests, so this saves quota on the free tier.
 
-`ingest_runs` records each pipeline run: source, start and end time, counts fetched, inserted, updated, and skipped, any error, and the path of the raw snapshot.
+`ingest_runs` records each load of a source into the store: source, start and end time, counts staged, inserted, updated, deleted, and skipped with the reason for each skip, any error, and the path of the raw snapshot.
 
 ### 2.10 Categories
 
 One fixed list, used by venues, events, the selection prompt, and the variety rules.
 
-`museum`, `art`, `music`, `theater`, `comedy`, `film`, `outdoors`, `tour_talk`, `market_food`, `family`, `fitness`, `sports`, `festival`, `nightlife`
+`museum`, `art`, `music`, `theater`, `comedy`, `film`, `outdoors`, `tour_talk`, `market_food`, `family`, `fitness`, `sports`, `festival`, `nightlife`, `other`
 
 An item in `nightlife` is offered only when the user asks for nightlife and the age band allows it.
+
+`other` holds items whose source gives no label the mapping tables know, such as Wikivoyage landmarks and Parks events with no category.
+It was added on 2026-11-24 so those items are kept instead of being forced into a wrong category.
 
 ### 2.11 Eligibility flags
 
@@ -247,7 +271,7 @@ The resolved constraints, stored on the session.
   "windows": {
     "2026-12-05": {"start_min": 600, "end_min": 1260}
   },
-  "start": {"text": "near Times Square", "neighborhood_id": "mn-midtown"},
+  "start": {"text": "near Times Square", "neighborhood_id": "mn-05"},
   "budget_cents": 15000,
   "eligibility": ["student"],
   "age_band": "unknown",
@@ -313,12 +337,13 @@ One row of the candidate list for a date.
   "kind": "open",
   "title": "Museum A",
   "category": "museum",
-  "neighborhood_id": "mn-upper-east-side",
+  "neighborhood_id": "mn-08",
   "neighborhood": "Upper East Side",
   "available": {"start_min": 600, "end_min": 1050},
   "duration_min": 120,
   "min_age": null,
   "score": 0.71,
+  "closest_interest": "modern art",
   "price": {},
   "source": "curated",
   "source_url": "https://example.org/museum-a",
@@ -328,10 +353,11 @@ One row of the candidate list for a date.
 
 | Field | Notes |
 |---|---|
-| `kind` | `fixed` or `open` |
-| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours on that date clipped to the free window. For a time-bound deal, the deal's window. |
-| `duration_min` | For `fixed`, end minus start. For `open`, the venue's visit length. |
-| `score` | Interest similarity, 0 when the user gave no interests |
+| `kind` | `fixed` or `open`. A drop-in event is `open`. |
+| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours or the drop-in event's span on that date, clipped to the free window. For a time-bound deal, the deal's window. |
+| `duration_min` | For `fixed`, end minus start. For `open`, the visit length. |
+| `score` | Cosine similarity to the closest interest, 0 when the user gave no interests |
+| `closest_interest` | The interest the item scored highest against, null when the user gave no interests. It is not evidence that the item matches, see [05](05-tools.md#2-search_events). |
 | `price` | The object in 3.4 |
 
 ### 3.4 Price
@@ -565,7 +591,7 @@ Both `hard` and `budget` block a plan.
 
 | What | How |
 |---|---|
-| Events and venue visits | Hard filters in SQL on date, hours, area, price, and age. The survivors are ranked by cosine similarity between the item embedding and the embedding of the user's interests. |
+| Events and venue visits | Hard filters on date, hours, area, price, and age. The survivors are ranked by cosine similarity between the item embedding and the embedding of the closest of the user's interests, each embedded separately. |
 | Discounts | Exact match on venue, eligibility flag, weekday, time, and date range. Never a fuzzy match, because a fuzzy match is how an agent ends up calling something free when it is not. |
 | Travel | Exact lookup on the neighborhood pair and period |
 | Profile | Loaded at the start of every turn |

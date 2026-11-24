@@ -63,3 +63,29 @@ def test_record_fields():
     assert record.tags == ["Fitness", "Outdoor Fitness"]
     assert record.description == "Join us on Saturdays! This class meets at the garden."
     assert "contact_phone" not in record.details
+
+
+def test_extract_drops_cancelled_events():
+    cancelled = make_event("1", "M029")
+    cancelled["title"] = "CANCELED: Forest Fitness"
+    british_spelling = make_event("2", "M029")
+    british_spelling["title"] = "Cancelled: Forest Fitness"
+    mentions_cancelling = make_event("3", "M029")
+    mentions_cancelling["description"] = "Class will be cancelled if temperatures fall below 35F."
+    payload = {"events": [cancelled, british_spelling, mentions_cancelling]}
+    records = nyc_parks.extract(payload, "2026-11-23T21:00:00-05:00")
+    kept_ids = []
+    for record in records:
+        kept_ids.append(record.source_id)
+    assert kept_ids == ["3"]
+
+
+def test_extract_drops_online_events():
+    online = make_event("1", "M029")
+    online["categories"] = "Fitness | Virtual/Online Events"
+    payload = {"events": [online, make_event("2", "M029")]}
+    records = nyc_parks.extract(payload, "2026-11-23T21:00:00-05:00")
+    kept_ids = []
+    for record in records:
+        kept_ids.append(record.source_id)
+    assert kept_ids == ["2"]
