@@ -1,0 +1,36 @@
+# macOS
+.DS_Store
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Vite
+node_modules/
+dist/
+build/
+*.log
+
+# Local data
+*.sqlite
+*.sqlite3
+*.db
+
+# Editors
+.vscode/
+.idea/
+
+# draw.io backups
+*.drawio.bkp
+.$*.drawio.bkp

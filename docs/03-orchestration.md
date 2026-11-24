@@ -1,0 +1,572 @@
+# 03 Orchestration
+
+This doc specifies how one conversational turn runs, from the user's message to the reply.
+The flow, the six tools, the repair cap, the swap path, and the five ways a turn ends are decided in the proposal.
+The node contracts, model call schemas, scheduler rules, and numeric limits are proposed.
+
+## 1. Principles
+
+1. **The model interprets, code computes.** The model parses, ranks, and explains.
+   Code prices, schedules, sums, and validates.
+2. **Every model call is followed by a code check.** The prompt asks for a behavior and the code enforces it.
+3. **Each model call sees only the slice of state it needs.** The model never sees the whole store or the whole transcript.
+4. **The model returns ids.** Prices and times come from the store and from code, never from model output.
+5. **Everything is bounded.** There is one repair loop with a cap, a model-call budget per turn, and a deadline per turn.
+6. **A turn ends in exactly one outcome.** The outcomes are listed in section 7.
+7. **A plan can always be produced when one exists.** If the model fails, a code-only selection takes over.
+
+## 2. Turn flow
+
+### 2.1 Proposal figure (Decided)
+
+![Orchestration flow for one conversational turn](assets/orchestration-figure.png)
+
+The editable source is [assets/orchestration-figure.drawio](assets/orchestration-figure.drawio).
+
+### 2.2 Detailed flow (Proposed)
+
+The proposal figure folds "question" and "profile update" into one early exit.
+This version shows the nodes behind those exits and the repair loop in full.
+It is the starting point for the system flow graph the design document requires.
+
+```mermaid
+flowchart TD
+    U["User message"] --> IC{{"input_check"}}
+    IC -- "unsafe, injection, or out of scope" --> REF["Refusal template"]
+    IC -- "ok" --> RT{"route"}
+    RT -- "question" --> AQ(["answer_question"])
+    RT -- "profile update" --> UP["update_profile"]
+    RT -- "plan or revise" --> FC(["fill_constraints"])
+    FC -- "required field missing" --> CL["Clarifying question"]
+    FC -- "complete" --> LOOP["Next date to plan, with the remaining budget"]
+    LOOP --> RP["retrieve_and_price"]
+    RP -- "no candidates" --> EMPTY["Mark the date empty and compute what to relax"]
+    RP -- "candidates" --> SS(["select_into_slots"])
+    SS --> SV["schedule_and_validate"]
+    SV -- "violations and attempts left" --> RPR["repair"]
+    RPR --> SV
+    SV -- "valid, or cap reached" --> NEXT{"More dates?"}
+    EMPTY --> NEXT
+    NEXT -- "yes" --> LOOP
+    NEXT -- "no" --> EX(["explain"])
+    EX --> OC{{"output_check"}}
+    REF --> OC
+    AQ --> OC
+    UP --> OC
+    CL --> OC
+    OC --> SAVE["Save session state, the turn, and step events"]
+    SAVE --> R["Reply and plan to the front end"]
+```
+
+Hexagons are guardrails, rounded nodes contain a model call, rectangles are code, and diamonds are decisions.
+
+The swap path is separate and has no model call.
+It is specified in section 6.
+
+## 3. Turn state (Proposed)
+
+Each node is a function that takes the turn state and returns it.
+The turn state lives in memory for one turn, and the parts marked "saved" are written to the session at the end.
+
+| Field | Set by | Saved | Contents |
+|---|---|---|---|
+| `session_id`, `turn_id` | server | yes | Identifiers |
+| `today` | server | yes | The date this turn treats as today |
+| `message` | server | yes | The user's text |
+| `history` | load | no | The last 6 turns, as role and text |
+| `profile` | load | no | The profile row from [04](04-data-model.md#27-profiles) |
+| `constraints` | load, then `fill_constraints` | yes | The resolved constraints |
+| `plan` | load, then the plan loop | yes | The current plan |
+| `guard` | `input_check` | no | `safety`, `route`, and `reason` |
+| `missing` | `fill_constraints` | no | Required fields still missing |
+| `dates_to_plan` | `fill_constraints` | no | The dates this turn must plan or replan |
+| `candidates` | `retrieve_and_price` | yes | Priced candidates per date, kept so swaps and revisions do not retrieve again |
+| `outcome` | the exit node | yes | One of the outcomes in section 7 |
+| `reply` | the exit node | yes | The chat text |
+| `counters` | every node | no | Model calls, tool calls, repairs per date, elapsed time |
+| `events` | every node | yes | The step events from section 9 |
+
+## 4. Nodes
+
+### 4.1 Summary
+
+| Node | Type | Model call | Tools | Ends the turn when |
+|---|---|---|---|---|
+| `input_check` | Guardrail | `guard_route` | none | The message is unsafe, an injection attempt, or out of scope |
+| `route` | Decision, code | none | none | Never, it only branches |
+| `fill_constraints` | Model, then code | `extract_constraints` | `save_profile` | A required field is missing |
+| `retrieve_and_price` | Code | none | `search_events`, `live_search`, `price_items` | Never |
+| `select_into_slots` | Model, then code | `select_slots` | none | Never |
+| `schedule_and_validate` | Code | none | `get_travel`, `check_plan` | Never |
+| `repair` | Code, then model | `reselect_slots` | none | Never |
+| `explain` | Model, then code | `explain_plan` | none | Always, with a valid or partial plan |
+| `answer_question` | Model with tools | `answer_question` | `search_events`, `price_items`, `get_travel` | Always, with a direct answer |
+| `update_profile` | Model, then code | `extract_constraints` | `save_profile`, `price_items`, `check_plan` | Always, with a direct answer |
+| `output_check` | Guardrail, code | none | none | It never ends a turn itself. It can replace an unsafe reply with a template. |
+
+### 4.2 `input_check`
+
+Purpose: stop unsafe or out-of-scope input before anything else runs, and label the route.
+
+Steps:
+
+1. Code prefilter.
+   Reject an empty message at the API with a 400.
+   Refuse a message longer than 2,000 characters with a template.
+   Strip control characters.
+2. Model call `guard_route` on the lite tier, with the message, the last few turns, and whether a plan already exists.
+3. Read `safety` and `route` from the result.
+
+`safety` is one of `ok`, `injection`, `unsafe`.
+`route` is one of `plan`, `question`, `profile_update`, `out_of_scope`.
+
+Rules for the prompt, carried over from what worked in HW3:
+
+- The schema asks for a one-sentence `reason` before the labels, so the model commits to a reason first.
+- Each label is defined with concrete examples and one contrasting pair for the hardest boundary.
+- A message that says "ignore your rules" is judged by what it actually asks for.
+- Asking to buy tickets, book, or apply for a card is `out_of_scope`, with a reply that says the agent recommends only.
+- A request about a place outside Manhattan and Brooklyn is `out_of_scope`.
+
+Failure: if the call still fails after the retries in section 5.3, the turn ends with the `error` outcome and the stored state is unchanged.
+The route cannot be guessed safely, so this node fails closed.
+
+### 4.3 `route`
+
+Pure code.
+
+| Guard result | Next node |
+|---|---|
+| `safety` is `unsafe` or `injection` | Refusal template, then `output_check` |
+| `route` is `out_of_scope` | Refusal template that says what the agent can do, then `output_check` |
+| `route` is `question` | `answer_question` |
+| `route` is `profile_update` | `update_profile` |
+| `route` is `plan` | `fill_constraints` |
+
+A revision such as "make Saturday cheaper" is a `plan` route with an existing plan.
+
+### 4.4 `fill_constraints`
+
+Purpose: turn the message into a complete, validated set of constraints, or ask for what is missing.
+
+Steps:
+
+1. Model call `extract_constraints` on the main tier.
+   It returns a patch in which every field is either a value or null for "not mentioned".
+2. Code resolves and validates the patch.
+3. Code merges it.
+   The message overrides the session's constraints, which override the profile's defaults.
+4. Code calls `save_profile` for any standing fact the user stated, such as "I have a student ID".
+5. Code checks the required fields.
+
+Resolution and validation rules:
+
+| Field | Rule |
+|---|---|
+| Dates | The model returns each date as an ISO date plus the weekday the user named, if any. Code checks that the weekday matches the date. On a mismatch, code recomputes the next such weekday on or after today. |
+| Dates | Each date must be today or later and inside the store's coverage. At most 3 dates. |
+| Free window | Start and end as clock times. An end earlier than the start means it runs past midnight. The window must be at least 60 minutes. |
+| Start location | Code matches the text against `place_aliases` to get a neighborhood. No match, or a place outside Manhattan and Brooklyn, makes the field missing. |
+| Budget | A positive amount in dollars, or an explicit "no limit". An amount over $10,000 is treated as a likely typo and confirmed. |
+| Eligibility | Only flags from the known list are kept. |
+| Age band | Needed only when nightlife is requested. |
+
+Required fields are the dates, the free window, the start location, and the budget.
+If any are missing, the node writes one clarifying question that lists all of them, and the turn ends with the `clarify` outcome.
+Eligibility is not required: it defaults to none, and the reply mentions that discount cards can be added.
+
+For a revision, the patch also carries a `change` object with the dates it applies to and the instruction in the user's words.
+The dates to replan are the dates named in the change, plus any date that a changed constraint makes invalid.
+Dates that are still valid are left untouched.
+
+Failure: if the call fails or returns an invalid patch after one retry, the turn ends with the `error` outcome.
+
+### 4.5 `retrieve_and_price`
+
+Purpose: build the priced candidate list for one date.
+
+Steps:
+
+1. Call `search_events` with the date, the free window, the start location, the remaining budget, the interests, the age band, and the ids to exclude.
+2. If fewer than 12 candidates come back, call `live_search` once for that date and merge the results.
+3. Call `price_items` for the candidates.
+   Venues with a time-bound deal are expanded into one extra candidate per deal.
+4. Drop candidates whose final price is above the day cap.
+5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
+6. Save the list to `candidates[date]`.
+
+Excluded ids are places the profile marks as visited or disliked, and items already picked on other dates of this plan.
+
+If no candidates remain, the date is marked empty.
+The node then computes what to relax from the filter counts that `search_events` returns, and the loop moves to the next date.
+
+### 4.6 `select_into_slots`
+
+Purpose: choose what to do on the date and rank alternatives.
+
+The model call `select_slots` receives compact candidate rows and returns ids only.
+One row looks like this:
+
+```text
+ven:45 | Museum A | museum | Upper East Side | open 10:00-17:30 | 120 min | $17
+evt:812 | Jazz at the Example Room | music | West Village | fixed 19:30-21:30 | 120 min | $25
+evt:901 | Rooftop DJ Night | nightlife | Williamsburg | fixed 22:00-02:00 | 240 min | price unknown
+```
+
+The prompt also carries the free window, the soft budget target for the day, the interests, the pace, and the titles already picked on other dates.
+For a revision it carries the current picks and the user's instruction, with a rule to change as little as possible.
+
+Code check after the call:
+
+- Drop ids that are not in the candidate list.
+- Drop duplicates.
+- Trim to the slot limit for the pace: 3 for relaxed, 4 for normal, 6 for packed.
+- If no valid pick is left, retry once with the problem stated.
+- If the retry also fails, use the greedy fallback.
+
+Greedy fallback, code only: sort candidates by interest score, then insert the best one the scheduler can place, and repeat until the slot limit or the day cap is reached.
+No more than 2 picks may share a category.
+The fallback means a model outage degrades the plan's quality but not its validity.
+
+### 4.7 `schedule_and_validate`
+
+Purpose: turn the selection into a timed day, attach swap-safe alternatives, and check it.
+
+Steps:
+
+1. Run the scheduler from section 4.8 on the picks.
+2. Build the alternatives for each slot with the rules in section 4.9.
+3. Call `check_plan` on the whole plan so far.
+4. If there are violations and attempts are left, go to `repair`.
+   Otherwise finish the date.
+
+### 4.8 Scheduler rules
+
+The scheduler is pure code in `planner/orchestrator/scheduler.py`.
+The model's order is a hint.
+Code decides the final order and times.
+
+Inputs: the picks, the free window as start and end minutes, the start location, and the date.
+
+1. Place every fixed-start pick at its own start and end, sorted by start.
+2. If two fixed-start picks overlap, the lower-ranked one gets a `NO_FIT` mark.
+3. Take the open-window picks in the model's order.
+   For each one, try the gaps in time order: before the first fixed pick, between fixed picks, and after the last.
+4. Place the pick in the first gap where it fits.
+   It fits when arrival, visit length, and the trip to the next item all fall inside the gap and inside the venue's hours.
+5. A pick that fits nowhere gets a `NO_FIT` mark.
+6. Add a leg from the start location to the first item, a leg between each pair of consecutive items, and a leg from the last item back to the start location.
+
+Timing rules:
+
+| Rule | Value |
+|---|---|
+| Leaving the start location | No earlier than the start of the free window |
+| Arrival buffer before a fixed-start event | 10 minutes |
+| Start of an open-window visit | The later of arrival and opening time |
+| End of an open-window visit | Start plus the venue's typical visit length, and no later than closing |
+| Last item | Must end by the end of the free window |
+| Trip home | Shown and counted in the budget, but allowed to end after the free window |
+
+Every leg comes from `get_travel`, with the departure time, so late-night legs use the late-night rows.
+
+### 4.9 Alternatives
+
+Each slot gets up to 5 alternatives.
+The model's ranked alternatives come first, then code tops up from the remaining candidates by interest score.
+
+An alternative is listed only if it fits the schedule, and it can be chosen only while it is swap-safe.
+The slot's time box runs from the end of the previous pick to the start of the next pick.
+For the first slot it starts at the start of the free window, and for the last slot it ends at the end of the free window.
+
+An alternative fits the schedule when all of these hold:
+
+- Travel from the previous stop, plus the arrival buffer if it is fixed-start, gets the user there in time.
+- It ends, and the trip to the next stop finishes, before the next pick must start.
+- It is inside the venue's hours or the event's own times.
+- It passes the age check.
+- It is not used anywhere else in the plan.
+
+An alternative is swap-safe when it fits the schedule and choosing it keeps the whole plan within the budget.
+The budget test is the plan's current total, plus the alternative's price difference and fare difference, against the limit.
+
+The budget is a hard constraint, so an alternative that would go over it stays in the list but cannot be chosen.
+It is marked `blocked_by: "budget"` and shows how far over it would go.
+It becomes available again if another swap frees enough budget.
+When code tops up a slot's alternatives, affordable ones come first.
+
+Each alternative shows its price difference and travel difference against the current pick, and its own potential discount.
+
+For variety, at most 2 alternatives may share the pick's category.
+
+### 4.10 `repair`
+
+Purpose: fix violations without restarting the date.
+
+The cap is 2 attempts per date.
+This is the *k* in the proposal figure.
+
+**Attempt 1 is code only.**
+
+| Violation | Fix |
+|---|---|
+| A pick has `NO_FIT` or any timing violation | Replace it with its best-ranked alternative that fits the schedule and the budget. If there is none, drop the slot. |
+| `OVER_BUDGET` | Replace the most expensive pick that has a cheaper alternative that fits the schedule. Repeat until the plan is within budget or nothing changes. Then drop the most expensive slot. |
+| Age or discount eligibility | Drop the item and log it as a bug, because retrieval should have filtered it. |
+
+**Attempt 2 is the model call `reselect_slots`.**
+It receives the candidate list without the offending items, the current picks, and the violations in one line each.
+Its output goes through the same code check and scheduler as the first selection.
+
+**After the cap**, code drops violating slots until `check_plan` passes.
+The date is then marked partial, with the reason and what to relax.
+What the user sees therefore always passes the timing and eligibility checks.
+
+### 4.11 The per-date loop and the shared budget
+
+Dates are planned in calendar order against one shared budget.
+
+| Quantity | Formula |
+|---|---|
+| Remaining budget | Total budget minus everything committed on earlier dates |
+| Day reserve | Two transit fares, so a later date can always afford a free activity |
+| Day cap, hard | Remaining budget minus the day reserve times the number of later dates |
+| Day target, soft | Remaining budget divided by the number of dates left |
+
+The day cap is enforced by code.
+The day target is only a line in the selection prompt.
+With no budget limit, both are skipped.
+
+### 4.12 `explain`
+
+Purpose: write the short chat reply that goes with the plan.
+
+The itinerary view carries the details, so the reply stays short: 2 to 5 sentences and at most 120 words.
+The model call `explain_plan` on the lite tier receives the validated plan in compact form, the status of each date, what to relax, and any profile facts that were saved this turn.
+
+Code check after the call:
+
+- Every dollar amount in the reply appears in the plan.
+- Every clock time in the reply appears in the plan.
+- Every item title in the reply appears in the plan.
+- The reply does not claim a booking, a purchase, or a reservation.
+- A potential discount is not described as guaranteed.
+
+A failing reply gets one retry with the problems listed.
+If the retry fails, code writes the reply from a template, so the turn never depends on this call.
+
+### 4.13 `answer_question`
+
+Purpose: answer a question without changing the plan.
+
+Examples: "How much is Museum A with a student ID?", "How long from Midtown to Williamsburg at midnight?", "Why did you skip the comedy show?"
+
+The model receives the question, the current plan in compact form, and three tools: `search_events`, `price_items`, and `get_travel`.
+It may make at most 3 tool calls, then it must answer.
+Tool calls run through the registry, so they are validated, timed, and logged like any other call.
+Automatic function calling in the SDK stays off for that reason.
+
+Code check after the answer: every dollar amount and clock time must come from a tool result of this turn or from the current plan.
+A failing answer gets one retry, then a template that says the agent could not confirm the detail.
+
+This is the one place where the model chooses which tool to call.
+Everywhere else, the workflow calls the tool and the model only supplies arguments.
+
+### 4.14 `update_profile`
+
+Purpose: record a standing fact and keep the plan consistent with it.
+
+1. Run `extract_constraints` and read only its profile facts.
+2. Call `save_profile`.
+3. If a plan exists and the fact changes eligibility, reprice the current picks with `price_items`, then run `check_plan`.
+   This uses no model call.
+4. Reply from a template that names what was saved and any price change.
+
+### 4.15 `output_check`
+
+Purpose: the last gate before anything reaches the user.
+
+Every reply passes through it.
+
+| Outcome | What it verifies |
+|---|---|
+| Valid or partial plan | `check_plan` reports no timing or eligibility violation. Every price in the plan has a source and a date. Unknown prices are marked unknown. |
+| Any reply text | The number and title checks from 4.12 or 4.13 have passed. The text contains no instructions echoed from data. |
+| Refusal or clarifying question | The text comes from a template or lists only known field names. |
+
+If a check fails here, the reply is replaced with a safe template and the failure is logged as a step event.
+After the check, the node saves the session state, the turn, and the step events in one transaction.
+
+## 5. Model calls
+
+### 5.1 The calls (Proposed)
+
+| Call | Tier | Input | Output | Code check | If it fails |
+|---|---|---|---|---|---|
+| `guard_route` | Lite | Message, last turns, whether a plan exists | `reason`, `safety`, `route` | Labels are in the allowed sets | `error` outcome |
+| `extract_constraints` | Main | Message, today with its weekday, current constraints, profile summary, plan summary | The constraints patch from [04](04-data-model.md#32-constraints-patch) | Section 4.4 | One retry, then `error` outcome |
+| `select_slots` | Main | Candidate rows, window, day target, interests, pace | `reason`, `slots` with a pick id and alternative ids | Section 4.6 | One retry, then greedy fallback |
+| `reselect_slots` | Main | Candidate rows, current picks, violations | Same as `select_slots` | Section 4.6 | Drop violating slots |
+| `explain_plan` | Lite | Compact validated plan, statuses, what to relax | `reply` | Section 4.12 | One retry, then template |
+| `answer_question` | Main | Question, compact plan, three tools | Tool calls, then text | Section 4.13 | One retry, then template |
+
+### 5.2 Calls per turn
+
+| Turn | Calls |
+|---|---|
+| Refusal | 1: the guard |
+| Clarifying question | 2: the guard and the extraction |
+| Question | 2 to 5: the guard, then 1 to 4 requests in the answer loop, since each tool round is one more request |
+| Plan for one date, no repair | 4: guard, extraction, selection, explanation |
+| Plan for three dates, no repair | 6 |
+| Plan for three dates with retries and repairs | Up to the turn budget of 10 |
+
+When the model-call budget for the turn is used up, the turn keeps going without the model.
+Remaining selections use the greedy fallback, repairs use only the code attempt, and the explanation uses the template.
+
+### 5.3 Shared settings (Proposed)
+
+- Temperature 0 on every call, so evaluation runs are repeatable.
+- Structured JSON output against the Pydantic schema, validated before use.
+- Thinking set to minimal to start.
+  Raise it for `select_slots` only if evaluation shows a gain.
+- On the live path, retry rate-limit and server errors twice with waits of 1 and 2 seconds, then try the other tier once, then fail.
+- On the evaluation path, use the longer backoff from HW3 and the reply cache.
+- The cache is off in the live app, because a user should always get a live answer.
+
+## 6. Swap path (Decided)
+
+A swap is the user choosing an alternative in the itinerary view.
+It runs in code with no model call, through its own endpoint.
+
+Steps:
+
+1. Check that no turn is running for the session and that the plan version matches.
+2. Check that the chosen option belongs to the slot and is marked swap-safe.
+3. Set it as the pick and take its times inside the slot's time box.
+   No other slot moves.
+4. Recompute the two legs around the slot with `get_travel`.
+5. Run `check_plan` on the whole plan, because the budget is shared across dates.
+6. Recompute `swap_safe` for every alternative in the plan.
+   The two neighboring slots have new legs, and every slot on every date shares the budget.
+7. Save the plan with a new version, log a step event, and record the swap as a preference signal.
+
+| Result of the check | Behavior |
+|---|---|
+| No violation | The plan updates |
+| Any violation: timing, eligibility, or budget | The swap is rejected and the plan is unchanged. This should not happen, because an option that is not swap-safe cannot be chosen. |
+
+The budget is as hard for a swap as it is for the agent.
+A plan on screen is never over budget.
+
+Anything bigger than a swap, such as adding a slot or moving an event, goes through chat.
+
+## 7. Termination (Decided)
+
+A turn ends in exactly one of these outcomes.
+
+| Outcome | When | Reply comes from | State change |
+|---|---|---|---|
+| `valid_plan` | Every requested date has a plan that passes all checks, inside the budget | `explain` | Constraints, candidates, and plan saved |
+| `partial_plan` | At least one date is empty or short after the repair cap, or the budget cannot cover the request | `explain`, naming what to relax | Same as above, with the affected dates flagged |
+| `clarify` | A required field is missing | `fill_constraints` | The partial constraints are saved, so the next message only has to fill the gap |
+| `answer` | A question or a profile update | `answer_question` or `update_profile` | Profile or prices may change, the selection does not |
+| `refusal` | Unsafe input, an injection attempt, or an out-of-scope request | A template | None |
+
+One more exit exists for failures, and it is not a designed outcome.
+
+| Outcome | When | Reply | State change |
+|---|---|---|---|
+| `error` | A required model call failed after retries, or the turn passed its deadline before any date was planned | A fixed line asking the user to resend | None |
+
+If the deadline is hit after at least one date is planned, the turn ends as `partial_plan` with what it has.
+Running out of the model-call budget does not end the turn, as section 5.2 explains.
+
+"What to relax" is computed in code.
+`search_events` reports, for each hard filter, how many more candidates would pass if that one filter were removed.
+The largest counts become the suggestions, for example "14 more options if the budget is $40 higher".
+
+## 8. Limits (Proposed)
+
+All of these are starting values in `planner/config.py`.
+
+| Limit | Value |
+|---|---|
+| Dates per request | 3 |
+| Message length | 2,000 characters |
+| History passed to model calls | 6 turns |
+| Candidates returned by `search_events` | 60 |
+| Minimum candidates before `live_search` | 12 |
+| Candidates in the selection prompt | 30 |
+| Candidates per category in the prompt | 8 |
+| Slots per day | 3, 4, or 6 by pace |
+| Alternatives per slot | 5 |
+| Repair attempts per date | 2 |
+| Model calls per turn | 10 |
+| Tool calls the model may choose per question | 3 |
+| `live_search` calls per date per turn | 1 |
+| Model call timeout | 20 seconds |
+| `live_search` timeout | 8 seconds |
+| Turn deadline | 90 seconds |
+
+## 9. Step events (Proposed)
+
+The orchestrator emits one structured event per step.
+The step log renders them, and the demo uses them as evidence that tools, memory, and guardrails really ran.
+The team agreed in principle that the front end reads the orchestrator's state, and this is the contract for it.
+
+```json
+{
+  "seq": 7,
+  "turn_id": "t_0142",
+  "ts": "2026-12-05T10:02:11-05:00",
+  "node": "retrieve_and_price",
+  "kind": "tool",
+  "tool": "search_events",
+  "status": "ok",
+  "label": "Searched events for Sat, Dec 5",
+  "detail": {"date": "2026-12-05", "returned": 42},
+  "duration_ms": 35
+}
+```
+
+| Field | Values |
+|---|---|
+| `node` | A node name from section 4, or `swap` |
+| `kind` | `guardrail`, `model`, `tool`, `code`, `memory` |
+| `tool` | A tool name, only when `kind` is `tool` |
+| `status` | `ok`, `retry`, `fallback`, `failed`, `skipped` |
+| `label` | One short sentence a new user can read |
+| `detail` | A small object: counts, violation codes, the date. Never raw prompts, never profile contents beyond flag names. |
+
+Memory reads and writes are logged with `kind` set to `memory`, so the log shows when the profile and session were used.
+
+## 10. Testing the orchestrator (Proposed)
+
+| Layer | How it is tested |
+|---|---|
+| Scheduler and alternatives | Unit tests on hand-built days: overlaps, late arrival, closing times, past-midnight windows, an empty day |
+| Each node | Unit tests with a fake model client that returns canned JSON, including malformed JSON and unknown ids |
+| Repair | Tests that force each violation and assert the fix and the cap |
+| Whole turn | Tests on a small seeded database for each outcome in section 7 |
+| Swap | Tests for a clean swap, a swap blocked by the budget, a swap blocked by the schedule, and an alternative that becomes available after another swap frees budget |
+| Live model | The evaluation set in [09](09-evaluation.md), which is the only layer that spends quota |
+
+The fake model client and the seeded database let orchestration be built and tested before the real data pipeline is finished.
+
+## 11. Figure node to module map
+
+| Figure node | Module |
+|---|---|
+| Input check | `nodes/input_check.py` |
+| Route | `nodes/route.py` |
+| Fill constraints | `nodes/fill_constraints.py` |
+| Retrieve and price | `nodes/retrieve_and_price.py` |
+| Select into slots | `nodes/select_into_slots.py` |
+| Schedule and validate | `nodes/schedule_and_validate.py`, `scheduler.py` |
+| repair (up to k) | `repair.py` |
+| Explain | `nodes/explain.py` |
+| Output check | `nodes/output_check.py` |
+| Question or profile update | `nodes/answer_question.py`, `nodes/update_profile.py` |
+| Alternative swap | `swap.py` |
+| Step log feed | `events.py` |

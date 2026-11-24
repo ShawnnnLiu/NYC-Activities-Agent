@@ -1,0 +1,571 @@
+# 04 Data model
+
+This doc defines the tables in the store and the JSON shapes that move between the tools, the orchestrator, the API, and the front end.
+
+**Decided:** one SQLite file with three layers, hard filters followed by embedding ranking for events, exact lookup for discounts, three price numbers per item, flags in the profile and never ID numbers.
+
+**Proposed:** every table, column, enum, and JSON shape below.
+The shapes are the contract between team members, so they need a review before code depends on them.
+
+## 1. The three layers (Decided)
+
+| Layer | Tables | Changes | Written by |
+|---|---|---|---|
+| Knowledge base | `neighborhoods`, `place_aliases`, `venues`, `venue_hours`, `events`, `discount_rules`, `travel_times` | At ingest | The batch pipeline, and `live_search` for events |
+| Session state | `sessions`, `turns`, `step_events`, `swap_log` | Every turn | The orchestrator |
+| User profile | `profiles` | When the user states a standing fact | `save_profile` |
+
+Two support tables sit beside them: `embedding_cache` and `ingest_runs`.
+
+## 2. Tables
+
+Types are SQLite types.
+"Min" columns hold minutes from midnight, as defined in [02](02-architecture.md#6-conventions-proposed).
+
+### 2.1 `neighborhoods`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT, primary key | A slug such as `mn-midtown` or `bk-williamsburg` |
+| `name` | TEXT | Display name |
+| `borough` | TEXT | `manhattan` or `brooklyn` |
+| `lat`, `lon` | REAL | Centroid |
+
+### 2.2 `place_aliases`
+
+Maps what users type to a neighborhood.
+It covers neighborhood names, common spellings, and landmarks such as "Times Square".
+
+| Column | Type | Notes |
+|---|---|---|
+| `alias` | TEXT, primary key | Lowercase |
+| `neighborhood_id` | TEXT | References `neighborhoods` |
+
+### 2.3 `venues` and `venue_hours`
+
+A venue is a place.
+A venue with `visitable` set can be planned as an open-window visit, such as a museum.
+Other venues only host events.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER, primary key | |
+| `name` | TEXT | |
+| `address` | TEXT | |
+| `lat`, `lon` | REAL | |
+| `neighborhood_id` | TEXT | References `neighborhoods` |
+| `category` | TEXT | From the category list in 2.10 |
+| `visitable` | INTEGER | 1 if it can be an open-window candidate |
+| `visit_min` | INTEGER | Typical visit length, required when `visitable` is 1 |
+| `admission_cents` | INTEGER, nullable | General adult admission. Null means unknown. 0 means free. |
+| `min_age` | INTEGER, nullable | Null means no limit |
+| `url` | TEXT | |
+| `source` | TEXT | Where the row came from |
+| `source_url` | TEXT | The page the admission and hours were read from |
+| `verified_at` | TEXT | Date a person or the pipeline last confirmed the row |
+
+`venue_hours` has one row per venue per weekday it is open.
+
+| Column | Type | Notes |
+|---|---|---|
+| `venue_id` | INTEGER | References `venues` |
+| `weekday` | INTEGER | 0 is Monday |
+| `open_min` | INTEGER | |
+| `close_min` | INTEGER | Above 1440 when it closes after midnight |
+
+### 2.4 `events`
+
+An event is a dated happening with a start time.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER, primary key | |
+| `title` | TEXT | Sanitized, at most 120 characters |
+| `summary` | TEXT, nullable | Sanitized, at most 300 characters. Used for embeddings and the item detail view, not for the planning prompt. |
+| `category` | TEXT | From the category list in 2.10 |
+| `tags` | TEXT | JSON array of short strings |
+| `venue_id` | INTEGER, nullable | References `venues` when the venue is known |
+| `location_text` | TEXT | The location as the source gave it |
+| `lat`, `lon` | REAL, nullable | |
+| `neighborhood_id` | TEXT | References `neighborhoods`. An event that cannot be placed is not loaded. |
+| `date` | TEXT | The plan date the event belongs to |
+| `start_min` | INTEGER | |
+| `end_min` | INTEGER | Above 1440 when it ends after midnight |
+| `end_estimated` | INTEGER | 1 when the source gave no end time and the pipeline used a category default |
+| `list_price_cents` | INTEGER, nullable | The cheapest listed general ticket. Null means unknown. 0 means free. |
+| `price_max_cents` | INTEGER, nullable | The top of the range, when the source gives one |
+| `price_note` | TEXT, nullable | For example "cover at the door" |
+| `min_age` | INTEGER, nullable | |
+| `source` | TEXT | `ticketmaster`, `nyc_permitted`, `nyc_parks`, and so on |
+| `source_event_id` | TEXT | Unique together with `source` |
+| `source_url` | TEXT | |
+| `fetched_at` | TEXT | |
+| `dedupe_key` | TEXT | See [06](06-data-pipeline.md#5-normalization-proposed) |
+| `embedding` | BLOB | 768 float32 values |
+
+Indexes: `(date, neighborhood_id)`, `(source, source_event_id)` unique, `dedupe_key`.
+
+### 2.5 `discount_rules`
+
+Each row is one way to pay less at one venue.
+In v1, rules attach to venue admissions only, not to ticketed events.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER, primary key | |
+| `venue_id` | INTEGER | References `venues` |
+| `program` | TEXT | For example `student`, `idnyc`, `culture_pass`, `free_hours`, `pay_what_you_wish` |
+| `label` | TEXT | The text shown to the user |
+| `requires_flag` | TEXT, nullable | An eligibility flag from 2.11. Null means open to everyone. |
+| `price_type` | TEXT | `free`, `fixed`, `percent_off`, `amount_off`, `pay_what_you_wish` |
+| `value` | INTEGER, nullable | Cents for `fixed` and `amount_off`, a percentage for `percent_off`, the amount to budget for `pay_what_you_wish` |
+| `weekdays` | TEXT, nullable | Comma-separated weekdays. Null means every day. |
+| `start_min`, `end_min` | INTEGER, nullable | Time-of-day window. Null means all day. |
+| `valid_from`, `valid_to` | TEXT, nullable | Date range. Null means open-ended. |
+| `needs_advance_step` | INTEGER | 1 when the user must do something first, such as reserve a pass or sign up for a membership |
+| `advance_step` | TEXT, nullable | What the user must do, in one sentence |
+| `source_url` | TEXT | Required |
+| `verified_at` | TEXT | Required |
+| `notes` | TEXT, nullable | |
+
+How a rule becomes an applied or a potential discount is defined in [05](05-tools.md#3-price_items).
+
+### 2.6 `travel_times`
+
+One row per ordered pair of neighborhoods per period.
+
+| Column | Type | Notes |
+|---|---|---|
+| `origin_id`, `dest_id` | TEXT | Neighborhood ids |
+| `period` | TEXT | `day` or `late` |
+| `walk_min` | INTEGER, nullable | Null when walking is not reasonable |
+| `transit_min` | INTEGER | Door to door, including the wait |
+| `transit_fare_cents` | INTEGER | |
+| `source` | TEXT | How the row was produced |
+| `computed_at` | TEXT | |
+
+The primary key is `(origin_id, dest_id, period)`.
+
+### 2.7 Profiles
+
+`profiles` holds one row per user.
+There are no accounts in v1.
+The front end offers a profile picker, and the chosen id lives in the browser.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT, primary key | |
+| `display_name` | TEXT | A label for the picker, not a legal name |
+| `flags` | TEXT | JSON array of eligibility flags from 2.11 |
+| `age_band` | TEXT | `unknown`, `under_18`, `18_to_20`, `21_plus` |
+| `home_text` | TEXT, nullable | What the user called their base |
+| `home_neighborhood_id` | TEXT, nullable | |
+| `interests` | TEXT | JSON array of short strings |
+| `visited` | TEXT | JSON array of venue ids and event ids |
+| `disliked` | TEXT | JSON array of venue ids and event ids |
+| `updated_at` | TEXT | |
+
+The profile never stores an ID number, a card number, or a birth date.
+The user can view it and clear it.
+
+### 2.8 Session tables
+
+`sessions`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT, primary key | |
+| `profile_id` | TEXT | |
+| `today` | TEXT | The date the session treats as today |
+| `constraints_json` | TEXT | The object in 3.1 |
+| `plan_json` | TEXT, nullable | The object in 3.6 |
+| `plan_version` | INTEGER | Increases on every plan change, including swaps |
+| `candidates_json` | TEXT | Priced candidates per date, for swaps and revisions |
+| `created_at`, `updated_at` | TEXT | |
+
+`turns`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT, primary key | |
+| `session_id` | TEXT | |
+| `seq` | INTEGER | |
+| `role` | TEXT | `user` or `agent` |
+| `text` | TEXT | |
+| `outcome` | TEXT, nullable | Set on agent turns, from [03](03-orchestration.md#7-termination-decided) |
+| `created_at` | TEXT | |
+
+`step_events` stores the events from [03](03-orchestration.md#9-step-events-proposed), one row each, with the `detail` object as JSON.
+
+`swap_log`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER, primary key | |
+| `session_id`, `profile_id` | TEXT | |
+| `date`, `slot_id` | TEXT | |
+| `from_candidate`, `to_candidate` | TEXT | |
+| `ts` | TEXT | |
+
+The swap log is the raw material for learning preferences later.
+Ranking that learns from it is a stretch goal.
+
+### 2.9 Support tables
+
+`embedding_cache` stores the vector for any text already embedded, keyed by a hash of the text and the model.
+Interest strings repeat across requests, so this saves quota on the free tier.
+
+`ingest_runs` records each pipeline run: source, start and end time, counts fetched, inserted, updated, and skipped, any error, and the path of the raw snapshot.
+
+### 2.10 Categories
+
+One fixed list, used by venues, events, the selection prompt, and the variety rules.
+
+`museum`, `art`, `music`, `theater`, `comedy`, `film`, `outdoors`, `tour_talk`, `market_food`, `family`, `fitness`, `sports`, `festival`, `nightlife`
+
+An item in `nightlife` is offered only when the user asks for nightlife and the age band allows it.
+
+### 2.11 Eligibility flags
+
+A starting list.
+The code treats a flag as an opaque string matched exactly against `requires_flag`, so adding one needs only new rows in the curated file.
+
+`student`, `idnyc`, `library_card`, `nyc_resident`, `senior`
+
+## 3. Contracts
+
+These shapes are defined once as Pydantic models in `planner/models.py`.
+
+### 3.1 Constraints
+
+The resolved constraints, stored on the session.
+
+```json
+{
+  "dates": ["2026-12-05"],
+  "windows": {
+    "2026-12-05": {"start_min": 600, "end_min": 1260}
+  },
+  "start": {"text": "near Times Square", "neighborhood_id": "mn-midtown"},
+  "budget_cents": 15000,
+  "eligibility": ["student"],
+  "age_band": "unknown",
+  "interests": ["jazz", "modern art"],
+  "avoid": [],
+  "include_nightlife": false,
+  "pace": "normal"
+}
+```
+
+| Field | Notes |
+|---|---|
+| `dates` | 1 to 3 ISO dates, in order |
+| `windows` | One free window per date |
+| `start` | Where each day begins and ends |
+| `budget_cents` | Total across all dates. Null means the user said there is no limit. |
+| `eligibility` | Flags from 2.11 |
+| `pace` | `relaxed`, `normal`, or `packed` |
+
+v1 plans for one person.
+A request for a group is answered as a per-person plan, and the reply says so.
+
+### 3.2 Constraints patch
+
+What `extract_constraints` returns.
+Every field is null when the message did not mention it.
+
+```json
+{
+  "dates": [
+    {"iso": "2026-12-05", "weekday": "saturday", "phrase": "this Saturday"}
+  ],
+  "window": {"start": "10:00", "end": "21:00"},
+  "window_overrides": [],
+  "start_location": "near Times Square",
+  "budget_usd": 150,
+  "budget_no_limit": false,
+  "eligibility": ["student"],
+  "age_band": null,
+  "interests": ["jazz", "modern art"],
+  "avoid": null,
+  "include_nightlife": null,
+  "pace": null,
+  "change": null,
+  "profile_facts": {"flags": ["student"], "home": null, "interests": null}
+}
+```
+
+| Field | Notes |
+|---|---|
+| `dates[].weekday` | The weekday the user named, or null. Code checks it against `iso`. |
+| `window` | Applies to every date unless `window_overrides` lists a date |
+| `change` | For a revision: `{"dates": [...], "instruction": "..."}` |
+| `profile_facts` | Standing facts to save, as opposed to one-off constraints |
+
+### 3.3 Candidate
+
+One row of the candidate list for a date.
+
+```json
+{
+  "candidate_id": "ven:45",
+  "kind": "open",
+  "title": "Museum A",
+  "category": "museum",
+  "neighborhood_id": "mn-upper-east-side",
+  "neighborhood": "Upper East Side",
+  "available": {"start_min": 600, "end_min": 1050},
+  "duration_min": 120,
+  "min_age": null,
+  "score": 0.71,
+  "price": {},
+  "source": "curated",
+  "source_url": "https://example.org/museum-a",
+  "as_of": "2026-11-30"
+}
+```
+
+| Field | Notes |
+|---|---|
+| `kind` | `fixed` or `open` |
+| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours on that date clipped to the free window. For a time-bound deal, the deal's window. |
+| `duration_min` | For `fixed`, end minus start. For `open`, the venue's visit length. |
+| `score` | Interest similarity, 0 when the user gave no interests |
+| `price` | The object in 3.4 |
+
+### 3.4 Price
+
+```json
+{
+  "list_cents": 3000,
+  "applied_discount_cents": 1300,
+  "applied_rule": {"id": 12, "label": "Student admission"},
+  "final_cents": 1700,
+  "potential_discount_cents": 3000,
+  "potential_final_cents": 0,
+  "potential_rule": {
+    "id": 31,
+    "label": "Culture Pass",
+    "advance_step": "Reserve a pass for this date with a library card"
+  },
+  "is_from_price": false,
+  "note": null,
+  "source_url": "https://example.org/museum-a/admission",
+  "as_of": "2026-11-30"
+}
+```
+
+| Field | Notes |
+|---|---|
+| `list_cents` | Null when unknown. Then every other amount is null too. |
+| `applied_discount_cents` | Amount off the list price that the user can use as-is. 0 when none. |
+| `final_cents` | List minus applied. This is what the budget counts. |
+| `potential_discount_cents` | Amount off the list price if the user takes the advance step. Null when there is no potential discount better than the final price. |
+| `potential_final_cents` | What the item would cost with the potential discount |
+| `is_from_price` | True when the list price is the low end of a ticket range, shown as "from $X" |
+
+### 3.5 Leg
+
+```json
+{
+  "from": "start",
+  "to": "ven:45",
+  "mode": "transit",
+  "depart_min": 600,
+  "minutes": 18,
+  "fare_cents": 300,
+  "period": "day",
+  "estimated": false
+}
+```
+
+`from` and `to` are candidate ids, or `start` for the user's starting point.
+`mode` is `walk` or `transit`.
+`estimated` is true when the pair was missing from the table and the time came from the distance fallback.
+
+### 3.6 Plan
+
+The plan is what the itinerary view renders and what `check_plan` validates.
+The values below are made up to show the shape and they add up.
+
+```json
+{
+  "plan_id": "p_0031",
+  "version": 4,
+  "status": "valid",
+  "budget": {
+    "limit_cents": 15000,
+    "admissions_cents": 4200,
+    "transport_cents": 900,
+    "total_cents": 5100,
+    "remaining_cents": 9900,
+    "potential_savings_cents": 1700,
+    "unknown_price_items": 0
+  },
+  "warnings": [],
+  "days": [
+    {
+      "date": "2026-12-05",
+      "status": "valid",
+      "window": {"start_min": 600, "end_min": 1260},
+      "subtotal_cents": 5100,
+      "relax": [],
+      "slots": [
+        {
+          "slot_id": "2026-12-05#1",
+          "box": {"start_min": 600, "end_min": 840},
+          "selected": "ven:45",
+          "options": [
+            {
+              "candidate_id": "ven:45",
+              "title": "Museum A",
+              "kind": "open",
+              "category": "museum",
+              "neighborhood": "Upper East Side",
+              "start_min": 618,
+              "end_min": 738,
+              "price": {
+                "list_cents": 3000,
+                "applied_discount_cents": 1300,
+                "applied_rule": {"id": 12, "label": "Student admission"},
+                "final_cents": 1700,
+                "potential_discount_cents": 3000,
+                "potential_final_cents": 0,
+                "potential_rule": {
+                  "id": 31,
+                  "label": "Culture Pass",
+                  "advance_step": "Reserve a pass for this date with a library card"
+                },
+                "is_from_price": false,
+                "note": null,
+                "source_url": "https://example.org/museum-a/admission",
+                "as_of": "2026-11-30"
+              },
+              "swap_safe": true,
+              "blocked_by": null,
+              "delta": {"price_cents": 0, "fare_cents": 0, "travel_min": 0},
+              "source_url": "https://example.org/museum-a"
+            },
+            {
+              "candidate_id": "ven:51",
+              "title": "Garden B",
+              "kind": "open",
+              "category": "outdoors",
+              "neighborhood": "Prospect Heights",
+              "start_min": 625,
+              "end_min": 715,
+              "price": {
+                "list_cents": 2200,
+                "applied_discount_cents": 0,
+                "applied_rule": null,
+                "final_cents": 2200,
+                "potential_discount_cents": null,
+                "potential_final_cents": null,
+                "potential_rule": null,
+                "is_from_price": false,
+                "note": null,
+                "source_url": "https://example.org/garden-b/visit",
+                "as_of": "2026-11-30"
+              },
+              "swap_safe": true,
+              "blocked_by": null,
+              "delta": {"price_cents": 500, "fare_cents": 0, "travel_min": 9},
+              "source_url": "https://example.org/garden-b"
+            }
+          ]
+        },
+        {
+          "slot_id": "2026-12-05#2",
+          "box": {"start_min": 738, "end_min": 1260},
+          "selected": "evt:812",
+          "options": [
+            {
+              "candidate_id": "evt:812",
+              "title": "Afternoon Jazz at the Example Room",
+              "kind": "fixed",
+              "category": "music",
+              "neighborhood": "Harlem",
+              "start_min": 840,
+              "end_min": 960,
+              "price": {
+                "list_cents": 2500,
+                "applied_discount_cents": 0,
+                "applied_rule": null,
+                "final_cents": 2500,
+                "potential_discount_cents": null,
+                "potential_final_cents": null,
+                "potential_rule": null,
+                "is_from_price": true,
+                "note": null,
+                "source_url": "https://example.org/tickets/812",
+                "as_of": "2026-12-01"
+              },
+              "swap_safe": true,
+              "blocked_by": null,
+              "delta": {"price_cents": 0, "fare_cents": 0, "travel_min": 0},
+              "source_url": "https://example.org/tickets/812"
+            }
+          ]
+        }
+      ],
+      "legs": [
+        {"from": "start", "to": "ven:45", "mode": "transit", "depart_min": 600, "minutes": 18, "fare_cents": 300, "period": "day", "estimated": false},
+        {"from": "ven:45", "to": "evt:812", "mode": "transit", "depart_min": 738, "minutes": 25, "fare_cents": 300, "period": "day", "estimated": false},
+        {"from": "evt:812", "to": "start", "mode": "transit", "depart_min": 960, "minutes": 22, "fare_cents": 300, "period": "day", "estimated": false}
+      ]
+    }
+  ]
+}
+```
+
+How the example adds up:
+
+- Admissions are 1700 + 2500 = 4200.
+- Transport is three fares of 300 = 900.
+- The total is 5100, which leaves 9900 of 15000.
+- Potential savings are 1700, the gap between Museum A's final price and its potential final price.
+- Garden B costs 500 more than Museum A, and its legs take 9 minutes longer in total.
+- Choosing Garden B would bring the total to 5600, which is under the limit, so it is swap-safe.
+
+| Field | Notes |
+|---|---|
+| `status` on the plan | `valid` when every day is valid, otherwise `partial` |
+| `status` on a day | `valid`, `partial`, or `empty` |
+| `relax` on a day | Suggestions such as `{"constraint": "budget", "detail": "14 more options if the budget is $40 higher"}` |
+| `box` | The time range a swap in this slot must fit inside |
+| `options` | The pick and its alternatives. `selected` names the pick. |
+| `swap_safe` | True when the option fits the schedule and choosing it keeps the plan within the budget. Only a swap-safe option can be chosen. |
+| `blocked_by` | Null when swap-safe, otherwise `schedule` or `budget` |
+| `delta` | Difference against the current pick: admission price, fares, and total travel minutes for the two legs around the slot |
+| `legs` | One more than the number of slots: the first from `start`, the last back to `start` |
+| `potential_savings_cents` | Sum over picks of final minus potential final |
+| `unknown_price_items` | Picks with an unknown price, which the totals leave out |
+
+### 3.7 Violations and warnings
+
+`check_plan` returns these.
+The codes are listed in [05](05-tools.md#5-check_plan).
+
+```json
+{
+  "code": "NOT_ENOUGH_TRAVEL_TIME",
+  "severity": "hard",
+  "date": "2026-12-05",
+  "slot_id": "2026-12-05#2",
+  "message": "Arrives at 14:05 for a 14:00 start",
+  "data": {"arrive_min": 845, "start_min": 840}
+}
+```
+
+`severity` is `hard` for timing, eligibility, and data violations, `budget` for going over the budget, and `warning` for things the user should see but that do not block the plan.
+Both `hard` and `budget` block a plan.
+
+## 4. Retrieval (Decided)
+
+| What | How |
+|---|---|
+| Events and venue visits | Hard filters in SQL on date, hours, area, price, and age. The survivors are ranked by cosine similarity between the item embedding and the embedding of the user's interests. |
+| Discounts | Exact match on venue, eligibility flag, weekday, time, and date range. Never a fuzzy match, because a fuzzy match is how an agent ends up calling something free when it is not. |
+| Travel | Exact lookup on the neighborhood pair and period |
+| Profile | Loaded at the start of every turn |
+| Session state | Loaded at the start of every turn. Model calls get the state plus the last few turns, not the whole transcript. |

@@ -1,0 +1,201 @@
+# 06 Data pipeline
+
+The proposal decides the shape of this component: a batch pipeline, official sources first, niche listings as snapshots where terms permit, one normalized schema, deduplication, and hand-curated discount rules with a source for each.
+The source checks below were run on 2026-11-23.
+The normalization rules and file formats are proposed.
+
+## 1. What the pipeline must deliver
+
+The orchestrator and the tools read only the store, so everything they need has to be loaded ahead of time.
+
+| Deliverable | Table | Needed for |
+|---|---|---|
+| Dated events with times, a place, and a price or an explicit unknown | `events` | Fixed-start candidates |
+| Visitable venues with hours, admission, and visit length | `venues`, `venue_hours` | Open-window candidates, and every discount |
+| Discount rules with eligibility, conditions, and a source | `discount_rules` | Applied and potential discounts |
+| Travel time and fare for every neighborhood pair, by day and late night | `travel_times` | Scheduling and the transport budget |
+| Neighborhoods and the names people use for places | `neighborhoods`, `place_aliases` | Resolving the start location, the area filter |
+| An embedding per event and venue | `events.embedding` | Interest ranking |
+
+The pitch is the real price after discounts.
+That depends on the curated venues and discount rules more than on the event feeds, so those two files are the highest-value data work.
+
+## 2. Sources
+
+### 2.1 Status on 2026-11-23
+
+| Source | Access | Status | Use |
+|---|---|---|---|
+| Ticketmaster Discovery API | Official, free key | Docs confirm a default of 5,000 calls a day and 5 requests a second. Not yet called with a key from this project. | Backbone: concerts, theater, comedy, sports, with prices when the listing has them |
+| NYC Permitted Event Information, dataset `tvpp-9vvx` | Open data, no key | Live. The dataset was updated the same day it was checked. | Street events, markets, plaza events, parades. Needs heavy filtering, see 2.2. |
+| NYC Parks events feed, `nycgovparks.org/xml/events_300_rss.json` | Public JSON feed, no key | Live. It returned 499 events dated 2026-11-23 to 2026-12-07. | Free tours, art, nature, history, and fitness events in parks |
+| NYC Parks Events Listing on Open Data, dataset `fudw-fgrp` | Open data | **Stale. Do not use.** Last updated in August 2021, and its newest event is dated 2019-12-28. | None. The Parks feed above replaces it. |
+| Curated venue and discount files | Hand-maintained | To be written | Museums, gardens, and similar venues, and all discount rules |
+
+The proposal says "NYC Open Data".
+The permitted-events dataset still fits that wording, and the Parks feed is the working replacement for the stale Parks dataset.
+
+### 2.2 Notes per source
+
+**Ticketmaster Discovery API**
+
+- Query by a point and radius or by city, with a start and end date-time, and page through the results.
+- Check the paging limits in the docs before writing the fetch loop, and slice requests by day so each stays small.
+- A listing has a price range only some of the time.
+  A missing range is stored as an unknown price.
+- The response headers report how much of the daily quota is left.
+
+**NYC Permitted Event Information**
+
+- Endpoint: `https://data.cityofnewyork.us/resource/tvpp-9vvx.json`.
+- It has 6,769 rows citywide, of which 2,353 are in Manhattan and 1,987 in Brooklyn.
+- 61 percent of the rows are sports field permits, typed "Sport - Youth" and "Sport - Adult".
+  These are not public events and must be filtered out.
+- Useful types: "Street Event", "Farmers Market", "Plaza Event", "Plaza Partner Event", "Open Street Partner Event", "Parade", "Block Party", and a hand-checked subset of "Special Event".
+- Types to drop: the two sport types, "Production Event", "Theater Load in and Load Outs", "Religious Event", "Sidewalk Sale".
+- Fields: an id, a name, start and end date-times, the agency, the type, the borough, a location as text, and a community board.
+- It has no price, no coordinates, and no description.
+  The neighborhood has to come from the location text or the community board.
+- Rows can be dated more than a year ahead, so always filter by date.
+
+**NYC Parks events feed**
+
+- Fields: title, description, start and end date, start and end time, location, park names, park ids, coordinates, categories, a link, and a registration link.
+- It has no price field.
+- A park id starts with a borough letter.
+  In the checked response, 84 events had an id starting with M and 51 with B, and 159 had no park id, so the borough for those must come from the coordinates.
+- The feed reaches only about two weeks ahead.
+  It has to be fetched within two weeks of the dates being planned.
+- The largest categories were fitness classes.
+  The more distinctive ones for this project are art, history, nature, tours, and waterfront.
+- The site's terms for using this feed have not been read yet.
+
+### 2.3 Niche sources (Decided as optional)
+
+The proposal names Resident Advisor and The Skint as examples, captured as weekly snapshots where each site's terms permit.
+The longer draft also names Posh and Screen Slate.
+
+What the Nov 14 check found, not rechecked since:
+
+| Source | Finding |
+|---|---|
+| Resident Advisor | No official API. The site uses an undocumented endpoint. |
+| Posh | No public API. Its date filter only offers today, this week, or this month. |
+| The Skint | An active site with daily free and cheap picks, the closest match to the budget angle |
+| Screen Slate | An active site with daily repertory film and gallery listings |
+| Luma | The official API covers only calendars you own |
+| Eventbrite | Public search was shut down. It works only by a known venue or event id. |
+| SeatGeek | A free client id. The rate limit was not confirmed. |
+| Dice | No API and heavy bot protection. Skip. |
+
+Rules for any niche source:
+
+- Read the site's terms before fetching anything.
+- Fetch as an offline snapshot only.
+  `live_search` never calls them.
+- Build the official sources first and add these only as time allows.
+
+## 3. Curated files (Proposed)
+
+These live in `data/curated/` as CSV, one row per record, and load into the tables of the same name.
+Every row carries a `source_url` and a `verified_at` date.
+A row without both is rejected at load time.
+
+| File | Rows to aim for | Notes |
+|---|---|---|
+| `neighborhoods.csv` | Every neighborhood in Manhattan and Brooklyn the team wants to distinguish | A centroid for each |
+| `place_aliases.csv` | Neighborhood names, common spellings, and the landmarks a visitor would name | Lowercase |
+| `venues.csv` | 40 to 60 visitable venues: museums, gardens, zoos, historic sites, observation decks | Admission, visit length, category |
+| `venue_hours.csv` | One row per venue per open weekday | |
+| `discount_rules.csv` | Every rule the team can source for those venues | Columns as in [04](04-data-model.md#25-discount_rules) |
+| `travel_times.csv` | Every ordered neighborhood pair, for day and late night | See section 6 |
+
+Programs to cover, from the proposal: IDNYC, Culture Pass, student and resident programs, and museum free hours.
+
+The earlier drafts describe IDNYC and Culture Pass from memory.
+The details that matter for pricing must be confirmed on each program's own page when the rules are written: who qualifies, which venues, and whether the user has to reserve or sign up first.
+That last point decides whether a rule is an applied or a potential discount.
+
+## 4. Ingest flow (Proposed)
+
+```mermaid
+flowchart LR
+    F["Fetch from one source"] --> S["Save the raw response to data/snapshots"]
+    S --> N["Normalize to the events schema"]
+    N --> Q["Sanitize and quarantine suspicious text"]
+    Q --> D["Deduplicate against the store"]
+    D --> E["Embed new and changed rows"]
+    E --> W["Write to the store and record the run"]
+```
+
+One command runs it:
+
+```bash
+python -m planner.ingest.run --source ticketmaster --from 2026-12-01 --to 2026-12-14
+python -m planner.ingest.run --source nyc_parks
+python -m planner.ingest.run --source curated
+```
+
+Each run writes one row to `ingest_runs` with its counts, so the team can see what a run changed.
+A run is safe to repeat: rows are matched on the source and the source's own event id, and updated in place.
+
+## 5. Normalization (Proposed)
+
+| Topic | Rule |
+|---|---|
+| Area | Keep only Manhattan and Brooklyn |
+| Neighborhood | From coordinates when present, else from a matched venue, else from an alias found in the location text. An event that cannot be placed is skipped and counted. |
+| Plan date | An event that starts before 05:00 belongs to the previous plan date, with 1440 added to its minutes |
+| End time | When the source gives none, use a default length for the category and set `end_estimated` |
+| Multi-day events | One row per date |
+| Price | Stored only when the source states it. A missing price is null, never 0. A source-wide default, such as "all events from this source are free", is allowed only with a cited page saying so. |
+| Price ranges | The low end goes to `list_price_cents` and the high end to `price_max_cents` |
+| Category | One mapping table per source into the fixed list in [04](04-data-model.md#210-categories) |
+| Minimum age | From the source when present. Every `nightlife` item gets 21 unless the source states a different limit. |
+| Text | Strip HTML, URLs, and control characters, collapse whitespace, cap the title at 120 characters and the summary at 300. Raw page text is never stored. |
+| Suspicious text | A title or summary that matches instruction-like patterns is quarantined: the event is skipped and logged for review |
+| Deduplication | The key is the normalized title, the plan date, the start hour, and the neighborhood. On a match, keep the row from the higher-priority source and fill its empty fields from the other. |
+| Source priority | Curated, then Ticketmaster, then Parks, then permitted events, then niche snapshots |
+| Provenance | Every row keeps its source, source id, source URL, and fetch time |
+
+## 6. Travel times (Proposed)
+
+The proposal says travel times come from a cached table of common routes, to stay inside API limits.
+How the table is filled is still open.
+
+| Option | Quality | Cost |
+|---|---|---|
+| A routing API, run once in batch and saved | Best | Needs a key, and the quota and terms for bulk use must be checked |
+| A distance-based estimate, calibrated on a hand-checked sample of real routes | Acceptable if the error is measured | No key, an hour of checking |
+| Static transit schedules | Good | Too much work for the time left |
+
+Recommended: start with the calibrated estimate so scheduling is unblocked, record `source` as `estimate` on those rows, and replace them with routed values if time allows.
+Whichever option is used, report the error on a held-out sample of pairs, because every schedule depends on these numbers.
+
+Late-night rows must be slower than daytime rows.
+The fare is read from the official fare page, stored in the table with its date, and never written as a constant in code.
+
+## 7. Embeddings (Proposed)
+
+- The text for an event is its title, category, tags, and summary, joined in that order.
+- The model is `gemini-embedding-001` at 768 dimensions, stored as float32.
+- Rows are embedded at ingest, in batches, and only when new or changed.
+- Query-side embeddings go through `embedding_cache`.
+
+## 8. Freshness and snapshots (Decided in outline)
+
+- Every record carries its source and fetch date, and the itinerary shows them.
+- Raw responses are kept in `data/snapshots/` so a store can be rebuilt exactly.
+- The evaluation runs on one frozen store with `PLANNER_TODAY` set to a matching date.
+- Ingest is run again right before the demo, and the demo is rehearsed on that store.
+- The store that ships in the final zip is the frozen one, with its date stated in the README.
+
+## 9. Open points for the data owner
+
+1. Confirm the Ticketmaster key works and how many NYC events a two-week window returns.
+2. Read the terms for the Parks feed.
+3. Decide which permitted-event types to keep, and whether "Special Event" is worth a hand filter.
+4. Decide how events from sources with no price field are priced: unknown, or a cited source-wide rule.
+5. Write the venue list and the discount rules, with a source and a verified date on every row.
+6. Choose the travel time method and measure its error.
+7. Decide which niche sources, if any, are in.

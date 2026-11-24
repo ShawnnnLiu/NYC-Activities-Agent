@@ -1,0 +1,213 @@
+# 02 Architecture
+
+## 1. Components (Decided)
+
+The system has an offline side and a request side.
+They meet in one SQLite file.
+
+```mermaid
+flowchart LR
+    subgraph Offline
+        SRC["Sources: APIs, feeds, curated files"] --> ING["Batch ingest: fetch, normalize, dedupe, embed"]
+    end
+    subgraph Store["SQLite store"]
+        KB[("Knowledge base")]
+        SS[("Session state")]
+        UP[("User profile")]
+    end
+    subgraph Request["Request side, one process"]
+        FE["Front end: chat, itinerary, step log"] --> API["HTTP API"]
+        API --> ORC["Orchestrator"]
+        ORC --> LLM["Model client"]
+        ORC --> TOOLS["Six tools"]
+    end
+    ING --> KB
+    TOOLS --> KB
+    TOOLS --> UP
+    ORC --> SS
+    ORC --> UP
+    API --> SS
+```
+
+| Component | Responsibility | Spec |
+|---|---|---|
+| Batch ingest | Pull events from sources, normalize them into one schema, deduplicate, embed, and load curated files | [06](06-data-pipeline.md) |
+| Knowledge base | Events, venues, opening hours, discount rules, travel times, neighborhoods | [04](04-data-model.md) |
+| Session state | Constraints, candidates, the current plan, turns, and the step log for one conversation | [04](04-data-model.md) |
+| User profile | Eligibility flags, age band, home base, interests, places visited or disliked | [04](04-data-model.md) |
+| Tools | `search_events`, `live_search`, `price_items`, `get_travel`, `check_plan`, `save_profile` | [05](05-tools.md) |
+| Orchestrator | Runs one turn: input check, routing, constraints, the per-date plan loop, repair, explanation, output check | [03](03-orchestration.md) |
+| Model client | One wrapper for every model call: structured output, retries, fallback model, evaluation cache | [03](03-orchestration.md#5-model-calls) |
+| HTTP API | Sessions, messages with a streamed step log, swaps, profiles | [07](07-frontend-and-api.md) |
+| Front end | Chat beside a day-by-day itinerary with alternatives, a budget bar, and a step log | [07](07-frontend-and-api.md) |
+
+## 2. Tech stack (Proposed)
+
+SQLite is decided in the proposal.
+Everything else in this table is proposed.
+It reuses the stack that already passed in-person grading for HW3, where a clean unzip installed and ran in under a minute with one API key.
+
+| Layer | Choice | Why | Alternative considered |
+|---|---|---|---|
+| Language | Python 3.11 or newer | Matches HW3 and the course examples | None |
+| Orchestration runtime | Plain Python: one function per node over a typed turn state | The flow is a fixed pipeline with one loop, so a framework adds a dependency without removing code. Explicit nodes are easy to test and to draw. | LangGraph, if the team wants its built-in graph export and checkpointing |
+| Model | Gemini Flash family through `google-genai`, with a lite tier for short classification calls and the main tier for extraction and selection | The course names Gemini Flash as sufficient and HW3 already has a tested client | A free OpenRouter model behind the same client interface |
+| Embeddings | `gemini-embedding-001` at 768 dimensions, stored in the events table | One API key for graders. 768 dimensions keeps the zip small, where HW3's 3,072 dimensions made it 27 MB. | A local embedding model, which was too slow and memory-hungry in HW3 |
+| Vector search | Brute-force cosine in `numpy` over the rows that survive the SQL filters | A few thousand events at most, so there is no separate vector database to keep in sync | sqlite-vec |
+| Store | One SQLite file through the standard library `sqlite3` module | Decided. Graders run the zip from a README with no services to start. | None |
+| Data contracts | Pydantic models, shared by the tools, the orchestrator, and the API | One definition gives validation, the JSON schema for model output, and the API types | Hand-written dicts |
+| Server | FastAPI with uvicorn, which also serves the built front end | One command on one port | Separate front-end server |
+| Progress stream | Server-sent events on the message endpoint | The step log and the itinerary fill in while the agent works | Polling |
+| Front end | React with Vite and TypeScript | Matches HW3. Types can be generated from the Pydantic models. | Streamlit or Gradio, which make the alternatives dropdown and day tabs harder to polish |
+| Tests | `pytest`, with a fake model client and a small seeded database | Orchestration can be tested with no API calls | None |
+
+Known-good version pins from HW3, as a starting set for `requirements.txt` and `package.json`:
+`google-genai==2.34.0`, `fastapi==0.162.0`, `uvicorn==0.54.0`, `numpy==2.4.6`, `requests==2.34.2`, `react 19.3.1`, `vite 8.3.5`.
+
+### Model ids and free-tier limits
+
+Model ids are configuration, not code.
+HW3 used `gemini-3.5-flash-lite` for the lite tier and `gemini-3.5-flash` for the main tier.
+HW3 ran on a paid key, so the free-tier behavior of those ids is not yet confirmed for this project.
+
+Google's rate-limit page, read on 2026-11-23, no longer lists a fixed free-tier table.
+It says limits are per project, depend on the usage tier, and are shown in AI Studio, and that daily quotas reset at midnight Pacific time.
+The first setup task is therefore to open AI Studio on a free-tier project and record the requests per minute and per day for the two chosen models and the embedding model.
+The call budget in [03](03-orchestration.md#8-limits-proposed) should then be checked against those numbers.
+
+## 3. Repository layout (Proposed)
+
+```text
+NYC-Activities-Agent/
+  README.md
+  requirements.txt
+  docs/
+  planner/
+    config.py
+    models.py
+    llm.py
+    db.py
+    schema.sql
+    server.py
+    orchestrator/
+      turn.py
+      state.py
+      events.py
+      prompts.py
+      scheduler.py
+      repair.py
+      swap.py
+      nodes/
+        input_check.py
+        route.py
+        fill_constraints.py
+        retrieve_and_price.py
+        select_into_slots.py
+        schedule_and_validate.py
+        explain.py
+        output_check.py
+        answer_question.py
+        update_profile.py
+    tools/
+      registry.py
+      search_events.py
+      live_search.py
+      price_items.py
+      get_travel.py
+      check_plan.py
+      save_profile.py
+    memory/
+      knowledge.py
+      session.py
+      profile.py
+    ingest/
+      run.py
+      ticketmaster.py
+      nyc_permitted_events.py
+      nyc_parks.py
+      curated.py
+      normalize.py
+      dedupe.py
+      embed.py
+  frontend/
+  data/
+    planner.db
+    curated/
+      neighborhoods.csv
+      place_aliases.csv
+      venues.csv
+      venue_hours.csv
+      discount_rules.csv
+      travel_times.csv
+    snapshots/
+  eval/
+    cases/
+    run_eval.py
+    baseline.py
+  tests/
+```
+
+| Path | Holds |
+|---|---|
+| `planner/models.py` | The shared contracts from [04](04-data-model.md). Every other module imports from here. |
+| `planner/llm.py` | The model client. Ported from HW3's `src/llm.py`. |
+| `planner/orchestrator/turn.py` | `run_turn`, the only entry point the server calls for a message |
+| `planner/orchestrator/nodes/` | One file per node in the flow, each a function from turn state to turn state |
+| `planner/orchestrator/scheduler.py` | Pure code that turns a selection into timed slots and swap-safe alternatives |
+| `planner/tools/registry.py` | Argument validation, timeouts, caps, and step-event logging for every tool call |
+| `planner/memory/` | Read and write helpers for the three layers of the store |
+| `planner/ingest/` | Offline only. Nothing here is imported by the request side except `normalize.py`, which `live_search` reuses. |
+| `data/planner.db` | The store. It ships in the zip so graders need no ingest step. |
+| `data/curated/` | Hand-maintained CSV files, each row with a source and a verified date |
+| `data/snapshots/` | Raw source responses per ingest run, kept so a run can be reproduced |
+
+## 4. Configuration (Proposed)
+
+All settings are read once in `planner/config.py` from environment variables with defaults.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | none, required | The only key a grader needs |
+| `TICKETMASTER_API_KEY` | none, optional | Needed for ingest and for the Ticketmaster part of `live_search`. Without it, `live_search` uses the keyless sources only. |
+| `PLANNER_DB` | `data/planner.db` | Path to the store |
+| `PLANNER_TODAY` | unset | A date such as `2026-12-05`. When set, it replaces the real date everywhere. Used for evaluation and demo rehearsal. |
+| `MODEL_LITE` | to confirm | Short classification calls |
+| `MODEL_MAIN` | to confirm | Extraction, selection, question answering |
+| `MODEL_EMBED` | `gemini-embedding-001` | Interest and event embeddings |
+| `LLM_CACHE` | unset | Path to a reply cache. Set only by the evaluation scripts. |
+
+The numeric limits live in the same file and are listed in [03](03-orchestration.md#8-limits-proposed).
+
+## 5. Target run flow (Proposed, not implemented yet)
+
+This is the experience the README must deliver for graders.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cd frontend && npm install && npm run build && cd ..
+export GEMINI_API_KEY="..."
+python -m planner.server
+```
+
+The store ships prebuilt, so there is no ingest step for graders.
+Rebuilding the store is a separate documented command, `python -m planner.ingest.run`, for the team.
+
+## 6. Conventions (Proposed)
+
+These rules apply across every module, and breaking any of them causes subtle bugs.
+
+| Topic | Rule |
+|---|---|
+| Money | Integer cents everywhere. `null` means unknown and is never coerced to 0. |
+| Time zone | All times are America/New_York. |
+| Time of day | Minutes from 00:00 of the plan date. A value of 1440 or more is after midnight, so 01:30 the next morning is 1530. |
+| Dates | ISO `YYYY-MM-DD` strings. |
+| Today | Read from `config.today()` only, which honors `PLANNER_TODAY`. No node calls the clock directly. |
+| Candidate ids | `evt:<id>` for an event and `ven:<id>` for a venue visit. A time-bound deal on a venue is `ven:<id>@<rule id>`. |
+| Model output | Always structured JSON against a schema, validated before use. The model returns ids, never prices or times. |
+| Tool results | Tools never raise into the orchestrator. They return an envelope with `ok`, `data`, and `error`. |
+| State writes | Session state is saved once, after the turn succeeds. A failed turn leaves the stored state unchanged. |
+| Concurrency | One turn at a time per session, enforced by a per-session lock. |
+| Secrets and privacy | Keys come from the environment only. The profile stores flags and an age band, never ID numbers or a birth date. |
+| Provenance | Every event, venue, price, discount rule, and travel row carries a source and a fetched or verified date. |
