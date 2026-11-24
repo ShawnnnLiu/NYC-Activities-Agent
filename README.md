@@ -3,9 +3,17 @@
 An agent that turns a free-text request into a validated, priced itinerary for one to three dates in Manhattan and Brooklyn.
 It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 
-**Status on 2026-11-23:** this folder holds the implementation spec only.
-No code has been written here yet.
-Run instructions will replace this notice once the code lands, because the course requires a README that explains how to run the agent.
+**Status on 2026-11-23:** the first piece of code is in: `planner/ingest` downloads the sources and embeds them, and [data/README.md](data/README.md) describes the result.
+The agent itself is not built yet.
+Run instructions will replace this notice once it is, because the course requires a README that explains how to run the agent.
+
+To work on the code:
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m pytest
+```
 
 ## The idea in four lines
 

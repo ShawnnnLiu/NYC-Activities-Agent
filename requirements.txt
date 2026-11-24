@@ -1,0 +1,5 @@
+google-genai==2.34.0
+mwparserfromhell==0.7.2
+numpy==2.4.6
+requests==2.34.2
+pytest==9.2.0

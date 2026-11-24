@@ -15,7 +15,7 @@ The orchestrator and the tools read only the store, so everything they need has 
 | Discount rules with eligibility, conditions, and a source | `discount_rules` | Applied and potential discounts |
 | Travel time and fare for every neighborhood pair, by day and late night | `travel_times` | Scheduling and the transport budget |
 | Neighborhoods and the names people use for places | `neighborhoods`, `place_aliases` | Resolving the start location, the area filter |
-| An embedding per event and venue | `events.embedding` | Interest ranking |
+| An embedding per event and venue | `events.embedding`, `venues.embedding` | Interest ranking |
 
 The pitch is the real price after discounts.
 That depends on the curated venues and discount rules more than on the event feeds, so those two files are the highest-value data work.
@@ -30,6 +30,7 @@ That depends on the curated venues and discount rules more than on the event fee
 | NYC Permitted Event Information, dataset `tvpp-9vvx` | Open data, no key | Live. The dataset was updated the same day it was checked. | Street events, markets, plaza events, parades. Needs heavy filtering, see 2.2. |
 | NYC Parks events feed, `nycgovparks.org/xml/events_300_rss.json` | Public JSON feed, no key | Live. It returned 499 events dated 2026-11-23 to 2026-12-07. | Free tours, art, nature, history, and fitness events in parks |
 | NYC Parks Events Listing on Open Data, dataset `fudw-fgrp` | Open data | **Stale. Do not use.** Last updated in August 2021, and its newest event is dated 2019-12-28. | None. The Parks feed above replaces it. |
+| Wikivoyage district articles for Manhattan and Brooklyn | MediaWiki API, no key | Live. 335 "see" and "do" listings after removing duplicates, fetched 2026-11-24. Prices and hours are free text, and most listings are undated or were last edited before 2022. | Seed list of visitable venues with coordinates and descriptions. Its prices are leads for the curated checking pass and are never quoted. |
 | Curated venue and discount files | Hand-maintained | To be written | Museums, gardens, and similar venues, and all discount rules |
 
 The proposal says "NYC Open Data".
@@ -177,9 +178,12 @@ The fare is read from the official fare page, stored in the table with its date,
 
 ## 7. Embeddings (Proposed)
 
-- The text for an event is its title, category, tags, and summary, joined in that order.
-- The model is `gemini-embedding-001` at 768 dimensions, stored as float32.
-- Rows are embedded at ingest, in batches, and only when new or changed.
+- The model is `gemini-embedding-2` at 768 dimensions, stored as unit-length float32.
+  It replaced `gemini-embedding-001` on 2026-11-23 because it is Google's newer stable model, it is free on the free tier, and it returns normalized vectors at 768 dimensions.
+- A document is embedded as `title: {title} | text: {category}. {tags}. {description}`, and a query as `task: search result | query: {query}`, following Google's retrieval guidance for this model.
+  The two formats must always be used together.
+- Rows are embedded at ingest, in batches of at most 100, and only when their text is new or changed.
+- Until the store is built, records and their vectors are staged in `data/staging/<source>/`, as described in [data/README.md](../data/README.md).
 - Query-side embeddings go through `embedding_cache`.
 
 ## 8. Freshness and snapshots (Decided in outline)
