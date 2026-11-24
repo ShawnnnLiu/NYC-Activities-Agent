@@ -1,7 +1,7 @@
 import numpy as np
 
-from planner.config import EMBED_DIMENSIONS
 from planner import embeddings
+from planner.config import EMBED_DIMENSIONS
 from planner.ingest import embed
 from planner.ingest.records import StagedRecord
 

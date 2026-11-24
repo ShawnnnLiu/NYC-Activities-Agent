@@ -272,7 +272,7 @@ Every leg comes from `get_travel`, with the departure time, so late-night legs u
 
 ### 4.9 Alternatives
 
-Each slot gets up to 5 alternatives.
+Each slot gets up to 2 alternatives, so the itinerary shows at most three options per slot, a choice settled on 2026-11-24.
 The model's ranked alternatives come first, then code tops up from the remaining candidates by interest score.
 
 An alternative is listed only if it fits the schedule, and it can be chosen only while it is swap-safe.
@@ -500,7 +500,7 @@ All of these are starting values in `planner/config.py`.
 | Candidates in the selection prompt | 30 |
 | Candidates per category in the prompt | 8 |
 | Slots per day | 3, 4, or 6 by pace |
-| Alternatives per slot | 5 |
+| Alternatives per slot | 2, so three options with the pick |
 | Repair attempts per date | 2 |
 | Model calls per turn | 10 |
 | Tool calls the model may choose per question | 3 |

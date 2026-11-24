@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS venues (
     admission_cents INTEGER CHECK (admission_cents >= 0),
     min_age INTEGER,
     url TEXT,
+    image_url TEXT,
     source_url TEXT NOT NULL,
     fetched_at TEXT,
     verified_at TEXT,
@@ -81,6 +82,7 @@ CREATE TABLE IF NOT EXISTS events (
     price_max_cents INTEGER,
     price_note TEXT,
     min_age INTEGER,
+    image_url TEXT,
     source_url TEXT NOT NULL,
     fetched_at TEXT NOT NULL,
     dedupe_key TEXT NOT NULL,
@@ -146,4 +148,46 @@ CREATE TABLE IF NOT EXISTS ingest_runs (
     skipped_reasons TEXT NOT NULL DEFAULT '{}',
     error TEXT,
     snapshot TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    today TEXT NOT NULL,
+    constraints_json TEXT NOT NULL,
+    plan_json TEXT,
+    plan_version INTEGER NOT NULL DEFAULT 0,
+    candidates_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS turns (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('user', 'agent')),
+    text TEXT NOT NULL,
+    outcome TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (session_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS step_events (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    turn_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    event_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS step_events_by_turn ON step_events (turn_id, seq);
+
+CREATE TABLE IF NOT EXISTS swap_log (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    slot_id TEXT NOT NULL,
+    from_candidate TEXT NOT NULL,
+    to_candidate TEXT NOT NULL,
+    ts TEXT NOT NULL
 );

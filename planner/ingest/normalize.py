@@ -7,6 +7,7 @@ CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 WHITESPACE = re.compile(r"\s+")
 MISSING_SPACE_AFTER_SENTENCE = re.compile(r"([a-z0-9)][.!?])([A-Z][a-z])")
 SLUG_SEPARATORS = re.compile(r"[^a-z0-9]+")
+WEB_URL = re.compile(r"^https?://\S+$")
 
 
 def clean_text(value):
@@ -19,6 +20,15 @@ def clean_text(value):
     text = MISSING_SPACE_AFTER_SENTENCE.sub(r"\1 \2", text)
     text = WHITESPACE.sub(" ", text)
     return text.strip()
+
+
+def web_url(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if WEB_URL.match(text) is None:
+        return None
+    return text
 
 
 def slugify(value):

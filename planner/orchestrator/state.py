@@ -1,0 +1,97 @@
+import datetime
+import time
+from dataclasses import dataclass
+from typing import TypedDict
+
+from planner import config
+from planner.llm import ModelCallFailed, ModelOutputInvalid
+from planner.models import Candidate, Constraints, GuardResult, Plan, StepEvent
+
+
+class TurnState(TypedDict, total=False):
+    turn_id: str
+    today: datetime.date
+    message: str
+    history: list[dict]
+    constraints: Constraints
+    plan: Plan | None
+    candidates: dict[str, list[Candidate]]
+    guard: GuardResult
+    missing: list[str]
+    notes: list[str]
+    dates_to_plan: list[datetime.date]
+    date_index: int
+    instruction: str | None
+    previous_plan: Plan | None
+    day_cap: int | None
+    day_target: int | None
+    retrieved_count: int
+    filter_counts: dict[str, int]
+    selection: dict
+    outcome: str
+    reply: str
+
+
+class EventLog:
+    def __init__(self, turn_id, listener=None):
+        self.turn_id = turn_id
+        self.events = []
+        self.listener = listener
+
+    def add(self, node, kind, status, label, detail=None, tool=None, started=None):
+        duration_ms = None
+        if started is not None:
+            duration_ms = int((time.perf_counter() - started) * 1000)
+        if detail is None:
+            detail = {}
+        event = StepEvent(
+            seq=len(self.events) + 1,
+            turn_id=self.turn_id,
+            ts=config.now().isoformat(timespec="seconds"),
+            node=node,
+            kind=kind,
+            tool=tool,
+            status=status,
+            label=label,
+            detail=detail,
+            duration_ms=duration_ms,
+        )
+        self.events.append(event)
+        if self.listener is not None:
+            self.listener(event)
+        return event
+
+
+@dataclass
+class Services:
+    connection: object
+    llm: object
+    travel: object
+    log: EventLog
+    embed_queries: object
+    place_names: dict
+    store_coverage: tuple
+    model_calls_left: int = config.MODEL_CALLS_PER_TURN
+
+
+def call_model(services, node, call_name, label, prompt, schema, tier):
+    if services.model_calls_left <= 0:
+        services.log.add(node, "model", "skipped", label + ": skipped, the model-call budget is used up", {"call": call_name})
+        return None
+    services.model_calls_left = services.model_calls_left - 1
+    started = time.perf_counter()
+    try:
+        result = services.llm.generate(prompt, schema, tier)
+    except (ModelCallFailed, ModelOutputInvalid) as error:
+        detail = {"call": call_name, "error": type(error).__name__}
+        services.log.add(node, "model", "failed", label + ": failed", detail, started=started)
+        return None
+    services.log.add(node, "model", "ok", label, {"call": call_name}, started=started)
+    return result
+
+
+def call_model_with_retry(services, node, call_name, label, prompt, schema, tier):
+    result = call_model(services, node, call_name, label, prompt, schema, tier)
+    if result is not None:
+        return result
+    return call_model(services, node, call_name, label + " (retry)", prompt, schema, tier)

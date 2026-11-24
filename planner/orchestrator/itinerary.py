@@ -1,0 +1,281 @@
+from dataclasses import dataclass
+
+from planner.models import Budget, Day, OptionDelta, Plan, Slot, SlotOption, TimeWindow
+from planner.orchestrator.formatting import activity_key
+from planner.orchestrator.plan_updates import day_on
+from planner.orchestrator.scheduler import (
+    DayContext,
+    Placed,
+    day_cost_cents,
+    day_legs,
+    fit_between,
+    known_final_cents,
+    leg_into,
+    leg_out_of,
+)
+
+
+@dataclass
+class PlanContext:
+    constraints: object
+    candidates: dict
+    travel: object
+
+    def day_context(self, plan_date):
+        return DayContext(
+            window=self.constraints.windows[plan_date],
+            start_neighborhood_id=self.constraints.start.neighborhood_id,
+            travel=self.travel,
+        )
+
+    def candidate(self, plan_date, candidate_id):
+        for candidate in self.candidates[plan_date.isoformat()]:
+            if candidate.candidate_id == candidate_id:
+                return candidate
+        raise KeyError(candidate_id)
+
+
+def selected_option(slot):
+    for option in slot.options:
+        if option.candidate_id == slot.selected:
+            return option
+    raise KeyError(slot.selected)
+
+
+def timeline_of(day, context):
+    timeline = []
+    for slot in day.slots:
+        option = selected_option(slot)
+        candidate = context.candidate(day.date, slot.selected)
+        timeline.append(Placed(candidate, option.start_min, option.end_min))
+    return timeline
+
+
+def slot_neighbors(timeline, index):
+    previous = None
+    if index > 0:
+        previous = timeline[index - 1]
+    following = None
+    if index + 1 < len(timeline):
+        following = timeline[index + 1]
+    return previous, following
+
+
+def slot_box(timeline, index, day_context):
+    previous, following = slot_neighbors(timeline, index)
+    start_min = day_context.window.start_min
+    if previous is not None:
+        start_min = previous.end_min
+    end_min = day_context.window.end_min
+    if following is not None:
+        end_min = following.start_min
+    return TimeWindow(start_min=start_min, end_min=end_min)
+
+
+def price_difference(candidate, current):
+    if candidate.price.final_cents is None or current.price.final_cents is None:
+        return None
+    return candidate.price.final_cents - current.price.final_cents
+
+
+def option_from(candidate, start_min, end_min, swap_safe, blocked_by, over_budget_cents, delta):
+    return SlotOption(
+        candidate_id=candidate.candidate_id,
+        title=candidate.title,
+        kind=candidate.kind,
+        category=candidate.category,
+        neighborhood=candidate.neighborhood,
+        start_min=start_min,
+        end_min=end_min,
+        price=candidate.price,
+        swap_safe=swap_safe,
+        blocked_by=blocked_by,
+        over_budget_cents=over_budget_cents,
+        delta=delta,
+        image_url=candidate.image_url,
+        source_url=candidate.source_url,
+    )
+
+
+def current_option(placed):
+    delta = OptionDelta(price_cents=0, fare_cents=0, travel_min=0)
+    return option_from(placed.candidate, placed.start_min, placed.end_min, True, None, None, delta)
+
+
+def evaluate_option(candidate, timeline, legs, index, total_cents, limit_cents, day_context, taken_keys):
+    current = timeline[index]
+    if candidate.candidate_id == current.candidate.candidate_id:
+        return current_option(current)
+    if activity_key(candidate.title) in taken_keys:
+        return option_from(candidate, None, None, False, "duplicate", None, None)
+    previous, following = slot_neighbors(timeline, index)
+    placed = fit_between(candidate, previous, following, day_context)
+    if placed is None:
+        return option_from(candidate, None, None, False, "schedule", None, None)
+    leg_in = leg_into(placed, previous, day_context)
+    leg_out = leg_out_of(placed, following, day_context)
+    current_in = legs[index]
+    current_out = legs[index + 1]
+    fare_change = leg_in.fare_cents + leg_out.fare_cents - current_in.fare_cents - current_out.fare_cents
+    travel_change = leg_in.minutes + leg_out.minutes - current_in.minutes - current_out.minutes
+    delta = OptionDelta(
+        price_cents=price_difference(candidate, current.candidate),
+        fare_cents=fare_change,
+        travel_min=travel_change,
+    )
+    new_total = total_cents - known_final_cents(current.candidate) + known_final_cents(candidate) + fare_change
+    if limit_cents is not None and new_total > limit_cents:
+        return option_from(candidate, placed.start_min, placed.end_min, False, "budget", new_total - limit_cents, delta)
+    return option_from(candidate, placed.start_min, placed.end_min, True, None, None, delta)
+
+
+def potential_savings_cents(candidate):
+    price = candidate.price
+    if price is None or price.potential_final_cents is None or price.final_cents is None:
+        return 0
+    return price.final_cents - price.potential_final_cents
+
+
+def plan_budget(timelines, legs_by_day, limit_cents):
+    admissions = 0
+    transport = 0
+    savings = 0
+    unknown = 0
+    for timeline in timelines:
+        for placed in timeline:
+            admissions = admissions + known_final_cents(placed.candidate)
+            savings = savings + potential_savings_cents(placed.candidate)
+            if placed.candidate.price is None or placed.candidate.price.final_cents is None:
+                unknown = unknown + 1
+    for legs in legs_by_day:
+        for leg in legs:
+            transport = transport + leg.fare_cents
+    total = admissions + transport
+    remaining = None
+    if limit_cents is not None:
+        remaining = limit_cents - total
+    return Budget(
+        limit_cents=limit_cents,
+        admissions_cents=admissions,
+        transport_cents=transport,
+        total_cents=total,
+        remaining_cents=remaining,
+        potential_savings_cents=savings,
+        unknown_price_items=unknown,
+    )
+
+
+def selected_keys(timelines):
+    keys = []
+    for timeline in timelines:
+        for placed in timeline:
+            keys.append(activity_key(placed.candidate.title))
+    return keys
+
+
+def keys_taken_elsewhere(all_selected_keys, own_key):
+    taken = set(all_selected_keys)
+    if all_selected_keys.count(own_key) == 1:
+        taken.discard(own_key)
+    return taken
+
+
+def refreshed_slots(day, timeline, legs, totals, day_context, context, all_selected_keys):
+    total_cents, limit_cents = totals
+    slots = []
+    for index, slot in enumerate(day.slots):
+        taken_keys = keys_taken_elsewhere(all_selected_keys, activity_key(timeline[index].candidate.title))
+        options = []
+        for option in slot.options:
+            candidate = context.candidate(day.date, option.candidate_id)
+            options.append(evaluate_option(candidate, timeline, legs, index, total_cents, limit_cents, day_context, taken_keys))
+        slots.append(Slot(
+            slot_id=slot.slot_id,
+            box=slot_box(timeline, index, day_context),
+            selected=slot.selected,
+            options=options,
+        ))
+    return slots
+
+
+def refresh_plan(plan, context, version):
+    limit_cents = context.constraints.budget_cents
+    timelines = []
+    legs_by_day = []
+    for day in plan.days:
+        timeline = timeline_of(day, context)
+        timelines.append(timeline)
+        legs_by_day.append(day_legs(timeline, context.day_context(day.date)))
+    budget = plan_budget(timelines, legs_by_day, limit_cents)
+    all_selected_keys = selected_keys(timelines)
+    totals = (budget.total_cents, limit_cents)
+    days = []
+    for day, timeline, legs in zip(plan.days, timelines, legs_by_day, strict=True):
+        day_context = context.day_context(day.date)
+        days.append(Day(
+            date=day.date,
+            status=day.status,
+            window=day.window,
+            subtotal_cents=day_cost_cents(timeline, legs),
+            relax=day.relax,
+            slots=refreshed_slots(day, timeline, legs, totals, day_context, context, all_selected_keys),
+            legs=legs,
+        ))
+    status = "valid"
+    for day in days:
+        if day.status != "valid":
+            status = "partial"
+    return Plan(plan_id=plan.plan_id, version=version, status=status, budget=budget, warnings=plan.warnings, days=days)
+
+
+def draft_option(candidate):
+    return option_from(candidate, None, None, False, "schedule", None, None)
+
+
+def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax):
+    slots = []
+    for index, placed in enumerate(timeline):
+        options = [current_option(placed)]
+        if index < len(alternatives_by_slot):
+            for candidate in alternatives_by_slot[index]:
+                options.append(draft_option(candidate))
+        slots.append(Slot(
+            slot_id=plan_date.isoformat() + "#" + str(index + 1),
+            box=window,
+            selected=placed.candidate.candidate_id,
+            options=options,
+        ))
+    return Day(date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, slots=slots, legs=[])
+
+
+def keys_in_plan(plan):
+    keys = set()
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                keys.add(activity_key(option.title))
+    return keys
+
+
+def choose_alternatives(plan, plan_date, ranked_pools, alternatives_per_slot, context):
+    day = day_on(plan, plan_date)
+    day_context = context.day_context(plan_date)
+    timeline = timeline_of(day, context)
+    used_keys = keys_in_plan(plan)
+    alternatives_by_slot = []
+    for index, pool in enumerate(ranked_pools):
+        affordable = []
+        over_budget = []
+        for candidate in pool:
+            if activity_key(candidate.title) in used_keys:
+                continue
+            option = evaluate_option(candidate, timeline, day.legs, index, plan.budget.total_cents, plan.budget.limit_cents, day_context, set())
+            if option.swap_safe:
+                affordable.append(candidate)
+            elif option.blocked_by == "budget":
+                over_budget.append(candidate)
+        chosen = (affordable + over_budget)[:alternatives_per_slot]
+        for candidate in chosen:
+            used_keys.add(activity_key(candidate.title))
+        alternatives_by_slot.append(chosen)
+    return alternatives_by_slot

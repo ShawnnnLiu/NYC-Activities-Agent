@@ -23,6 +23,7 @@ class StagedRecord:
     source_url: str
     fetched_at: str
     details: dict = field(default_factory=dict)
+    image_url: str | None = None
     embedding_text: str = ""
     embedding_sha256: str = ""
 

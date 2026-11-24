@@ -2,7 +2,7 @@ import re
 
 from planner.ingest.districts import borough_at
 from planner.ingest.http import get_json
-from planner.ingest.normalize import clean_text, parse_float
+from planner.ingest.normalize import clean_text, parse_float, web_url
 from planner.ingest.records import StagedRecord, assign_unique_ids
 
 SOURCE = "nyc_parks"
@@ -18,6 +18,8 @@ KEPT_BOROUGHS = {"manhattan", "brooklyn"}
 CLOCK = re.compile(r"(\d{1,2}):(\d{2})\s*(am|pm)")
 CANCELLED_TITLE = re.compile(r"^\s*cancell?ed\b", re.IGNORECASE)
 ONLINE_CATEGORY = "Virtual/Online Events"
+PARKS_IMAGE_HTTP = "http://www.nycgovparks.org/"
+PARKS_IMAGE_HTTPS = "https://www.nycgovparks.org/"
 
 
 def fetch():
@@ -85,6 +87,13 @@ def locate_borough(park_ids, lat, lon):
     return None, None
 
 
+def image_url(value):
+    url = web_url(value)
+    if url is not None and url.startswith(PARKS_IMAGE_HTTP):
+        url = PARKS_IMAGE_HTTPS + url[len(PARKS_IMAGE_HTTP):]
+    return url
+
+
 def is_cancelled(event):
     title = event.get("title") or ""
     return CANCELLED_TITLE.match(title) is not None
@@ -129,6 +138,7 @@ def build_record(event, fetched_at):
         source_url=event.get("link") or FEED_URL,
         fetched_at=fetched_at,
         details=details,
+        image_url=image_url(event.get("image")),
     )
 
 

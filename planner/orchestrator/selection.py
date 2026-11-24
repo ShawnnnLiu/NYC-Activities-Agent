@@ -1,0 +1,133 @@
+from planner.config import (
+    MAX_PICKS_PER_CATEGORY,
+    PROMPT_CANDIDATES,
+    PROMPT_CANDIDATES_PER_CATEGORY,
+)
+from planner.models import Relaxation
+from planner.orchestrator.formatting import activity_key
+from planner.orchestrator.scheduler import day_cost_cents, day_legs, insert
+from planner.tools.get_travel import BASE_FARE_CENTS
+
+DAY_RESERVE_CENTS = 2 * BASE_FARE_CENTS
+RELAX_TEXT = {
+    "hours": "{count} more options with longer free hours",
+    "area": "{count} more options farther from your starting point",
+    "price": "{count} more options with a higher budget",
+    "age": "{count} more options if you tell me your age",
+    "nightlife": "{count} more options if you include nightlife",
+}
+MAX_RELAX_SUGGESTIONS = 2
+
+
+def day_budget(constraints, plan, dates_to_plan, date_index):
+    if constraints.budget_cents is None:
+        return None, None
+    committed = 0
+    for day in plan.days:
+        committed = committed + day.subtotal_cents
+    remaining = constraints.budget_cents - committed
+    later_dates = len(dates_to_plan) - date_index - 1
+    cap = max(0, remaining - DAY_RESERVE_CENTS * later_dates)
+    target = max(0, remaining // (later_dates + 1))
+    return cap, target
+
+
+def within_cap(candidate, cap):
+    if cap is None or candidate.price.final_cents is None:
+        return True
+    return candidate.price.final_cents <= cap
+
+
+def prompt_candidates(candidates, cap):
+    kept = []
+    per_category = {}
+    for candidate in candidates:
+        if not within_cap(candidate, cap):
+            continue
+        count = per_category.get(candidate.category, 0)
+        if count >= PROMPT_CANDIDATES_PER_CATEGORY:
+            continue
+        per_category[candidate.category] = count + 1
+        kept.append(candidate)
+        if len(kept) >= PROMPT_CANDIDATES:
+            break
+    return kept
+
+
+def relax_suggestions(filter_counts):
+    ranked = []
+    for name, count in filter_counts.items():
+        if name in RELAX_TEXT and count > 0:
+            ranked.append((count, name))
+    ranked.sort(reverse=True)
+    suggestions = []
+    for count, name in ranked[:MAX_RELAX_SUGGESTIONS]:
+        suggestions.append(Relaxation(constraint=name, detail=RELAX_TEXT[name].format(count=count)))
+    return suggestions
+
+
+def category_counts(candidates):
+    counts = {}
+    for candidate in candidates:
+        counts[candidate.category] = counts.get(candidate.category, 0) + 1
+    return counts
+
+
+def check_selection(result, candidates_by_id, slot_limit):
+    picks = []
+    pick_keys = set()
+    counts = {}
+    for slot in result.slots:
+        candidate = candidates_by_id.get(slot.pick)
+        if candidate is None or activity_key(candidate.title) in pick_keys:
+            continue
+        if counts.get(candidate.category, 0) >= MAX_PICKS_PER_CATEGORY:
+            continue
+        pick_keys.add(activity_key(candidate.title))
+        counts[candidate.category] = counts.get(candidate.category, 0) + 1
+        picks.append(slot)
+        if len(picks) >= slot_limit:
+            break
+    pick_ids = []
+    alternatives = {}
+    for slot in picks:
+        pick_ids.append(slot.pick)
+    for slot in picks:
+        valid = []
+        valid_keys = set()
+        for candidate_id in slot.alternatives:
+            candidate = candidates_by_id.get(candidate_id)
+            if candidate is None:
+                continue
+            key = activity_key(candidate.title)
+            if key in pick_keys or key in valid_keys:
+                continue
+            valid.append(candidate_id)
+            valid_keys.add(key)
+        alternatives[slot.pick] = valid
+    return pick_ids, alternatives
+
+
+def greedy_selection(candidates, slot_limit, cap, day_context):
+    timeline = []
+    picks = []
+    pick_keys = set()
+    for candidate in candidates:
+        if len(picks) >= slot_limit:
+            break
+        if activity_key(candidate.title) in pick_keys:
+            continue
+        if category_counts(picks).get(candidate.category, 0) >= MAX_PICKS_PER_CATEGORY:
+            continue
+        placed_timeline = insert(timeline, candidate, day_context)
+        if placed_timeline is None:
+            continue
+        if cap is not None and day_cost_cents(placed_timeline, day_legs(placed_timeline, day_context)) > cap:
+            continue
+        timeline = placed_timeline
+        picks.append(candidate)
+        pick_keys.add(activity_key(candidate.title))
+    ordered = []
+    for placed in timeline:
+        ordered.append(placed.candidate.candidate_id)
+    return ordered

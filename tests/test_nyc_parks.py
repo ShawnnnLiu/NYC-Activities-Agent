@@ -89,3 +89,13 @@ def test_extract_drops_online_events():
     for record in records:
         kept_ids.append(record.source_id)
     assert kept_ids == ["2"]
+
+
+def test_parks_images_are_kept_over_https_and_blank_ones_are_dropped():
+    with_image = make_event("1", "M029")
+    with_image["image"] = "http://www.nycgovparks.org/common_images/events/abc.png"
+    blank = make_event("2", "M029")
+    blank["image"] = ""
+    records = nyc_parks.extract({"events": [with_image, blank]}, "2026-11-23T21:00:00-05:00")
+    assert records[0].image_url == "https://www.nycgovparks.org/common_images/events/abc.png"
+    assert records[1].image_url is None

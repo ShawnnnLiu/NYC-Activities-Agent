@@ -1,6 +1,10 @@
+fastapi==0.165.0
 google-genai==2.34.0
+httpx==0.28.1
+langgraph==1.2.24
 mwparserfromhell==0.7.2
 numpy==2.4.6
 pydantic==2.13.5
 pytest==9.2.0
 requests==2.34.2
+uvicorn==0.54.0

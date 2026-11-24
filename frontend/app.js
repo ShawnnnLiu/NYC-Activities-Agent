@@ -1,0 +1,547 @@
+const SESSION_KEY = "planner.session_id";
+const EXAMPLES = [
+  "This Saturday 10am to 8pm, starting near Times Square, $60 budget. I like markets and history.",
+  "Sunday afternoon 1pm to 9pm from Williamsburg, $40, something outdoors then a show.",
+];
+
+const CATEGORY_LABELS = {
+  museum: "Museum",
+  art: "Art",
+  music: "Music",
+  theater: "Theater",
+  comedy: "Comedy",
+  film: "Film",
+  outdoors: "Outdoors",
+  tour_talk: "Tour or talk",
+  market_food: "Market and food",
+  family: "Family",
+  fitness: "Fitness",
+  sports: "Sports",
+  festival: "Festival",
+  nightlife: "Nightlife",
+  other: "Activity",
+};
+
+const view = {
+  sessionId: null,
+  plan: null,
+  activeDate: null,
+  busy: false,
+  planError: null,
+};
+
+const messagesElement = document.getElementById("messages");
+const composer = document.getElementById("composer");
+const input = document.getElementById("message-input");
+const sendButton = document.getElementById("send");
+const budgetElement = document.getElementById("budget");
+const tabsElement = document.getElementById("day-tabs");
+const dayElement = document.getElementById("day-view");
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) {
+    node.className = className;
+  }
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+function clockLabel(minutes) {
+  const clockMinutes = minutes % 1440;
+  const hour = Math.floor(clockMinutes / 60);
+  const minute = String(clockMinutes % 60).padStart(2, "0");
+  const suffix = hour >= 12 ? "PM" : "AM";
+  let hour12 = hour % 12;
+  if (hour12 === 0) {
+    hour12 = 12;
+  }
+  return hour12 + ":" + minute + " " + suffix;
+}
+
+function money(cents) {
+  if (cents % 100 === 0) {
+    return "$" + cents / 100;
+  }
+  return "$" + (cents / 100).toFixed(2);
+}
+
+function signedMoney(cents) {
+  if (cents > 0) {
+    return "+" + money(cents);
+  }
+  return "-" + money(-cents);
+}
+
+function dateLabel(isoDate) {
+  const parts = isoDate.split("-");
+  const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+function hostName(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch (error) {
+    return url;
+  }
+}
+
+function priceText(price) {
+  if (price.final_cents === null) {
+    return "Price not published";
+  }
+  if (price.final_cents === 0) {
+    return "Free";
+  }
+  if (price.applied_rule) {
+    return money(price.list_cents) + " - " + money(price.applied_discount_cents) + " " + price.applied_rule.label + " = " + money(price.final_cents);
+  }
+  if (price.is_from_price) {
+    return "from " + money(price.final_cents);
+  }
+  return money(price.final_cents);
+}
+
+function deltaText(option) {
+  if (option.blocked_by === "schedule") {
+    return "Doesn't fit the schedule now";
+  }
+  if (option.blocked_by === "duplicate") {
+    return "Already in your plan";
+  }
+  if (option.blocked_by === "budget") {
+    return money(option.over_budget_cents) + " over budget";
+  }
+  const parts = [];
+  const delta = option.delta;
+  if (delta.travel_min > 0) {
+    parts.push(delta.travel_min + " min more travel");
+  }
+  if (delta.travel_min < 0) {
+    parts.push(-delta.travel_min + " min less travel");
+  }
+  if (delta.price_cents !== null && delta.price_cents !== 0) {
+    parts.push(signedMoney(delta.price_cents));
+  }
+  if (delta.fare_cents !== 0) {
+    parts.push(signedMoney(delta.fare_cents) + " fares");
+  }
+  if (parts.length === 0) {
+    return "Same travel and cost";
+  }
+  return parts.join(" · ");
+}
+
+async function api(method, path, body) {
+  const options = { method: method, headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  const data = await response.json().catch(function () {
+    return {};
+  });
+  if (!response.ok) {
+    const error = new Error(data.detail || "Request failed");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function scrollChatToEnd() {
+  messagesElement.scrollTop = messagesElement.scrollHeight;
+}
+
+function stepsElement(events) {
+  const details = element("details", "steps");
+  details.appendChild(element("summary", null, events.length + " steps"));
+  const list = element("ol");
+  for (const event of events) {
+    const item = element("li", "status-" + event.status, event.label);
+    if (event.status !== "ok") {
+      item.textContent = event.label + " (" + event.status + ")";
+    }
+    list.appendChild(item);
+  }
+  details.appendChild(list);
+  return details;
+}
+
+function addMessage(role, text, events) {
+  const bubble = element("div", "message " + role, text);
+  if (events && events.length) {
+    bubble.appendChild(stepsElement(events));
+  }
+  messagesElement.appendChild(bubble);
+  scrollChatToEnd();
+  return bubble;
+}
+
+function renderIntro() {
+  const intro = element("div", "intro");
+  intro.appendChild(element("div", null, "Tell me the date, the hours you're free, where you'll start, and your budget. Discount cards like a student ID help too."));
+  for (const example of EXAMPLES) {
+    const button = element("button", "example", example);
+    button.type = "button";
+    button.addEventListener("click", function () {
+      input.value = example;
+      input.focus();
+    });
+    intro.appendChild(button);
+  }
+  messagesElement.appendChild(intro);
+}
+
+function renderBudget(plan) {
+  budgetElement.replaceChildren();
+  if (!plan) {
+    return;
+  }
+  const budget = plan.budget;
+  let total = "Total " + money(budget.total_cents);
+  if (budget.limit_cents !== null) {
+    total = total + " of " + money(budget.limit_cents);
+  }
+  budgetElement.appendChild(element("span", "budget-total", total));
+  const notes = [];
+  if (budget.transport_cents > 0) {
+    notes.push(money(budget.transport_cents) + " in fares");
+  }
+  if (budget.unknown_price_items > 0) {
+    const noun = budget.unknown_price_items === 1 ? "price" : "prices";
+    notes.push(budget.unknown_price_items + " " + noun + " not published, not counted");
+  }
+  if (budget.potential_savings_cents > 0) {
+    notes.push("potential -" + money(budget.potential_savings_cents));
+  }
+  if (notes.length) {
+    budgetElement.appendChild(element("span", "budget-note", notes.join(" · ")));
+  }
+  if (budget.limit_cents !== null && budget.limit_cents > 0) {
+    const bar = element("div", "budget-bar");
+    const fill = element("span");
+    const share = Math.min(1, budget.total_cents / budget.limit_cents);
+    fill.style.width = (share * 100).toFixed(1) + "%";
+    bar.appendChild(fill);
+    budgetElement.appendChild(bar);
+  }
+}
+
+function renderTabs(plan) {
+  tabsElement.replaceChildren();
+  if (!plan || plan.days.length < 2) {
+    return;
+  }
+  for (const day of plan.days) {
+    const tab = element("button", "day-tab", dateLabel(day.date));
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(day.date === view.activeDate));
+    tab.addEventListener("click", function () {
+      view.activeDate = day.date;
+      renderPlan();
+    });
+    tabsElement.appendChild(tab);
+  }
+}
+
+function legText(leg, isFirst, isLast) {
+  let place = "";
+  if (isFirst) {
+    place = "Leave at " + clockLabel(leg.depart_min) + " · ";
+  } else if (isLast) {
+    place = "Trip back at " + clockLabel(leg.depart_min) + " · ";
+  }
+  let text = place + leg.mode + " " + leg.minutes + " min";
+  if (leg.fare_cents > 0) {
+    text = text + " · " + money(leg.fare_cents);
+  }
+  if (leg.estimated) {
+    text = text + " · estimated";
+  }
+  return text;
+}
+
+function imagePlaceholder(option) {
+  return element("span", "option-image placeholder", CATEGORY_LABELS[option.category] || "Activity");
+}
+
+function imageElement(option, slotHasImages) {
+  if (!option.image_url) {
+    if (slotHasImages) {
+      return imagePlaceholder(option);
+    }
+    return null;
+  }
+  const image = element("img", "option-image");
+  image.src = option.image_url;
+  image.alt = "";
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.referrerPolicy = "no-referrer";
+  image.addEventListener("error", function () {
+    image.replaceWith(imagePlaceholder(option));
+  });
+  return image;
+}
+
+function hasImages(slot) {
+  for (const option of slot.options) {
+    if (option.image_url) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function optionElement(day, slot, option) {
+  const selected = option.candidate_id === slot.selected;
+  const button = element("button", "option");
+  button.type = "button";
+  if (selected) {
+    button.classList.add("selected");
+    button.setAttribute("aria-pressed", "true");
+  }
+  button.disabled = selected || !option.swap_safe || view.busy;
+  const image = imageElement(option, hasImages(slot));
+  if (image) {
+    button.appendChild(image);
+  }
+  button.appendChild(element("span", "option-title", option.title));
+  let meta = option.neighborhood;
+  if (option.start_min !== null) {
+    meta = meta + " · " + clockLabel(option.start_min) + " to " + clockLabel(option.end_min);
+  }
+  button.appendChild(element("span", "option-meta", meta));
+  button.appendChild(element("span", "option-price", priceText(option.price)));
+  if (option.price.potential_rule) {
+    const potential = "Potential -" + money(option.price.potential_discount_cents) + " with " + option.price.potential_rule.label + " (not guaranteed)";
+    button.appendChild(element("span", "option-potential", potential));
+  }
+  if (!selected) {
+    button.appendChild(element("span", "option-delta", deltaText(option)));
+  }
+  button.addEventListener("click", function () {
+    chooseOption(day.date, slot.slot_id, option.candidate_id);
+  });
+  return button;
+}
+
+function slotElement(day, slot) {
+  const card = element("div", "slot");
+  let chosen = null;
+  for (const option of slot.options) {
+    if (option.candidate_id === slot.selected) {
+      chosen = option;
+    }
+  }
+  card.appendChild(element("div", "slot-time", clockLabel(chosen.start_min) + " to " + clockLabel(chosen.end_min)));
+  const options = element("div", "options");
+  for (const option of slot.options) {
+    options.appendChild(optionElement(day, slot, option));
+  }
+  if (slot.options.length === 1) {
+    options.appendChild(element("div", "no-alternatives", "Nothing else fits this time slot."));
+  }
+  card.appendChild(options);
+  const source = element("div", "slot-source", "Source: ");
+  const link = element("a", null, hostName(chosen.source_url));
+  link.href = chosen.source_url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  source.appendChild(link);
+  if (chosen.price.as_of) {
+    source.appendChild(document.createTextNode(" · as of " + dateLabel(chosen.price.as_of)));
+  }
+  card.appendChild(source);
+  return card;
+}
+
+function renderDay(day) {
+  dayElement.replaceChildren();
+  if (view.planError) {
+    dayElement.appendChild(element("div", "plan-error", view.planError));
+  }
+  const heading = element("div", "day-heading");
+  heading.appendChild(element("h2", null, dateLabel(day.date)));
+  if (day.slots.length) {
+    heading.appendChild(element("span", "day-total", "Day total " + money(day.subtotal_cents)));
+  }
+  dayElement.appendChild(heading);
+  if (!day.slots.length) {
+    const empty = element("div", "empty-state", "Nothing fit on this day.");
+    if (day.relax.length) {
+      const list = element("ul", "relax");
+      for (const suggestion of day.relax) {
+        list.appendChild(element("li", null, suggestion.detail));
+      }
+      empty.appendChild(list);
+    }
+    dayElement.appendChild(empty);
+    return;
+  }
+  for (let index = 0; index < day.slots.length; index++) {
+    dayElement.appendChild(element("div", "leg", legText(day.legs[index], index === 0, false)));
+    dayElement.appendChild(slotElement(day, day.slots[index]));
+  }
+  const lastLeg = day.legs[day.legs.length - 1];
+  dayElement.appendChild(element("div", "leg", legText(lastLeg, false, true)));
+}
+
+function renderPlan() {
+  const plan = view.plan;
+  renderBudget(plan);
+  if (!plan || !plan.days.length) {
+    tabsElement.replaceChildren();
+    dayElement.replaceChildren(element("div", "empty-state", "Your plan will appear here, one time slot at a time, with three choices per slot."));
+    return;
+  }
+  let active = null;
+  for (const day of plan.days) {
+    if (day.date === view.activeDate) {
+      active = day;
+    }
+  }
+  if (!active) {
+    active = plan.days[0];
+    view.activeDate = active.date;
+  }
+  renderTabs(plan);
+  renderDay(active);
+}
+
+function setBusy(busy) {
+  view.busy = busy;
+  sendButton.disabled = busy;
+  renderPlan();
+}
+
+async function chooseOption(date, slotId, candidateId) {
+  if (view.busy) {
+    return;
+  }
+  view.planError = null;
+  setBusy(true);
+  try {
+    const result = await api("POST", "/api/sessions/" + view.sessionId + "/swap", {
+      date: date,
+      slot_id: slotId,
+      candidate_id: candidateId,
+      plan_version: view.plan.version,
+    });
+    view.plan = result.plan;
+  } catch (error) {
+    view.planError = error.message;
+    if (error.status === 409) {
+      await loadSession(view.sessionId);
+    }
+  }
+  setBusy(false);
+}
+
+function removeIntro() {
+  const intro = messagesElement.querySelector(".intro");
+  if (intro) {
+    intro.remove();
+  }
+}
+
+async function sendMessage(text) {
+  removeIntro();
+  addMessage("user", text);
+  const pending = addMessage("agent pending", "Planning…");
+  setBusy(true);
+  try {
+    const result = await api("POST", "/api/sessions/" + view.sessionId + "/messages", { text: text });
+    pending.remove();
+    addMessage("agent", result.text, result.events);
+    view.plan = result.plan;
+    view.planError = null;
+  } catch (error) {
+    pending.remove();
+    addMessage("agent", "That didn't go through (" + error.message + "). Please try again.");
+  }
+  setBusy(false);
+  input.focus();
+}
+
+async function newSession() {
+  const result = await api("POST", "/api/sessions");
+  view.sessionId = result.session_id;
+  view.plan = null;
+  view.activeDate = null;
+  view.planError = null;
+  try {
+    localStorage.setItem(SESSION_KEY, view.sessionId);
+  } catch (error) {
+    console.warn("Could not remember the session", error);
+  }
+  messagesElement.replaceChildren();
+  renderIntro();
+  renderPlan();
+}
+
+async function loadSession(sessionId) {
+  const session = await api("GET", "/api/sessions/" + sessionId);
+  view.sessionId = sessionId;
+  view.plan = session.plan;
+  messagesElement.replaceChildren();
+  if (!session.turns.length) {
+    renderIntro();
+  }
+  for (const turn of session.turns) {
+    addMessage(turn.role, turn.text, turn.events);
+  }
+  renderPlan();
+}
+
+function rememberedSession() {
+  try {
+    return localStorage.getItem(SESSION_KEY);
+  } catch (error) {
+    return null;
+  }
+}
+
+async function start() {
+  const remembered = rememberedSession();
+  if (remembered) {
+    try {
+      await loadSession(remembered);
+      return;
+    } catch (error) {
+      console.warn("Starting a new session", error);
+    }
+  }
+  await newSession();
+}
+
+composer.addEventListener("submit", function (event) {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text || view.busy) {
+    return;
+  }
+  input.value = "";
+  sendMessage(text);
+});
+
+input.addEventListener("keydown", function (event) {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    composer.requestSubmit();
+  }
+});
+
+document.getElementById("new-chat").addEventListener("click", function () {
+  if (!view.busy) {
+    newSession();
+  }
+});
+
+start();

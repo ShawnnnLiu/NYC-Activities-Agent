@@ -54,6 +54,7 @@ A record whose embedding text has not changed reuses its stored vector, so a reb
 | `area_hint` | The Wikivoyage district, for venues |
 | `start`, `end` | Local New York time as `YYYY-MM-DDTHH:MM`, for events |
 | `url` | The venue's or event's own page |
+| `image_url` | A picture from the source, or null. NYC Parks gives one for some events, and it is stored over HTTPS. |
 | `source_url` | Where the record came from. For Wikivoyage it is a permanent link to the exact page revision. |
 | `details` | Source-specific fields, such as Wikivoyage's `price_text`, `hours_text`, and `lastedit`, a permitted event's `community_board`, or how a Parks event's borough was found |
 | `embedding_text` | The exact text that was embedded |

@@ -78,7 +78,7 @@ The recommendation is what the docs currently describe.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
-| 8 | Orchestration runtime | Plain Python nodes over a typed state | LangGraph |
+| 8 | Orchestration runtime | Settled: LangGraph, see 3.5 | Plain Python nodes over a typed state |
 | 9 | Guard and extraction as one call or two | Two, for separate measurement and cheaper refusals | One call, if rate limits bite |
 | 10 | Question route | A bounded tool loop of at most 3 calls | Answer from the current plan only, with no tools |
 | 11 | Repair order | Code first, then one model reselection, cap of 2 per date | Model first |
@@ -116,6 +116,8 @@ Both are now in the proposal.
 | 2026-11-24 | Neighborhoods are the city's community districts: 33 areas in Manhattan and Brooklyn, with official boundaries. See [04](04-data-model.md#21-neighborhoods). |
 | 2026-11-24 | `search_events` embeds each interest separately and scores an item by its closest interest. See [05](05-tools.md#2-search_events). |
 | 2026-11-24 | The "Street Event" permit type is dropped from ingest. See [06](06-data-pipeline.md#22-notes-per-source). |
+| 2026-11-23 | The orchestration runs as a LangGraph graph, with each node a plain function over the turn state. |
+| 2026-11-24 | Each slot shows three options, the pick and two alternatives, that the user switches between. See [03](03-orchestration.md#49-alternatives). |
 
 ## 4. Risks
 
