@@ -33,9 +33,7 @@ def route(state):
     guard = state["guard"]
     if guard.safety != "ok" or guard.route == "out_of_scope":
         return "refuse"
-    if guard.route == "question":
-        return "answer_question"
-    return "fill_constraints"
+    return "rewrite_request"
 
 
 def refuse(state, runtime: Runtime):

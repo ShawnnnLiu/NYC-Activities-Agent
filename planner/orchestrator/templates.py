@@ -32,4 +32,4 @@ def clarify(missing, notes):
     text = ""
     for note in notes:
         text = text + note + " "
-    return text + "To plan this, I still need " + join_phrases(phrases) + "."
+    return text + "To plan it, I just need " + join_phrases(phrases) + "."
