@@ -76,7 +76,7 @@ def budget_terms(constraints, date_count=None):
     else:
         limit = per_day
     text = money(amount)
-    if scope == "per_person":
+    if scope == "per_person" and party > 1:
         text = text + " per person (" + money(per_day) + " for " + party_text(party) + ")"
     elif party > 1:
         text = text + " shared by " + party_text(party)

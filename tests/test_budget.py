@@ -75,6 +75,13 @@ def test_a_reserve_and_a_meal_allowance_come_out_of_the_cap():
     assert "food and drink" not in terms.excluded
 
 
+def test_a_solo_per_person_budget_reads_as_a_plain_total():
+    # Seen with a real model: "$60 budget for just me" came back as per person, and read "$60 per person ($60 for 1 person)".
+    terms = budget_terms(constraints(budget_cents=6000, budget_scope="per_person"))
+    assert terms.limit_cents == 6000
+    assert terms.text.startswith("$60 for the whole plan")
+
+
 def test_zero_is_a_budget_and_no_limit_is_not():
     assert budget_terms(constraints(budget_cents=0)).limit_cents == 0
     assert budget_terms(constraints(budget_cents=None, budget_no_limit=True)).limit_cents is None
