@@ -17,10 +17,17 @@ BASE_FARE_CENTS = 300
 
 
 class Travel:
-    def __init__(self, connection, neighborhoods):
+    def __init__(self, connection, neighborhoods, max_walk_min=MAX_WALK_MIN, table=None):
         self.connection = connection
         self.neighborhoods = neighborhoods
-        self.table = self.load_table()
+        # The longest leg walked instead of taking transit. The user can raise or lower it.
+        self.max_walk_min = max_walk_min
+        self.table = self.load_table() if table is None else table
+
+    def with_walk_limit(self, max_walk_min):
+        if max_walk_min == self.max_walk_min:
+            return self
+        return Travel(self.connection, self.neighborhoods, max_walk_min, self.table)
 
     def load_table(self):
         rows = {}
@@ -39,7 +46,7 @@ class Travel:
             return walk(SAME_NEIGHBORHOOD_WALK_MIN, period, False)
         row = self.table.get((origin_id, dest_id, period))
         if row is not None:
-            return from_table_row(row, period)
+            return from_table_row(row, period, self.max_walk_min)
         return self.estimate(origin_id, dest_id, period)
 
     def estimate(self, origin_id, dest_id, period):
@@ -47,7 +54,7 @@ class Travel:
         destination = self.neighborhoods[dest_id]
         street_km = haversine_km(origin["lat"], origin["lon"], destination["lat"], destination["lon"]) * GRID_DETOUR_FACTOR
         walk_min = math.ceil(street_km / WALKING_KMH * 60)
-        if walk_min <= MAX_WALK_MIN:
+        if walk_min <= self.max_walk_min:
             return walk(walk_min, period, True)
         transit_min = STATION_ACCESS_AND_WAIT_MIN + math.ceil(street_km / AVERAGE_SUBWAY_KMH * 60)
         if period == "late":
@@ -66,8 +73,8 @@ def walk(minutes, period, estimated):
     return {"mode": "walk", "minutes": minutes, "fare_cents": 0, "period": period, "estimated": estimated}
 
 
-def from_table_row(row, period):
-    if row["walk_min"] is not None and row["walk_min"] <= MAX_WALK_MIN:
+def from_table_row(row, period, max_walk_min=MAX_WALK_MIN):
+    if row["walk_min"] is not None and row["walk_min"] <= max_walk_min:
         return walk(row["walk_min"], period, False)
     return {
         "mode": "transit",

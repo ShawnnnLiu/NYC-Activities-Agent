@@ -170,6 +170,12 @@ def resolve_budget(patch):
     return updates, notes
 
 
+def resolve_must_do(patch, constraints):
+    if patch.must_do is None:
+        return {}
+    return {"must_do": merged_list(constraints.must_do, normalized_interests(patch.must_do))[:5]}
+
+
 def merged_list(existing, added):
     merged = list(existing)
     for value in added:
@@ -217,6 +223,7 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         updates["start"] = start
     budget_updates, budget_notes = resolve_budget(patch)
     updates.update(budget_updates)
+    updates.update(resolve_must_do(patch, constraints))
     notes.extend(budget_notes)
     if patch.eligibility is not None:
         updates["eligibility"] = merged_list(constraints.eligibility, patch.eligibility)

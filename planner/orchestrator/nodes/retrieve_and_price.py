@@ -162,6 +162,7 @@ def retrieve_and_price(state, runtime: Runtime):
         "candidates": all_candidates,
         "needs_verification": needs_verification,
         "filter_counts": filter_counts,
+        "filter_counts_by_date": {**(state.get("filter_counts_by_date") or {}), plan_date.isoformat(): filter_counts},
         "day_cap": cap,
         "day_target": target,
         "retrieved_count": len(candidates),
@@ -181,4 +182,4 @@ def after_retrieve(state):
 def next_step(state):
     if state["date_index"] < len(state["dates_to_plan"]):
         return "retrieve_and_price"
-    return "explain"
+    return "allocate_budget"

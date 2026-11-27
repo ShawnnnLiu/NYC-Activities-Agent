@@ -12,7 +12,7 @@ from planner.orchestrator.nodes.retrieve_and_price import (
     next_step,
     retrieve_and_price,
 )
-from planner.orchestrator.nodes.schedule_and_validate import schedule_and_validate
+from planner.orchestrator.nodes.schedule_and_validate import allocate_budget, schedule_and_validate
 from planner.orchestrator.nodes.select_into_slots import select_into_slots
 from planner.orchestrator.state import Services, TurnState
 
@@ -26,6 +26,7 @@ def build_graph():
     graph.add_node("retrieve_and_price", retrieve_and_price)
     graph.add_node("select_into_slots", select_into_slots)
     graph.add_node("schedule_and_validate", schedule_and_validate)
+    graph.add_node("allocate_budget", allocate_budget)
     graph.add_node("explain", explain)
 
     graph.add_edge(START, "input_check")
@@ -45,13 +46,14 @@ def build_graph():
     graph.add_conditional_edges("retrieve_and_price", after_retrieve, {
         "select_into_slots": "select_into_slots",
         "retrieve_and_price": "retrieve_and_price",
-        "explain": "explain",
+        "allocate_budget": "allocate_budget",
     })
     graph.add_edge("select_into_slots", "schedule_and_validate")
     graph.add_conditional_edges("schedule_and_validate", next_step, {
         "retrieve_and_price": "retrieve_and_price",
-        "explain": "explain",
+        "allocate_budget": "allocate_budget",
     })
+    graph.add_edge("allocate_budget", "explain")
     graph.add_edge("explain", END)
     return graph.compile()
 

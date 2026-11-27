@@ -29,10 +29,13 @@ class PlanContext:
         return caps_for(self.constraints, planned_dates)
 
     def day_context(self, plan_date):
+        travel = self.travel
+        if hasattr(travel, "with_walk_limit"):
+            travel = travel.with_walk_limit(self.constraints.max_walk_min)
         return DayContext(
             window=self.constraints.windows[plan_date],
             start_neighborhood_id=self.constraints.start.neighborhood_id,
-            travel=self.travel,
+            travel=travel,
         )
 
     def candidate(self, plan_date, candidate_id):

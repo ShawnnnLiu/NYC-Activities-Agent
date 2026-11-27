@@ -157,6 +157,7 @@ class Constraints(Contract):
     meal_allowance_cents: int | None = Field(default=None, ge=0)
     reserve_cents: int = Field(default=0, ge=0)
     max_walk_min: int = Field(default=20, ge=5, le=60)
+    must_do: list[Interest] = Field(default_factory=list, max_length=5)
     eligibility: list[EligibilityFlag] = Field(default_factory=list)
     age_band: AgeBand = "unknown"
     interests: list[Interest] = Field(default_factory=list, max_length=10)
@@ -205,6 +206,7 @@ class ConstraintsPatch(Contract):
     meal_allowance_usd: float | None = Field(default=None, description="Food money per person per day the user wants kept inside the budget")
     reserve_usd: float | None = Field(default=None, description="Money the user wants held back unspent")
     max_walk_min: int | None = Field(default=None, description="The longest walk in minutes the user is willing to make between stops")
+    must_do: list[str] | None = Field(default=None, description="Specific activities or places the user insists on including, in their words")
     refresh_listings: bool | None = Field(default=None, description="True only when the user asks to refresh or check for the latest listings or prices")
 
 

@@ -187,11 +187,15 @@ Purpose: build the priced candidate list for one date.
 
 Steps:
 
-1. Call `search_events` with the date, the free window, the start location, the remaining budget, the interests, the age band, and the ids to exclude.
-2. If fewer than 12 candidates come back, call `live_search` once for that date and merge the results.
-3. Call `price_items` for the candidates.
-   Venues with a time-bound deal are expanded into one extra candidate per deal.
-4. Drop candidates whose final price is above the day cap.
+**Built on 2026-11-26** as follows.
+
+1. Let `live_search` refresh the listings first when they are stale or missing for the date, then call `search_events` with the date, the free window, the start location, the cap from 4.11, the interests, the age band, and the ids to exclude.
+2. If fewer than 12 candidates come back, let `live_search` fetch once more for that date and search again.
+   Then confirm on their own pages the prices of curated venues whose evidence is older than 14 days.
+3. Call `price_items` for the candidates, for the party size, the date, and the user's flags.
+   A time-bound deal applies only when the visit's start time is known, so before scheduling it is listed as a condition.
+4. With a limit, set aside candidates with no usable price and keep them as "needs verification" for the day.
+   Drop candidates whose committed price, the party total or the top of a range, is above the cap.
 5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
 6. Save the list to `candidates[date]`.
 
@@ -228,17 +232,29 @@ Greedy fallback, code only: sort candidates by interest score, then insert the b
 No more than 2 picks may share a category.
 The fallback means a model outage degrades the plan's quality but not its validity.
 
-### 4.7 `schedule_and_validate`
+### 4.7 `schedule_and_validate` and `allocate_budget`
 
-Purpose: turn the selection into a timed day, attach swap-safe alternatives, and check it.
+**Built on 2026-11-26**, in `planner/orchestrator/optimizer.py`.
 
-Steps:
+`schedule_and_validate` searches the feasible plans for one date:
 
-1. Run the scheduler from section 4.8 on the picks.
-2. Build the alternatives for each slot with the rules in section 4.9.
-3. Call `check_plan` on the whole plan so far.
-4. If there are violations and attempts are left, go to `repair`.
-   Otherwise finish the date.
+1. Weight each candidate: the model's picks highest, then their alternatives, then the rest by interest score, and a must-do activity above all.
+2. Search combinations of the 14 best-weighted candidates, at most as many stops as the model picked, with at most 2 per category and no repeated activity.
+   The search is depth-first, stops after 20,000 combinations, and skips any combination whose admissions alone pass the cap.
+3. Schedule each combination with the rules in 4.8, add the legs it needs with the user's walking limit, and keep it only if admissions plus fares fit the cap.
+4. Score it: the weights of its stops, plus variety and useful time, minus travel minutes and a very small amount per dollar so the cheaper of two equal plans wins.
+   Spending more never raises the score.
+5. Keep, for each cost, the best plan, and from those the plans where spending more buys more value, at most 12.
+
+`allocate_budget` runs once all dates have their options:
+
+1. Compare every combination of one option per date and keep the one with the highest total score whose spending fits the shared cap, net of any dates kept from the previous plan.
+   A small penalty on the gap between the most and least expensive day breaks ties toward an even split.
+2. Build each day, attach alternatives with the rules in 4.9, and recompute the whole plan with `refresh_plan`.
+3. Note each pick that was replaced or dropped, in plain words, for the reply.
+
+Because a plan with a cheaper stop scores the same as one with the expensive stop, minus travel, a cheaper suitable substitute is always tried before a stop is dropped.
+A cheaper admission that needs a transit fare can cost more than the original, and the cost check includes the fares, so that is caught.
 
 ### 4.8 Scheduler rules
 
@@ -324,18 +340,18 @@ What the user sees therefore always passes the timing and eligibility checks.
 
 ### 4.11 The per-date loop and the shared budget
 
-Dates are planned in calendar order against one shared budget.
+**Changed on 2026-11-26.** Dates are searched in calendar order, but the money is split only after every date has its options, by `allocate_budget` in 4.7.
 
 | Quantity | Formula |
 |---|---|
-| Remaining budget | Total budget minus everything committed on earlier dates |
-| Day reserve | Two transit fares, so a later date can always afford a free activity |
-| Day cap, hard | Remaining budget minus the day reserve times the number of later dates |
-| Day target, soft | Remaining budget divided by the number of dates left |
+| Trip cap | The limit from the budget terms, minus the reserve and any meal allowance for the party and the dates |
+| Search cap for a date | The trip cap minus what dates kept from the previous plan cost, or the day limit for a per-day budget, whichever is lower |
+| Day target, soft | The search cap divided by the dates being planned, given to the model as guidance |
 
-The day cap is enforced by code.
-The day target is only a line in the selection prompt.
-With no budget limit, both are skipped.
+The old per-date reserve of two fares is gone, because the allocation compares all dates at once and keeps an empty day as an option, so a later date is never starved by an earlier one.
+With no budget limit, the caps are skipped.
+
+The repair table in 4.10 is superseded by this search: a pick that does not fit the schedule or the budget is replaced by the best feasible substitute, and dropped only when none fits.
 
 ### 4.12 `explain`
 
