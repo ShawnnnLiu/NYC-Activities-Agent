@@ -104,6 +104,21 @@ def test_two_dates_share_sixty_dollars_instead_of_spending_it_all_on_the_first()
     assert len(chosen["2026-12-05"].timeline) + len(chosen["2026-12-06"].timeline) == 3
 
 
+def test_the_same_activity_is_never_planned_on_two_dates():
+    # Found in a live run: a free museum open both days was chosen for Saturday and for Sunday.
+    no_fares = context(fare_cents=0)
+    saturday = [priced("ven:1", 0, 660, kind="open", length=300, title="Free Museum"), priced("evt:s", 0, 900, category="art", title="Saturday Talk")]
+    sunday = [priced("ven:1", 0, 660, kind="open", length=300, title="Free Museum"), priced("evt:u", 0, 900, category="art", title="Sunday Talk")]
+    options = {
+        "2026-12-05": day_options(saturday, ["ven:1", "evt:s"], {}, 2, None, no_fares),
+        "2026-12-06": day_options(sunday, ["ven:1", "evt:u"], {}, 2, None, no_fares),
+    }
+    chosen = allocate(options, 6000)
+    museum_days = [date for date, option in chosen.items() if "ven:1" in option.candidate_ids]
+    assert len(museum_days) == 1
+    assert all(option.timeline for option in chosen.values())
+
+
 def test_allocation_respects_the_cap_to_the_cent():
     no_fares = context(fare_cents=0)
     one = {"2026-12-05": day_options([priced("evt:1", 3000, 660)], ["evt:1"], {}, 1, None, no_fares),
