@@ -160,11 +160,18 @@ Fixture results use the test fixtures and a scripted stand-in for Gemini. Live r
 | Live lookup | A planning turn and a scripted run of `LiveLookup` | Live | Both feeds fetched and stored with URLs and times. Price confirmed on the Brooklyn Botanic Garden, Whitney, and High Line pages. The Met answered 429, MoMA and the Smithsonian 403, and the Guggenheim page renders prices with JavaScript, so those keep their hand-checked date. |
 | Browser flow | The real server, store, and live lookups at `http://localhost:8765`, with Gemini replaced by a scripted stand-in | Fixture model, live data | A $60 request for Sat, Dec 12 gave a verified $36 plan ($30 MoMA, $6 fares) that matched the API to the cent. Swapping to a free museum gave $9. Changing the budget to $33 replanned the day; the Met showed "Would go $6 over your limit", its button was disabled, and a direct swap call returned 422 with the plan unchanged. Four live listings with no price were listed for checking. |
 
-Not verified, because no Gemini key was available:
+Later the same day, with the owner's own Gemini key in `.env` (the key itself is never logged or committed):
 
-- Real generation with `gemini-3.6-flash` and `gemini-3.5-flash-lite`, and a real embedding with `gemini-embedding-2`.
-  Run `python -m planner.doctor --online` after setting `GEMINI_API_KEY` in `.env`; all three Gemini checks must say `"ok": true`.
-- A full browser turn where Gemini itself reads the request and picks the activities.
-  Start `python -m planner.server`, open http://127.0.0.1:8000, and send, for example, "Saturday 10am to 6pm from Midtown, $60, I like museums and art" for a date within two weeks.
-  Check that the budget panel says how the $60 was read, that the step log shows "Fetched live" with a URL, that a swap updates the totals, and that an option marked over the limit cannot be chosen.
-- The model ids were checked against Google's published model list on 2026-11-26, not against a real key's access.
+| Check | Command | Kind | Result |
+|---|---|---|---|
+| Connectivity | `python -m planner.doctor --online` | Live | `gemini-3.5-flash-lite` generation and `gemini-embedding-2` at 768 dimensions succeeded. `gemini-3.6-flash` answered 503 "currently experiencing high demand" and 504 "deadline exceeded", a capacity problem at Google, not a configuration one; it is now reported as `model_overloaded`. `gemini-3-flash-preview` answered normally. |
+| Browser turn, one person | "This Saturday, Dec 5, 10am to 6pm, starting in Midtown. $60 budget for just me. I like museums, art, and being outdoors." | Live | A verified $42 plan: the American Indian museum and the High Line (free), then the Whitney ($30), with $12 of fares. The reply said it used the free museum instead of the Met to stay within budget, which is right: the Met plus the Whitney plus fares is $72. Five Parks events with no price were listed to check. |
+| Browser turn, two people | "Sunday Dec 6, noon to 7pm from the Upper West Side, $40 total for me and a friend, we split it." | Live | Read as "$40 shared by 2 people". Verified, $18 of fares for both people, finished in 28 seconds. |
+
+The live runs found and fixed three problems:
+
+- Each 504 from the overloaded main model waited the full timeout and was retried twice, so the first turn took over three minutes. A 503 or 504 now falls back to the other tier at once and rests that model for five minutes; the same turn then took under 30 seconds.
+- Fares were counted once per leg for a party of two. Every person's fare is now counted.
+- A reply called two free stops "no published price". The reply check now rejects that claim when every stop has a price.
+
+A solo "$60 budget for just me" was read by the model as per person; the plan now says "$60 for the whole plan" for a party of one.
