@@ -142,6 +142,14 @@ def test_the_score_fallback_does_not_repeat_a_show_either(store):
     assert len(selected_titles) == len(set(selected_titles))
 
 
+def test_the_extraction_prompt_leaves_an_unclear_group_budget_open():
+    from planner.models import Constraints
+    from planner.orchestrator.prompts import extract_prompt
+
+    prompt = extract_prompt("$100 for the two of us", [], SATURDAY_DATE, Constraints(), "No plan yet.")
+    assert '"$100 for the two of us" and "$100 for two people" are null' in prompt
+
+
 def test_a_missing_field_asks_for_it_and_keeps_what_was_understood(store):
     connection, ids = store
     session_id = create_session(connection)
