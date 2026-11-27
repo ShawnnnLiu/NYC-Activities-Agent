@@ -68,7 +68,12 @@ class PotentialRule(Contract):
     advance_step: str
 
 
+PriceStatus = Literal["verified", "estimated", "range", "unknown"]
+
+
 class Price(Contract):
+    """Amounts are integer cents. `final_cents` is one ticket for the user; `total_cents` covers the whole party."""
+
     list_cents: int | None
     applied_discount_cents: int | None
     applied_rule: AppliedRule | None
@@ -80,6 +85,19 @@ class Price(Contract):
     note: str | None
     source_url: str | None
     as_of: datetime.date | None
+    # verified: an applicable sourced price confirmed recently. estimated: sourced but stale or not found on the latest check.
+    # range: only a low and high price, no applicable ticket. unknown: no usable amount, never counted as free.
+    status: PriceStatus = "unknown"
+    quantity: int = Field(default=1, ge=1)
+    fees_cents: int = Field(default=0, ge=0)
+    max_cents: int | None = None
+    total_cents: int | None = None
+    planning_cents: int | None = None
+    basis: str | None = None
+    ticket_type: str | None = None
+    verified_at: str | None = None
+    found_at: str | None = None
+    conditions: list[str] = Field(default_factory=list)
 
 
 class Candidate(Contract):
@@ -119,12 +137,26 @@ class StartPlace(Contract):
     neighborhood_id: str
 
 
+BudgetScope = Literal["group", "per_person"]
+BudgetPeriod = Literal["trip", "per_day"]
+
+
 class Constraints(Contract):
     dates: list[datetime.date] = Field(default_factory=list, max_length=3)
     windows: dict[datetime.date, TimeWindow] = Field(default_factory=dict)
     start: StartPlace | None = None
+    # The amount the user stated, in cents, read with the scope and period below.
     budget_cents: int | None = Field(default=None, ge=0)
     budget_no_limit: bool = False
+    currency: Literal["USD"] = "USD"
+    party_size: int = Field(default=1, ge=1, le=10)
+    # None until the user says whether the amount is shared, which matters only for a party of two or more.
+    budget_scope: BudgetScope | None = None
+    budget_period: BudgetPeriod = "trip"
+    # Optional food money per person per date, counted inside the limit only when the user asks for it.
+    meal_allowance_cents: int | None = Field(default=None, ge=0)
+    reserve_cents: int = Field(default=0, ge=0)
+    max_walk_min: int = Field(default=20, ge=5, le=60)
     eligibility: list[EligibilityFlag] = Field(default_factory=list)
     age_band: AgeBand = "unknown"
     interests: list[Interest] = Field(default_factory=list, max_length=10)
@@ -166,6 +198,13 @@ class ConstraintsPatch(Contract):
     include_nightlife: bool | None
     pace: Pace | None
     change: PlanChange | None
+    party_size: int | None = Field(default=None, description="How many people the plan is for, when the user says")
+    budget_per_person: bool | None = Field(default=None, description="True when the budget is per person, false when it is shared by the group, null when not said")
+    budget_per_day: bool | None = Field(default=None, description="True when the budget is per day, false when it is for all dates together, null when not said")
+    budget_currency: str | None = Field(default=None, description="ISO currency code when the user names a currency other than US dollars")
+    meal_allowance_usd: float | None = Field(default=None, description="Food money per person per day the user wants kept inside the budget")
+    reserve_usd: float | None = Field(default=None, description="Money the user wants held back unspent")
+    max_walk_min: int | None = Field(default=None, description="The longest walk in minutes the user is willing to make between stops")
     refresh_listings: bool | None = Field(default=None, description="True only when the user asks to refresh or check for the latest listings or prices")
 
 
@@ -210,7 +249,7 @@ class SlotOption(Contract):
     end_min: int | None
     price: Price
     swap_safe: bool
-    blocked_by: Literal["schedule", "budget", "duplicate"] | None
+    blocked_by: Literal["schedule", "budget", "duplicate", "unverified_price"] | None
     over_budget_cents: int | None = None
     delta: OptionDelta | None
     image_url: str | None = None
@@ -229,14 +268,47 @@ class Relaxation(Contract):
     detail: str
 
 
+class UnverifiedOption(Contract):
+    """An activity that fits the day but whose price is not known well enough to count against a strict budget."""
+
+    candidate_id: str
+    title: str
+    neighborhood: str
+    start_min: int | None
+    end_min: int | None
+    price: Price
+    source_url: str
+
+
 class Day(Contract):
     date: datetime.date
     status: DayStatus
     window: TimeWindow
     subtotal_cents: int
+    limit_cents: int | None = None
     relax: list[Relaxation] = Field(default_factory=list)
     slots: list[Slot]
     legs: list[Leg]
+    needs_verification: list[UnverifiedOption] = Field(default_factory=list)
+
+
+BudgetStatus = Literal["verified", "estimated", "unverified", "no_limit"]
+
+
+class BudgetTerms(Contract):
+    amount_cents: int | None
+    currency: Literal["USD"] = "USD"
+    scope: BudgetScope = "group"
+    period: BudgetPeriod = "trip"
+    party_size: int = 1
+    dates: int = 1
+    limit_cents: int | None
+    day_limit_cents: int | None = None
+    meal_allowance_cents: int | None = None
+    reserve_cents: int = 0
+    included: list[str] = Field(default_factory=list)
+    excluded: list[str] = Field(default_factory=list)
+    text: str
 
 
 class Budget(Contract):
@@ -247,11 +319,21 @@ class Budget(Contract):
     remaining_cents: int | None
     potential_savings_cents: int
     unknown_price_items: int
+    terms: BudgetTerms | None = None
+    meals_cents: int = 0
+    reserve_cents: int = 0
+    known_cents: int = 0
+    estimated_cents: int = 0
+    # The budget's confidence, kept apart from whether the schedule works.
+    status: BudgetStatus = "verified"
+    status_reason: str = ""
+    verified_as_of: str | None = None
 
 
 class Plan(Contract):
     plan_id: str
     version: int
+    # Whether every day's schedule is complete. Budget confidence is `budget.status`.
     status: Literal["valid", "partial"]
     budget: Budget
     warnings: list[str] = Field(default_factory=list)

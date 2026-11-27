@@ -18,7 +18,10 @@ BOOKING_CLAIM = re.compile(
 def price_amounts(price, amounts):
     if price is None:
         return
-    for value in (price.list_cents, price.final_cents, price.potential_final_cents, price.potential_discount_cents, price.applied_discount_cents):
+    for value in (
+        price.list_cents, price.final_cents, price.potential_final_cents, price.potential_discount_cents,
+        price.applied_discount_cents, price.total_cents, price.planning_cents, price.max_cents,
+    ):
         if value is not None:
             amounts.add(value)
 
@@ -30,11 +33,20 @@ def plan_amounts(plan, constraints):
     if plan is None:
         return amounts
     budget = plan.budget
-    for value in (budget.limit_cents, budget.admissions_cents, budget.transport_cents, budget.total_cents, budget.remaining_cents, budget.potential_savings_cents):
+    for value in (
+        budget.limit_cents, budget.admissions_cents, budget.transport_cents, budget.total_cents, budget.remaining_cents,
+        budget.potential_savings_cents, budget.meals_cents, budget.reserve_cents, budget.known_cents, budget.estimated_cents,
+    ):
         if value is not None:
             amounts.add(value)
+    if budget.terms is not None:
+        for value in (budget.terms.amount_cents, budget.terms.day_limit_cents, budget.terms.meal_allowance_cents):
+            if value is not None:
+                amounts.add(value)
     for day in plan.days:
         amounts.add(day.subtotal_cents)
+        if day.limit_cents is not None:
+            amounts.add(day.limit_cents)
         day_fares = 0
         for leg in day.legs:
             amounts.add(leg.fare_cents)

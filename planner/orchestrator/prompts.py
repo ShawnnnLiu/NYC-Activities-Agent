@@ -58,7 +58,14 @@ Read only the latest message. Return null for every field it does not mention.
 - dates: every date the plan should cover after this message, at most 3. When the user adds a date ("also Sunday"), list the known dates too. Leave a known date out only when the user replaces or drops it. "iso" is YYYY-MM-DD, "weekday" is the weekday the user named or null, "phrase" is the user's words. "This Saturday" and plain "Saturday" mean the next Saturday on or after today.
 - window: the free hours as 24-hour HH:MM. "10am to 9pm" is 10:00 to 21:00. "All day" is 10:00 to 20:00. An end after midnight is written as it is, such as 01:00.
 - start_location: where the user starts, in their words.
-- budget_usd: the total budget in dollars across all dates. budget_no_limit is true only when the user says there is no limit.
+- budget_usd: the budget amount the user states, as a number. budget_no_limit is true only when the user says there is no limit. A budget of zero is 0, not null.
+- budget_currency: only when the user names a currency other than US dollars, such as "EUR".
+- party_size: how many people the plan is for, counting the user, only when the user says. "Me and my sister" is 2.
+- budget_per_person: true for "$40 each" or "per person", false for "$100 total for both of us" or "shared", otherwise null.
+- budget_per_day: true for "$50 a day" or "per day", false for "for the weekend" or "in total", otherwise null.
+- meal_allowance_usd: only when the user asks to keep money for food inside the budget, per person per day.
+- reserve_usd: only when the user asks to keep some money unspent.
+- max_walk_min: only when the user says how long they are willing to walk between stops, in minutes.
 - eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior".
 - age_band: only when the user states their age.
 - interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art".
@@ -131,7 +138,9 @@ def explain_prompt(plan_text, outcome, interests, problems):
         "The itinerary panel beside the chat shows every detail, so keep the reply to 2 to 5 sentences and at most 120 words.",
         "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
         "- Never say anything is booked, reserved, or purchased.",
-        "- If stops have no published price, say so plainly.",
+        "- If stops have no published price, say so plainly, and never call a stop free unless the plan says free.",
+        "- State the budget status in plain words: verified means it fits with sourced prices; estimated means some prices are estimates; unverified means affordability cannot be confirmed.",
+        "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
         "- If a day has suggestions to get more options, pass them on.",
         "- End by saying each stop has alternatives to switch between in the panel.",
         "",

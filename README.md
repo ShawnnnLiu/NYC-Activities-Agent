@@ -10,7 +10,7 @@ The front end is a chat beside the plan, with three choices per time slot that s
 [data/README.md](data/README.md) describes the data and how thin it still is.
 
 Live lookup is in: while planning, the agent fetches current NYC Parks and permitted-event listings and confirms curated venue prices on the venues' own pages, with the source URL and retrieval time shown for each, as described in [docs/06](docs/06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26).
-Not built yet: `check_plan`, discount rules in `price_items`, profiles, the model-based repair attempt, and the streamed step log.
+Not built yet: `check_plan`, profiles, the model-based repair attempt, and the streamed step log.
 Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
 
 ## Running the agent on your computer

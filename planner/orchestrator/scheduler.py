@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from planner.budget import committed_cents, is_unresolved
 from planner.config import ARRIVAL_BUFFER_MIN
 from planner.models import Leg, TimeWindow
 
@@ -152,16 +153,27 @@ def day_legs(timeline, day):
     return legs
 
 
-def known_final_cents(candidate):
-    if candidate.price is None or candidate.price.final_cents is None:
+def admission_cents(candidate):
+    """What this stop commits for the party. An unresolved price adds nothing here; it is counted separately and a plan
+    with a limit never contains one."""
+    value = committed_cents(candidate.price)
+    if value is None:
         return 0
-    return candidate.price.final_cents
+    return value
+
+
+def unresolved_count(timeline):
+    count = 0
+    for placed in timeline:
+        if is_unresolved(placed.candidate.price):
+            count = count + 1
+    return count
 
 
 def day_cost_cents(timeline, legs):
     total = 0
     for placed in timeline:
-        total = total + known_final_cents(placed.candidate)
+        total = total + admission_cents(placed.candidate)
     for leg in legs:
         total = total + leg.fare_cents
     return total

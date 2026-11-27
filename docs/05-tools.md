@@ -104,6 +104,9 @@ If the embedding call fails, the score falls back to the share of an interest's 
 
 ## 3. `price_items`
 
+**Built on 2026-11-26:** `planner/tools/price_items.py` prices each candidate for the party on the date, with the user's flags, and returns the status, totals, and evidence fields in [04](04-data-model.md#34-price).
+Rules 2 to 6 below are implemented with three refinements: a rule that needs a card covers one ticket in a group; a pay-what-you-wish rule applies at its published minimum and, without one, stays a condition while the full price is counted; and a rule with a time window applies only when the visit's start time is known and inside it.
+
 Returns the three price numbers for each item, for this user, on this date.
 
 **Called by:** `retrieve_and_price`, `update_profile`, `check_plan`, and the model in `answer_question`.

@@ -1,0 +1,281 @@
+import datetime
+
+import pytest
+
+from planner import config, db
+from planner.budget import NotAnAmount, budget_terms, caps_for, usd_to_cents
+from planner.ingest import load
+from planner.memory.session import create_session
+from planner.models import Constraints, ConstraintsPatch, StartPlace, TimeWindow
+from planner.orchestrator.constraints import merge_patch, missing_fields
+from planner.orchestrator.turn import run_turn
+from planner.tools.price_items import list_price, price_items
+from tests.planner_store import (
+    PLAN_GUARD,
+    SATURDAY,
+    TODAY,
+    FakeModel,
+    add_event,
+    no_embedding,
+    patch,
+    seeded_store,
+    selection,
+)
+from tests.test_scheduler import candidate, plan_with
+
+SATURDAY_DATE = datetime.date.fromisoformat(SATURDAY)
+AS_OF = datetime.date(2026, 11, 24)
+
+
+# Money -----------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("dollars", "cents"),
+    [(60, 6000), (59.99, 5999), ("0.005", 1), ("0.004", 0), (10.125, 1013), (0, 0), ("1e2", 10000), (0.1 + 0.2, 30)],
+)
+def test_dollars_convert_to_cents_with_decimal_rounding(dollars, cents):
+    assert usd_to_cents(dollars) == cents
+
+
+@pytest.mark.parametrize("bad", [-1, "nan", "inf", "abc", None])
+def test_impossible_amounts_are_rejected(bad):
+    with pytest.raises(NotAnAmount):
+        usd_to_cents(bad)
+
+
+def constraints(**values):
+    base = {"dates": [SATURDAY_DATE], "start": StartPlace(text="Midtown", neighborhood_id="mn-05"), "budget_cents": 10000}
+    base.update(values)
+    return Constraints(**base)
+
+
+def test_a_shared_group_budget_is_the_limit_and_says_so():
+    terms = budget_terms(constraints(party_size=2, budget_scope="group"))
+    assert terms.limit_cents == 10000
+    assert "shared by 2 people" in terms.text
+    assert "food and drink" in terms.excluded
+    assert terms.included == ["admissions", "transit fares"]
+
+
+def test_a_per_person_per_day_budget_multiplies_out():
+    two_days = [SATURDAY_DATE, SATURDAY_DATE + datetime.timedelta(days=1)]
+    terms = budget_terms(constraints(dates=two_days, budget_cents=3000, party_size=2, budget_scope="per_person", budget_period="per_day"))
+    assert terms.day_limit_cents == 6000
+    assert terms.limit_cents == 12000
+    assert "$30 per person ($60 for 2 people) per date, $120 across 2 dates" in terms.text
+
+
+def test_a_reserve_and_a_meal_allowance_come_out_of_the_cap():
+    values = constraints(budget_cents=6000, reserve_cents=500, meal_allowance_cents=1000)
+    trip_cap, day_cap = caps_for(values, 1)
+    assert trip_cap == 6000 - 500 - 1000
+    assert day_cap is None
+    terms = budget_terms(values)
+    assert "a meal allowance" in terms.included
+    assert "food and drink" not in terms.excluded
+
+
+def test_zero_is_a_budget_and_no_limit_is_not():
+    assert budget_terms(constraints(budget_cents=0)).limit_cents == 0
+    assert budget_terms(constraints(budget_cents=None, budget_no_limit=True)).limit_cents is None
+
+
+def patch_with(**values):
+    return ConstraintsPatch.model_validate(patch(**values))
+
+
+def merged(values, base=None):
+    coverage = (SATURDAY_DATE, SATURDAY_DATE + datetime.timedelta(days=10))
+    names = {"times square": "mn-05"}
+    return merge_patch(base or Constraints(), patch_with(**values), datetime.date.fromisoformat(TODAY), coverage, names)
+
+
+def test_a_group_budget_without_its_scope_asks_one_short_question():
+    result, _notes = merged({"party_size": 2, "budget_usd": 100})
+    assert missing_fields(result) == ["budget_scope"]
+    answered, _notes = merged({"dates": None, "budget_usd": None, "budget_per_person": False}, result)
+    assert missing_fields(answered) == []
+    assert budget_terms(answered).limit_cents == 10000
+
+
+def test_another_currency_is_not_silently_read_as_dollars():
+    result, notes = merged({"budget_usd": 50, "budget_currency": "EUR"})
+    assert result.budget_cents is None
+    assert "US dollars" in notes[0]
+    assert "budget" in missing_fields(result)
+
+
+def test_a_solo_budget_needs_no_scope_question():
+    result, _notes = merged({"budget_usd": 59.99})
+    assert result.budget_cents == 5999
+    assert missing_fields(result) == []
+
+
+# Prices ------------------------------------------------------------------------
+
+@pytest.fixture
+def curated(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection = db.connect(tmp_path / "store.db")
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    load.load_store(connection, staging, config.CURATED_DIR)
+    ids = {}
+    for row in connection.execute("SELECT id, source_id FROM venues WHERE source = 'curated'"):
+        ids[row["source_id"]] = "ven:" + str(row["id"])
+    yield connection, ids
+    connection.close()
+
+
+def one_price(connection, candidate_id, plan_date, eligibility=(), party_size=1, start_min=None):
+    return price_items(connection, [candidate_id], plan_date, eligibility, party_size, {candidate_id: start_min})[candidate_id]
+
+
+def test_a_card_the_user_holds_is_applied_and_one_they_did_not_mention_is_only_a_condition(curated):
+    connection, ids = curated
+    tuesday = datetime.date(2026, 12, 8)
+    plain = one_price(connection, ids["met-fifth-avenue"], tuesday)
+    assert (plain.final_cents, plain.status, plain.applied_rule) == (3000, "verified", None)
+    assert any("Students" in condition for condition in plain.conditions)
+    student = one_price(connection, ids["met-fifth-avenue"], tuesday, eligibility=["student"])
+    assert student.final_cents == 1700
+    assert student.applied_rule.label == "Students"
+
+
+def test_a_resident_pay_what_you_wish_uses_its_published_minimum(curated):
+    connection, ids = curated
+    price = one_price(connection, ids["met-fifth-avenue"], datetime.date(2026, 12, 8), eligibility=["nyc_resident"])
+    assert price.final_cents == 1
+    assert any("residency" in condition for condition in price.conditions)
+
+
+def test_a_reservation_only_deal_stays_a_potential_saving_outside_the_total(curated):
+    connection, ids = curated
+    friday = datetime.date(2026, 12, 11)
+    price = one_price(connection, ids["moma"], friday, eligibility=["nyc_resident"], start_min=18 * 60)
+    assert price.final_cents == 3000
+    assert price.planning_cents == 3000
+    assert price.potential_final_cents == 0
+    assert "Reserve" in price.potential_rule.advance_step
+
+
+def test_a_deal_applies_only_on_its_dates(curated):
+    connection, ids = curated
+    weekday = one_price(connection, ids["brooklyn-botanic-garden"], datetime.date(2026, 12, 8))
+    weekend = one_price(connection, ids["brooklyn-botanic-garden"], datetime.date(2026, 12, 12))
+    # Pay what you wish names no minimum, so the plan keeps the full price and says the visitor may pay less.
+    assert weekday.planning_cents == 2200
+    assert any("Pay what you wish" in condition for condition in weekday.conditions)
+    assert not any("Pay what you wish" in condition for condition in weekend.conditions)
+
+
+def test_a_party_pays_for_every_ticket_and_a_personal_discount_covers_one(curated):
+    connection, ids = curated
+    price = one_price(connection, ids["whitney"], datetime.date(2026, 12, 9), eligibility=["student"], party_size=3)
+    assert price.final_cents == 2400
+    assert price.total_cents == 2400 + 3000 + 3000
+    assert price.quantity == 3
+    assert any("your ticket only" in condition for condition in price.conditions)
+
+
+def test_a_price_range_is_never_a_confirmed_low_price(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, _ids = seeded_store(tmp_path / "store.db")
+    ranged = add_event(connection, "Concert", "music", "mn-05", 1200, 1320, price_cents=2000, price_max_cents=8000)
+    unknown = add_event(connection, "Mystery Show", "theater", "mn-05", 1200, 1320, price_cents=None)
+    connection.commit()
+    prices = price_items(connection, [ranged, unknown], SATURDAY_DATE, party_size=2)
+    assert prices[ranged].final_cents is None
+    assert prices[ranged].status == "range"
+    assert prices[ranged].planning_cents == 16000
+    assert prices[unknown].status == "unknown"
+    assert prices[unknown].planning_cents is None
+    open_ended = list_price(2000, True, "https://example.org", AS_OF, None)
+    assert open_ended.status == "range"
+    assert open_ended.planning_cents is None
+    connection.close()
+
+
+# Limits ------------------------------------------------------------------------
+
+def paid(candidate_id, cents, start_min=840):
+    return candidate(candidate_id, "fixed", start_min, start_min + 60, price=list_price(cents, False, "https://example.org", AS_OF, None))
+
+
+def test_a_total_exactly_at_the_limit_fits_and_one_cent_over_does_not():
+    # Two transit legs cost $6 in the test travel model.
+    current = paid("evt:1", 0)
+    exact = paid("evt:2", 2000)
+    over = paid("evt:3", 2001)
+    plan = plan_with(current, [exact, over], budget_cents=2600)
+    options = plan.days[0].slots[0].options
+    assert options[1].swap_safe is True
+    assert options[2].swap_safe is False
+    assert options[2].over_budget_cents == 1
+
+
+def test_with_a_limit_an_unknown_price_cannot_be_swapped_in():
+    current = paid("evt:1", 0)
+    unknown = candidate("evt:2", "fixed", 840, 900)
+    plan = plan_with(current, [unknown], budget_cents=100000)
+    option = plan.days[0].slots[0].options[1]
+    assert option.swap_safe is False
+    assert option.blocked_by == "unverified_price"
+    assert plan.budget.status == "verified"
+
+
+def planning_model(ids, **overrides):
+    replies = {"GuardResult": PLAN_GUARD, "ConstraintsPatch": patch(), "SelectionResult": selection(ids), "ReplyText": {"reply": "Here is your Saturday."}}
+    replies.update(overrides)
+    return FakeModel(replies)
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, ids = seeded_store(tmp_path / "store.db")
+    yield connection, ids
+    connection.close()
+
+
+def test_a_strict_budget_sets_unknown_prices_aside_and_offers_them_for_checking(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    pick_unknown = selection(ids)
+    pick_unknown["slots"][2] = {"pick": ids["poetry"], "alternatives": [ids["evening_comedy"]]}
+    result = run_turn(connection, session_id, "plan it", planning_model(ids, SelectionResult=pick_unknown), no_embedding)
+    plan = result["plan"]
+    picked = [slot.selected for day in plan.days for slot in day.slots]
+    offered = [option.candidate_id for day in plan.days for slot in day.slots for option in slot.options]
+    assert ids["poetry"] not in picked
+    assert ids["poetry"] not in offered
+    assert [option.title for option in plan.days[0].needs_verification] == ["Poetry Reading"]
+    assert plan.budget.status == "verified"
+    assert plan.budget.unknown_price_items == 0
+    assert plan.budget.total_cents <= plan.budget.limit_cents
+
+
+def test_without_a_limit_unknown_prices_can_be_planned_but_are_labelled(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    pick_unknown = selection(ids)
+    pick_unknown["slots"][2] = {"pick": ids["poetry"], "alternatives": []}
+    model = planning_model(ids, SelectionResult=pick_unknown, ConstraintsPatch=patch(budget_usd=None, budget_no_limit=True))
+    result = run_turn(connection, session_id, "plan it, no budget limit", model, no_embedding)
+    budget = result["plan"].budget
+    assert budget.status == "no_limit"
+    assert budget.unknown_price_items == 1
+    assert budget.remaining_cents is None
+
+
+def test_a_group_plan_counts_every_ticket(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = planning_model(ids, ConstraintsPatch=patch(party_size=2, budget_per_person=False))
+    result = run_turn(connection, session_id, "plan it for two, $100 total", model, no_embedding)
+    budget = result["plan"].budget
+    comedy = [option for day in result["plan"].days for slot in day.slots for option in slot.options if option.candidate_id == ids["evening_comedy"]][0]
+    assert comedy.price.quantity == 2
+    assert comedy.price.planning_cents == 3000
+    assert "shared by 2 people" in budget.terms.text
+    assert budget.total_cents <= 10000

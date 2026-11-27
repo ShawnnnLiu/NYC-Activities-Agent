@@ -30,8 +30,15 @@ def template_reply(plan, notes):
     sentences = list(notes)
     for day in plan.days:
         sentences.append(day_sentence(day))
-    if plan.budget.unknown_price_items:
-        sentences.append(str(plan.budget.unknown_price_items) + " stops have no published price, so the total counts fares only.")
+    budget = plan.budget
+    if budget.terms is not None and budget.limit_cents is not None:
+        sentences.append("I read your budget as " + budget.terms.text + ".")
+    if budget.unknown_price_items:
+        sentences.append(str(budget.unknown_price_items) + " stops have no published price, so I can't confirm the plan fits your budget.")
+    elif budget.status == "estimated":
+        sentences.append("Some prices are estimates, counted at the higher amount.")
+    if any(day.needs_verification for day in plan.days):
+        sentences.append("A few more activities fit your day but have no published price; they are listed for you to check.")
     sentences.append("Each stop has alternatives in the panel that you can switch between.")
     return " ".join(sentences)
 

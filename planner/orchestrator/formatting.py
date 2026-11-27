@@ -48,13 +48,22 @@ def date_label(plan_date):
 
 
 def price_text(price):
-    if price is None or price.final_cents is None:
+    """Plain words for a price. A range or an estimate is never written as a confirmed charge."""
+    if price is None or price.status == "unknown":
         return "price not published"
-    text = money(price.final_cents)
-    if price.is_from_price:
-        text = "from " + text
-    if price.final_cents == 0:
+    if price.status == "range":
+        if price.max_cents is None:
+            return "from " + money(price.list_cents) + ", top price not published"
+        return money(price.list_cents) + " to " + money(price.max_cents) + " per ticket, counted at " + money(price.planning_cents)
+    total = price.planning_cents
+    if total == 0:
         text = "free"
+    elif price.quantity > 1:
+        text = money(total) + " for " + str(price.quantity) + " (" + money(price.final_cents) + " for you)"
+    else:
+        text = money(total)
+    if price.status == "estimated":
+        text = text + ", estimated from the price confirmed on " + price.as_of.isoformat()
     return text
 
 
@@ -103,11 +112,23 @@ def plan_summary(plan):
                 lines.append("  leaves the start point at " + clock_label(leg.depart_min))
         for suggestion in day.relax:
             lines.append("  to get more options: " + suggestion.detail)
+        for option in day.needs_verification:
+            lines.append("  could add after checking its price: " + option.title)
     budget = plan.budget
-    total_line = "Total " + money(budget.total_cents) + " (" + money(budget.transport_cents) + " in fares)"
+    total_line = "Planned spending " + money(budget.total_cents) + " (" + money(budget.admissions_cents) + " admissions, " + money(budget.transport_cents) + " fares"
+    if budget.meals_cents:
+        total_line = total_line + ", " + money(budget.meals_cents) + " meals"
+    if budget.reserve_cents:
+        total_line = total_line + ", " + money(budget.reserve_cents) + " held back"
+    total_line = total_line + ")"
     if budget.limit_cents is not None:
-        total_line = total_line + " of a " + money(budget.limit_cents) + " budget"
+        total_line = total_line + " of a " + money(budget.limit_cents) + " limit"
     lines.append(total_line)
+    if budget.terms is not None:
+        lines.append("Budget read as: " + budget.terms.text + ". Not included: " + ", ".join(budget.terms.excluded) + ".")
+    if budget.remaining_cents is not None and budget.limit_cents is not None:
+        lines.append(money(budget.remaining_cents) + " unallocated")
+    lines.append("Budget status: " + budget.status + ". " + budget.status_reason)
     if budget.unknown_price_items:
         lines.append(str(budget.unknown_price_items) + " stops have no published price and are not counted")
     return "\n".join(lines)

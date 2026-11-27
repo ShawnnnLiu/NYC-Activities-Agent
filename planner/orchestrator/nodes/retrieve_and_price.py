@@ -3,11 +3,12 @@ import time
 
 from langgraph.runtime import Runtime
 
+from planner.budget import is_unresolved, party_text
 from planner.config import SEARCH_LIMIT
 from planner.live.lookup import MIN_CANDIDATES
 from planner.models import SearchEventsRequest
 from planner.orchestrator.formatting import activity_key, date_label
-from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
+from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan, unverified_options
 from planner.orchestrator.plan_updates import selected_titles, with_day
 from planner.orchestrator.selection import (
     day_budget,
@@ -16,6 +17,9 @@ from planner.orchestrator.selection import (
 )
 from planner.tools.price_items import price_items
 from planner.tools.search_events import search_events
+
+
+MAX_UNVERIFIED_SHOWN = 5
 
 
 def titles_picked_elsewhere(plan, plan_date):
@@ -58,28 +62,41 @@ def search(services, request):
     return result
 
 
-def priced(services, candidates):
+def priced(services, candidates, plan_date, constraints):
     started = time.perf_counter()
     candidate_ids = []
     for candidate in candidates:
         candidate_ids.append(candidate.candidate_id)
-    prices = price_items(services.connection, candidate_ids)
+    prices = price_items(services.connection, candidate_ids, plan_date, constraints.eligibility, constraints.party_size)
     priced_candidates = []
-    unknown = 0
+    counts = {"verified": 0, "estimated": 0, "range": 0, "unknown": 0}
     for candidate in candidates:
         price = prices[candidate.candidate_id]
-        if price.final_cents is None:
-            unknown = unknown + 1
+        counts[price.status] = counts[price.status] + 1
         priced_candidates.append(candidate.model_copy(update={"price": price}))
-    detail = {"priced": len(candidates), "unknown_price": unknown}
-    services.log.add("retrieve_and_price", "tool", "ok", "Priced " + str(len(candidates)) + " candidates", detail, tool="price_items", started=started)
+    detail = {"priced": len(candidates), "party_size": constraints.party_size, **counts}
+    services.log.add("retrieve_and_price", "tool", "ok", "Priced " + str(len(candidates)) + " candidates for " + party_text(constraints.party_size), detail, tool="price_items", started=started)
     return priced_candidates
 
 
-def empty_day_plan(state, services, plan_date, candidates, filter_counts):
+def split_by_price(candidates, strict):
+    """With a limit, only activities whose cost is known or bounded can be chosen. The rest are offered for checking."""
+    if not strict:
+        return candidates, []
+    usable = []
+    unresolved = []
+    for candidate in candidates:
+        if is_unresolved(candidate.price):
+            unresolved.append(candidate)
+        else:
+            usable.append(candidate)
+    return usable, unresolved
+
+
+def empty_day_plan(state, services, plan_date, candidates, filter_counts, unresolved=()):
     constraints = state["constraints"]
     relax = relax_suggestions(filter_counts)
-    day = draft_day(plan_date, constraints.windows[plan_date], [], [], "empty", relax)
+    day = draft_day(plan_date, constraints.windows[plan_date], [], [], "empty", relax, unverified_options(unresolved))
     context = PlanContext(constraints=constraints, candidates=candidates, travel=services.travel)
     services.log.add("retrieve_and_price", "code", "ok", "Nothing fit on " + date_label(plan_date), {"relax": len(relax)})
     return refresh_plan(with_day(state["plan"], day), context, state["plan"].version)
@@ -126,22 +143,31 @@ def retrieve_and_price(state, runtime: Runtime):
     )
     result = search_with_live_lookup(services, request, state.get("refresh", False))
     candidates = []
+    unresolved = []
     filter_counts = {}
     if result is not None:
         fresh = not_repeated(result.candidates, titles_picked_elsewhere(state["plan"], plan_date))
-        candidates = prompt_candidates(priced(services, fresh), cap)
+        strict = cap is not None
+        usable, unresolved = split_by_price(priced(services, fresh, plan_date, constraints), strict)
+        if unresolved:
+            detail = {"date": plan_date.isoformat(), "set_aside": len(unresolved)}
+            services.log.add("retrieve_and_price", "code", "ok", "Set aside activities without a usable price, to offer for checking", detail)
+        candidates = prompt_candidates(usable, cap)
         filter_counts = result.filter_counts
     all_candidates = dict(state["candidates"])
     all_candidates[plan_date.isoformat()] = candidates
+    needs_verification = dict(state.get("needs_verification") or {})
+    needs_verification[plan_date.isoformat()] = unresolved[:MAX_UNVERIFIED_SHOWN]
     update = {
         "candidates": all_candidates,
+        "needs_verification": needs_verification,
         "filter_counts": filter_counts,
         "day_cap": cap,
         "day_target": target,
         "retrieved_count": len(candidates),
     }
     if not candidates:
-        update["plan"] = empty_day_plan(state, services, plan_date, all_candidates, filter_counts)
+        update["plan"] = empty_day_plan(state, services, plan_date, all_candidates, filter_counts, unresolved[:MAX_UNVERIFIED_SHOWN])
         update["date_index"] = state["date_index"] + 1
     return update
 

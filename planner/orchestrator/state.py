@@ -24,6 +24,7 @@ class TurnState(TypedDict, total=False):
     instruction: str | None
     previous_plan: Plan | None
     refresh: bool
+    needs_verification: dict[str, list[Candidate]]
     day_cap: int | None
     day_target: int | None
     retrieved_count: int

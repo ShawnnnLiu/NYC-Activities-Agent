@@ -7,13 +7,14 @@ from planner.orchestrator.itinerary import (
     choose_alternatives,
     draft_day,
     refresh_plan,
+    unverified_options,
 )
 from planner.orchestrator.plan_updates import day_on, with_day
 from planner.orchestrator.scheduler import (
     day_cost_cents,
     day_legs,
     insert,
-    known_final_cents,
+    admission_cents,
     schedule,
 )
 from planner.orchestrator.selection import relax_suggestions
@@ -77,9 +78,9 @@ def replace_unplaced(timeline, unplaced, alternatives, candidates, day_context, 
 
 def most_expensive_index(timeline):
     best_index = len(timeline) - 1
-    best_cost = known_final_cents(timeline[best_index].candidate)
+    best_cost = admission_cents(timeline[best_index].candidate)
     for index, placed in enumerate(timeline):
-        cost = known_final_cents(placed.candidate)
+        cost = admission_cents(placed.candidate)
         if cost > best_cost:
             best_index = index
             best_cost = cost
@@ -134,12 +135,13 @@ def schedule_and_validate(state, runtime: Runtime):
     if status != "valid":
         relax = relax_suggestions(state["filter_counts"])
     window = constraints.windows[plan_date]
-    plan = refresh_plan(with_day(state["plan"], draft_day(plan_date, window, timeline, [], status, relax)), context, state["plan"].version)
+    unverified = unverified_options((state.get("needs_verification") or {}).get(plan_date.isoformat(), []))
+    plan = refresh_plan(with_day(state["plan"], draft_day(plan_date, window, timeline, [], status, relax, unverified)), context, state["plan"].version)
     pools = []
     for placed in timeline:
         pools.append(ranked_pool(placed.candidate.candidate_id, selection["alternatives"], candidates))
     alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
-    plan = refresh_plan(with_day(plan, draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax)), context, plan.version)
+    plan = refresh_plan(with_day(plan, draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax, unverified)), context, plan.version)
     day = day_on(plan, plan_date)
     detail = {"date": plan_date.isoformat(), "stops": len(day.slots), "status": status, "picked_by": selection["source"]}
     services.log.add("schedule_and_validate", "code", "ok", "Scheduled " + stop_count(len(day.slots)) + " for " + date_label(plan_date), detail)
