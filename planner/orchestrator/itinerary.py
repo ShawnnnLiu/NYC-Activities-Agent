@@ -36,6 +36,7 @@ class PlanContext:
             window=self.constraints.windows[plan_date],
             start_neighborhood_id=self.constraints.start.neighborhood_id,
             travel=travel,
+            party_size=self.constraints.party_size,
         )
 
     def candidate(self, plan_date, candidate_id):

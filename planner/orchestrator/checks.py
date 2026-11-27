@@ -9,6 +9,7 @@ MINUTES_IN_DAY = 1440
 DOLLARS = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{1,2})?)")
 CLOCK_WITH_MINUTES = re.compile(r"\b(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s?m\b\.?)?", re.IGNORECASE)
 CLOCK_HOUR_ONLY = re.compile(r"(?<![:\d])(\d{1,2})\s*([ap])\.?\s?m\b\.?", re.IGNORECASE)
+NO_PRICE_CLAIM = re.compile(r"\b(no published price|price (is )?not published|unknown price|no listed price)\b", re.IGNORECASE)
 BOOKING_CLAIM = re.compile(
     r"\b(booked|purchased|bought|reserved for you|i reserved|i've reserved|have reserved|tickets are secured)\b",
     re.IGNORECASE,
@@ -164,6 +165,8 @@ def reply_problems(text, plan, constraints):
             problems.append("the time " + mention + " is not in the plan")
     for snippet in altered_titles(text, plan):
         problems.append("\"" + snippet + "...\" does not match a title in the plan exactly")
+    if plan is not None and plan.budget.unknown_price_items == 0 and NO_PRICE_CLAIM.search(text):
+        problems.append("it says a stop has no published price, but every stop in the plan has one")
     if BOOKING_CLAIM.search(text):
         problems.append("it claims something was booked or bought")
     if len(text.split()) > MAX_REPLY_WORDS:
