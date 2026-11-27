@@ -8,7 +8,7 @@ from google.genai import errors
 
 from planner import embeddings
 from planner.embeddings import blob_to_vector
-from planner.memory.embedding_cache import query_vectors
+from planner.memory.embedding_cache import document_vectors, query_vectors
 from planner.memory.knowledge import (
     events_on,
     load_neighborhoods,
@@ -44,6 +44,7 @@ class Item:
     source_url: str
     as_of: str
     vector: np.ndarray
+    summary: str | None = None
 
 
 def event_item(row):
@@ -91,6 +92,7 @@ def venue_item(row):
         source_url=row["source_url"],
         as_of=row["verified_at"][:10],
         vector=blob_to_vector(row["embedding"]),
+        summary=row["summary"],
     )
 
 
@@ -98,7 +100,7 @@ def items_on(connection, plan_date):
     items = []
     for row in events_on(connection, plan_date):
         items.append(event_item(row))
-    for row in visitable_venues_open_on(connection, plan_date.weekday()):
+    for row in visitable_venues_open_on(connection, plan_date):
         items.append(venue_item(row))
     return items
 
@@ -245,8 +247,39 @@ def interest_vectors_or_none(connection, interests, embed_queries):
         return None
 
 
-def rank_by_interest(connection, items, interests, embed_queries):
-    interest_vectors = interest_vectors_or_none(connection, interests, embed_queries)
+def document_text(item):
+    body = item.category
+    if item.summary:
+        body = body + ". " + item.summary
+    return embeddings.DOCUMENT_FORMAT.format(title=item.title or "none", text=body)
+
+
+def fill_missing_vectors(connection, items, embed_documents):
+    """Items loaded without a vector (curated venues, live listings) are embedded once and cached. False when that fails."""
+    missing = []
+    for item in items:
+        if not np.any(item.vector):
+            missing.append(item)
+    if not missing:
+        return True
+    if embed_documents is None:
+        return False
+    texts = []
+    for item in missing:
+        texts.append(document_text(item))
+    try:
+        vectors = document_vectors(connection, texts, embed_documents)
+    except EMBEDDING_ERRORS:
+        return False
+    for item, vector in zip(missing, vectors, strict=True):
+        item.vector = vector
+    return True
+
+
+def rank_by_interest(connection, items, interests, embed_queries, embed_documents=None):
+    interest_vectors = None
+    if fill_missing_vectors(connection, items, embed_documents):
+        interest_vectors = interest_vectors_or_none(connection, interests, embed_queries)
     if interest_vectors is None:
         scores = keyword_scores(items, interests)
         ranking = "keyword"
@@ -307,7 +340,7 @@ def to_candidate(item, score, closest_interest, request, neighborhoods):
     )
 
 
-def search_events(connection, request, embed_queries=embeddings.embed_queries):
+def search_events(connection, request, embed_queries=embeddings.embed_queries, embed_documents=None):
     neighborhoods = load_neighborhoods(connection)
     if request.start_neighborhood_id not in neighborhoods:
         raise ValueError(f"Unknown start neighborhood {request.start_neighborhood_id}")
@@ -321,7 +354,7 @@ def search_events(connection, request, embed_queries=embeddings.embed_queries):
         entries = []
         ranking = "none"
     elif interests:
-        entries, ranking = rank_by_interest(connection, survivors, interests, embed_queries)
+        entries, ranking = rank_by_interest(connection, survivors, interests, embed_queries, embed_documents)
     else:
         entries = rank_round_robin(survivors)
         ranking = "category_round_robin"

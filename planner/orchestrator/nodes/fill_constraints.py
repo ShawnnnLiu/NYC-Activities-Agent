@@ -81,6 +81,9 @@ def fill_constraints(state, runtime: Runtime):
             "reply": templates.clarify(missing, notes),
         }
     replanned_dates = dates_to_plan(state["constraints"], constraints, state["plan"], patch.change)
+    refresh = bool(patch.refresh_listings)
+    if refresh:
+        replanned_dates = list(constraints.dates)
     if not replanned_dates:
         services.log.add("fill_constraints", "code", "skipped", "Kept the current plan because nothing in it changed")
         return {"constraints": constraints, "missing": [], "notes": notes, "dates_to_plan": []}
@@ -94,6 +97,7 @@ def fill_constraints(state, runtime: Runtime):
         "dates_to_plan": replanned_dates,
         "date_index": 0,
         "instruction": instruction,
+        "refresh": refresh,
         "previous_plan": state["plan"],
         "plan": working_plan(state["plan"], constraints, replanned_dates),
         "candidates": kept_candidates(state["candidates"], constraints),

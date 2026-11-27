@@ -4,7 +4,18 @@ from pathlib import Path
 from planner import config
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
-ADDED_COLUMNS = [("venues", "image_url", "TEXT"), ("events", "image_url", "TEXT")]
+ADDED_COLUMNS = [
+    ("venues", "image_url", "TEXT"),
+    ("events", "image_url", "TEXT"),
+    ("venues", "fees_cents", "INTEGER NOT NULL DEFAULT 0"),
+    ("venues", "price_basis", "TEXT"),
+    ("venues", "price_check_text", "TEXT"),
+    ("venues", "hours_valid_from", "TEXT"),
+    ("venues", "hours_valid_to", "TEXT"),
+    ("venues", "price_checked_at", "TEXT"),
+    ("venues", "price_check_status", "TEXT"),
+    ("events", "price_basis", "TEXT"),
+]
 
 
 def connect(path=None):

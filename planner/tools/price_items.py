@@ -1,3 +1,6 @@
+import datetime
+
+from planner import config
 from planner.models import Price
 
 
@@ -35,25 +38,54 @@ def list_price(list_cents, is_from_price, source_url, as_of, note):
 
 def event_price(connection, event_id):
     row = connection.execute(
-        "SELECT list_price_cents, price_max_cents, price_note, source_url, fetched_at FROM events WHERE id = ?",
+        "SELECT list_price_cents, price_max_cents, price_note, price_basis, source_url, fetched_at FROM events WHERE id = ?",
         (event_id,),
     ).fetchone()
     as_of = row["fetched_at"][:10]
+    note = row["price_basis"] or row["price_note"]
     if row["list_price_cents"] is None:
-        return unknown_price(row["source_url"], as_of, row["price_note"])
+        return unknown_price(row["source_url"], as_of, note)
     is_from_price = row["price_max_cents"] is not None and row["price_max_cents"] > row["list_price_cents"]
-    return list_price(row["list_price_cents"], is_from_price, row["source_url"], as_of, row["price_note"])
+    return list_price(row["list_price_cents"], is_from_price, row["source_url"], as_of, note)
+
+
+EVIDENCE_NOTES = {
+    "stale": "Last confirmed on the venue's page more than {days} days ago",
+    "unconfirmed": "The latest check could not find this price on the venue's page",
+}
+
+
+def venue_price_evidence(row, today):
+    """('verified' | 'stale' | 'unconfirmed', when the price was last confirmed) for a venue row."""
+    verified_at = row["verified_at"]
+    checked_at = row["price_checked_at"]
+    status = row["price_check_status"]
+    if checked_at and status == "verified" and checked_at > verified_at:
+        verified_at = checked_at
+    if checked_at and status == "mismatch" and checked_at > verified_at:
+        return "unconfirmed", verified_at
+    age_days = (today - datetime.date.fromisoformat(verified_at[:10])).days
+    if age_days > config.PRICE_FRESH_DAYS:
+        return "stale", verified_at
+    return "verified", verified_at
 
 
 def venue_price(connection, venue_id):
     row = connection.execute(
-        "SELECT admission_cents, source_url, verified_at FROM venues WHERE id = ?",
+        "SELECT admission_cents, source_url, verified_at, price_checked_at, price_check_status, price_basis FROM venues WHERE id = ?",
         (venue_id,),
     ).fetchone()
-    as_of = row["verified_at"][:10]
+    state, verified_at = venue_price_evidence(row, config.today())
+    as_of = verified_at[:10]
+    notes = []
+    if row["price_basis"]:
+        notes.append(row["price_basis"])
+    if state in EVIDENCE_NOTES:
+        notes.append(EVIDENCE_NOTES[state].format(days=config.PRICE_FRESH_DAYS))
+    note = "; ".join(notes) or None
     if row["admission_cents"] is None:
-        return unknown_price(row["source_url"], as_of, None)
-    return list_price(row["admission_cents"], False, row["source_url"], as_of, None)
+        return unknown_price(row["source_url"], as_of, note)
+    return list_price(row["admission_cents"], False, row["source_url"], as_of, note)
 
 
 def price_items(connection, candidate_ids):

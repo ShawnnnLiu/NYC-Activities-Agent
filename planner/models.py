@@ -166,6 +166,7 @@ class ConstraintsPatch(Contract):
     include_nightlife: bool | None
     pace: Pace | None
     change: PlanChange | None
+    refresh_listings: bool | None = Field(default=None, description="True only when the user asks to refresh or check for the latest listings or prices")
 
 
 class SlotSelection(Contract):

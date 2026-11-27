@@ -4,6 +4,7 @@ import time
 from langgraph.runtime import Runtime
 
 from planner.config import SEARCH_LIMIT
+from planner.live.lookup import MIN_CANDIDATES
 from planner.models import SearchEventsRequest
 from planner.orchestrator.formatting import activity_key, date_label
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
@@ -48,7 +49,7 @@ def picks_on_other_dates(plan, plan_date):
 def search(services, request):
     started = time.perf_counter()
     try:
-        result = search_events(services.connection, request, embed_queries=services.embed_queries)
+        result = search_events(services.connection, request, embed_queries=services.embed_queries, embed_documents=services.embed_documents)
     except (ValueError, sqlite3.Error) as error:
         services.log.add("retrieve_and_price", "tool", "failed", "Search failed for " + date_label(request.date), {"error": type(error).__name__}, tool="search_events", started=started)
         return None
@@ -84,6 +85,29 @@ def empty_day_plan(state, services, plan_date, candidates, filter_counts):
     return refresh_plan(with_day(state["plan"], day), context, state["plan"].version)
 
 
+def venue_ids(candidates):
+    ids = []
+    for candidate in candidates:
+        kind, number = candidate.candidate_id.split(":", 1)
+        if kind == "ven":
+            ids.append(int(number.split("@")[0]))
+    return ids
+
+
+def search_with_live_lookup(services, request, refresh):
+    """Search the store, fetching live listings first when they are stale or missing, and again when too few match."""
+    if services.live is None:
+        return search(services, request)
+    services.live.prepare_listings(request.date, refresh=refresh)
+    result = search(services, request)
+    if result is not None and len(result.candidates) < MIN_CANDIDATES:
+        if services.live.prepare_listings(request.date, too_few=True):
+            result = search(services, request)
+    if result is not None:
+        services.live.verify_prices(venue_ids(result.candidates), refresh=refresh)
+    return result
+
+
 def retrieve_and_price(state, runtime: Runtime):
     services = runtime.context
     constraints = state["constraints"]
@@ -100,7 +124,7 @@ def retrieve_and_price(state, runtime: Runtime):
         exclude_ids=picks_on_other_dates(state["plan"], plan_date),
         limit=SEARCH_LIMIT,
     )
-    result = search(services, request)
+    result = search_with_live_lookup(services, request, state.get("refresh", False))
     candidates = []
     filter_counts = {}
     if result is not None:

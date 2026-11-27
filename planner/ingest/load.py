@@ -14,6 +14,7 @@ from planner.embeddings import vector_to_blob
 from planner.ingest.categories import map_category
 from planner.ingest.districts import district_at, district_centroids, district_code
 from planner.ingest.normalize import slugify
+from planner.ingest.prices import parse_exceptions, parse_range, parse_weekdays, parse_weekly_hours, stated_free
 from planner.ingest.records import read_records
 
 TITLE_LIMIT = 120
@@ -33,13 +34,18 @@ ALIAS_COLUMNS = ["alias", "neighborhood_id", "source_url", "verified_at"]
 VENUE_COLUMNS = [
     "source", "source_id", "name", "summary", "address", "lat", "lon", "neighborhood_id", "category",
     "visitable", "visit_min", "admission_cents", "min_age", "url", "image_url", "source_url", "fetched_at",
-    "verified_at", "embedding",
+    "verified_at", "embedding", "fees_cents", "price_basis", "price_check_text", "hours_valid_from", "hours_valid_to",
+]
+CURATED_SOURCE = "curated"
+RULE_COLUMNS = [
+    "venue_id", "program", "label", "requires_flag", "price_type", "value", "weekdays", "start_min", "end_min",
+    "valid_from", "valid_to", "needs_advance_step", "advance_step", "source_url", "verified_at", "notes",
 ]
 EVENT_COLUMNS = [
     "source", "source_event_id", "title", "summary", "category", "tags", "location_text", "lat", "lon",
     "neighborhood_id", "date", "start_min", "end_min", "end_estimated", "drop_in", "visit_min",
-    "list_price_cents", "price_max_cents", "price_note", "min_age", "image_url", "source_url", "fetched_at",
-    "dedupe_key", "embedding",
+    "list_price_cents", "price_max_cents", "price_note", "price_basis", "min_age", "image_url", "source_url",
+    "fetched_at", "dedupe_key", "embedding",
 ]
 
 
@@ -157,13 +163,21 @@ def dedupe_key(title, plan_date, start_min, neighborhood_id):
     return slugify(title) + "|" + plan_date.isoformat() + "|" + str(start_hour) + "|" + neighborhood_id
 
 
+def stated_price(description):
+    """An event is free only when its own listing says so. Otherwise its price stays unknown."""
+    words = stated_free(description)
+    if words is None:
+        return None, None
+    return 0, "The listing says: \"" + words + "\""
+
+
 def minimum_age(category):
     if category == "nightlife":
         return NIGHTLIFE_MIN_AGE
     return None
 
 
-def event_row(record, vector, neighborhood_by_district):
+def event_row(record, vector, neighborhood_by_district, embedding=None):
     neighborhood_id = locate(record, neighborhood_by_district)
     plan_date, start_min, end_min, end_estimated = event_times(record)
     category = map_category(record)
@@ -174,6 +188,7 @@ def event_row(record, vector, neighborhood_by_district):
         drop_in = 1
         visit_min = DROP_IN_VISIT_MIN
     title = truncate(record.title, TITLE_LIMIT)
+    list_price_cents, price_basis = stated_price(record.description)
     return {
         "source": record.source,
         "source_event_id": record.source_id,
@@ -191,15 +206,16 @@ def event_row(record, vector, neighborhood_by_district):
         "end_estimated": end_estimated,
         "drop_in": drop_in,
         "visit_min": visit_min,
-        "list_price_cents": None,
+        "list_price_cents": list_price_cents,
         "price_max_cents": None,
         "price_note": None,
+        "price_basis": price_basis,
         "min_age": minimum_age(category),
         "image_url": record.image_url,
         "source_url": record.source_url,
         "fetched_at": record.fetched_at,
         "dedupe_key": dedupe_key(title, plan_date, start_min, neighborhood_id),
-        "embedding": vector_to_blob(vector),
+        "embedding": embedding if embedding is not None else vector_to_blob(vector),
     }
 
 
@@ -226,7 +242,148 @@ def venue_row(record, vector, neighborhood_by_district):
         "fetched_at": record.fetched_at,
         "verified_at": None,
         "embedding": vector_to_blob(vector),
+        "fees_cents": 0,
+        "price_basis": None,
+        "price_check_text": None,
+        "hours_valid_from": None,
+        "hours_valid_to": None,
     }
+
+
+def optional_int(value):
+    if value is None or str(value).strip() == "":
+        return None
+    return int(value)
+
+
+def optional_text(value):
+    if value is None or str(value).strip() == "":
+        return None
+    return str(value).strip()
+
+
+def not_embedded_yet():
+    # Curated venues are embedded on first use and cached, so loading needs no key. A zero vector means "not embedded yet".
+    return vector_to_blob(np.zeros(config.EMBED_DIMENSIONS, dtype=np.float32))
+
+
+def curated_venue_row(row, neighborhood_by_district):
+    lat = float(row["lat"])
+    lon = float(row["lon"])
+    neighborhood_id = neighborhood_by_district.get(district_at(lat, lon))
+    if neighborhood_id is None:
+        raise ValueError("venues.csv: " + row["slug"] + " is not inside Manhattan or Brooklyn")
+    return {
+        "source": CURATED_SOURCE,
+        "source_id": row["slug"],
+        "name": row["name"],
+        "summary": optional_text(row["summary"]),
+        "address": optional_text(row["address"]),
+        "lat": lat,
+        "lon": lon,
+        "neighborhood_id": neighborhood_id,
+        "category": row["category"],
+        "visitable": 1,
+        "visit_min": int(row["visit_min"]),
+        "admission_cents": optional_int(row["admission_cents"]),
+        "min_age": minimum_age(row["category"]),
+        "url": optional_text(row["url"]),
+        "image_url": None,
+        "source_url": row["source_url"],
+        "fetched_at": row["verified_at"],
+        "verified_at": row["verified_at"],
+        "embedding": not_embedded_yet(),
+        "fees_cents": optional_int(row["fees_cents"]) or 0,
+        "price_basis": optional_text(row["price_basis"]),
+        "price_check_text": optional_text(row["price_check_text"]),
+        "hours_valid_from": optional_text(row["hours_valid_from"]),
+        "hours_valid_to": optional_text(row["hours_valid_to"]),
+    }
+
+
+def curated_venues(curated_dir, neighborhood_by_district):
+    path = curated_dir / "venues.csv"
+    if not path.exists():
+        return [], {}
+    rows = []
+    schedule = {}
+    for row in read_curated_rows(path):
+        rows.append(curated_venue_row(row, neighborhood_by_district))
+        schedule[row["slug"]] = (parse_weekly_hours(row["hours"]), parse_exceptions(row["hour_exceptions"]))
+    return rows, schedule
+
+
+def rule_row(row):
+    window = None
+    if optional_text(row["start"]) and optional_text(row["end"]):
+        window = parse_range(row["start"] + "-" + row["end"])
+    weekdays = parse_weekdays(row["weekdays"])
+    return {
+        "venue_slug": row["venue_slug"],
+        "program": row["program"],
+        "label": row["label"],
+        "requires_flag": optional_text(row["requires_flag"]),
+        "price_type": row["price_type"],
+        "value": optional_int(row["value"]),
+        "weekdays": json.dumps(weekdays) if weekdays is not None else None,
+        "start_min": window[0] if window else None,
+        "end_min": window[1] if window else None,
+        "valid_from": optional_text(row["valid_from"]),
+        "valid_to": optional_text(row["valid_to"]),
+        "needs_advance_step": int(row["needs_advance_step"] or 0),
+        "advance_step": optional_text(row["advance_step"]),
+        "source_url": row["source_url"],
+        "verified_at": row["verified_at"],
+        "notes": optional_text(row["notes"]),
+    }
+
+
+def curated_rules(curated_dir):
+    path = curated_dir / "discount_rules.csv"
+    if not path.exists():
+        return []
+    rules = []
+    for row in read_curated_rows(path):
+        rules.append(rule_row(row))
+    return rules
+
+
+def clear_curated_details(connection):
+    for table in ("discount_rules", "venue_hour_exceptions", "venue_hours"):
+        connection.execute(
+            "DELETE FROM " + table + " WHERE venue_id IN (SELECT id FROM venues WHERE source = ?)",
+            (CURATED_SOURCE,),
+        )
+
+
+def curated_venue_ids(connection):
+    venue_ids = {}
+    for row in connection.execute("SELECT id, source_id FROM venues WHERE source = ?", (CURATED_SOURCE,)):
+        venue_ids[row["source_id"]] = row["id"]
+    return venue_ids
+
+
+def write_curated_details(connection, schedule, rules):
+    venue_ids = curated_venue_ids(connection)
+    for slug, (weekly, exceptions) in schedule.items():
+        for weekday, (open_min, close_min) in weekly.items():
+            connection.execute(
+                "INSERT INTO venue_hours (venue_id, weekday, open_min, close_min) VALUES (?, ?, ?, ?)",
+                (venue_ids[slug], weekday, open_min, close_min),
+            )
+        for day, times in exceptions.items():
+            open_min, close_min = (None, None) if times is None else times
+            connection.execute(
+                "INSERT INTO venue_hour_exceptions (venue_id, date, open_min, close_min) VALUES (?, ?, ?, ?)",
+                (venue_ids[slug], day, open_min, close_min),
+            )
+    statement = "INSERT INTO discount_rules (" + ", ".join(RULE_COLUMNS) + ") VALUES (" + placeholders(RULE_COLUMNS) + ")"
+    for rule in rules:
+        if rule["venue_slug"] not in venue_ids:
+            raise ValueError("discount_rules.csv names an unknown venue: " + rule["venue_slug"])
+        values = dict(rule)
+        values["venue_id"] = venue_ids[rule["venue_slug"]]
+        connection.execute(statement, values_in_order(values, RULE_COLUMNS))
 
 
 def read_staged_source(directory):
@@ -414,16 +571,23 @@ def load_store(connection, staging_dir=None, curated_dir=None):
     for row in neighborhoods:
         neighborhood_by_district[row["district"]] = row["id"]
     event_rows_by_source, venue_rows_by_source, stats_by_source = build_rows(staging_dir, neighborhood_by_district)
+    curated_rows, schedule = curated_venues(curated_dir, neighborhood_by_district)
+    rules = curated_rules(curated_dir)
+    if curated_rows:
+        stats_by_source[CURATED_SOURCE] = new_stats(CURATED_SOURCE, {}, len(curated_rows))
+        venue_rows_by_source[CURATED_SOURCE] = curated_rows
     try:
         with connection:
             upsert_all(connection, "neighborhoods", NEIGHBORHOOD_COLUMNS, neighborhoods)
             replace_all(connection, "place_aliases", ALIAS_COLUMNS, aliases)
+            clear_curated_details(connection)
             for source, stats in stats_by_source.items():
                 venue_rows = venue_rows_by_source.get(source, [])
                 event_rows = event_rows_by_source.get(source, [])
                 sync_source(connection, "venues", "source_id", VENUE_COLUMNS, source, venue_rows, stats)
                 sync_source(connection, "events", "source_event_id", EVENT_COLUMNS, source, event_rows, stats)
                 record_run(connection, stats, started_at)
+            write_curated_details(connection, schedule, rules)
     except Exception as error:
         with connection:
             for stats in stats_by_source.values():

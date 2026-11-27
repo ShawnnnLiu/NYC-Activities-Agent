@@ -173,19 +173,19 @@ class WorkingModels:
 
 
 def test_connectivity_check_reports_each_call():
-    result = diagnostics.connectivity_check(FakeSdk(WorkingModels()))
+    result = diagnostics.connectivity_check(FakeSdk(WorkingModels()), include_live=False)
     assert result["ok"] is True
     assert [check["check"] for check in result["checks"]] == ["generate_main", "generate_lite", "embed"]
     assert result["checks"][2]["dimensions"] == config.EMBED_DIMENSIONS
 
 
 def test_connectivity_check_without_a_key_makes_no_call():
-    result = diagnostics.connectivity_check()
+    result = diagnostics.connectivity_check(include_live=False)
     assert result["ok"] is False
     assert result["checks"][0]["code"] == llm.MISSING_KEY
 
 
 def test_connectivity_check_reports_quota_exhaustion():
-    result = diagnostics.connectivity_check(FakeSdk(RejectingModels(api_error(429, "RESOURCE_EXHAUSTED", "quota"))))
+    result = diagnostics.connectivity_check(FakeSdk(RejectingModels(api_error(429, "RESOURCE_EXHAUSTED", "quota"))), include_live=False)
     assert result["ok"] is False
     assert result["checks"][0]["code"] == llm.QUOTA

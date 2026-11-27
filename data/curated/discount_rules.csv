@@ -1,0 +1,16 @@
+venue_slug,program,label,requires_flag,price_type,value,weekdays,start,end,valid_from,valid_to,needs_advance_step,advance_step,source_url,verified_at,notes
+met-fifth-avenue,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://www.metmuseum.org/plan-your-visit,2026-11-26,
+met-fifth-avenue,student,Students,student,fixed,1700,,,,,,0,,https://www.metmuseum.org/plan-your-visit,2026-11-26,"New York, New Jersey, and Connecticut students may pay what they wish instead, which this file does not model."
+met-fifth-avenue,ny_resident_pwyw,Pay what you wish for New York State residents,nyc_resident,pay_what_you_wish,1,,,,,,0,,https://www.metmuseum.org/plan-your-visit,2026-11-26,"The minimum is $0.01 per ticket. Proof of New York State residency, such as IDNYC or a New York library card, is required."
+moma,senior,Seniors 65 and over with ID,senior,fixed,2200,,,,,,0,,https://www.moma.org/visit,2026-11-26,
+moma,student,"Full-time students with ID",student,fixed,1700,,,,,,0,,https://www.moma.org/visit,2026-11-26,
+moma,uniqlo_friday_nights,UNIQLO Friday Nights for New York State residents,nyc_resident,free,,fri,17:30,20:30,,,1,Reserve the free tickets in advance at moma.org,https://www.moma.org/visit,2026-11-26,
+guggenheim,student,Students with ID,student,fixed,1900,,,,,,0,,https://www.guggenheim.org/plan-your-visit,2026-11-26,
+guggenheim,senior,Seniors 65 and over with ID,senior,fixed,1900,,,,,,0,,https://www.guggenheim.org/plan-your-visit,2026-11-26,
+guggenheim,pwyw_hours,Pay what you wish,,pay_what_you_wish,,"tue,sun",16:00,17:30,,,0,,https://www.guggenheim.org/plan-your-visit,2026-11-26,No minimum is published.
+whitney,senior,Seniors,senior,fixed,2400,,,,,,0,,https://whitney.org/visit,2026-11-26,
+whitney,student,Students,student,fixed,2400,,,,,,0,,https://whitney.org/visit,2026-11-26,
+whitney,free_friday_nights,Free Friday Nights,,free,,fri,17:00,22:00,,,1,Check how to get free Friday night tickets at whitney.org,https://whitney.org/visit,2026-11-26,The ticketing details for this program were not verified.
+brooklyn-botanic-garden,senior,Seniors 65 and over,senior,fixed,1600,,,,,,0,,https://www.bbg.org/visit/hours,2026-11-26,
+brooklyn-botanic-garden,student,Students 12 and over with ID,student,fixed,1600,,,,,,0,,https://www.bbg.org/visit/hours,2026-11-26,
+brooklyn-botanic-garden,winter_weekdays,Pay what you wish on winter weekdays,,pay_what_you_wish,,"tue,wed,thu,fri",,,2026-11-01,2027-02-28,0,,https://www.bbg.org/visit/hours,2026-11-26,No minimum is published.
