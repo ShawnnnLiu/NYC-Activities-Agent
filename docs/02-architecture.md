@@ -181,31 +181,25 @@ All settings are read once in `planner/config.py` from environment variables wit
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | none, required | The only key a grader needs |
+| `GEMINI_API_KEY` | none, required | The only key needed. Read from the shell or from `.env`, which is loaded first and never overrides the shell. If `GOOGLE_API_KEY` is also set, the SDK uses that one. |
 | `TICKETMASTER_API_KEY` | none, optional | Needed for ingest and for the Ticketmaster part of `live_search`. Without it, `live_search` uses the keyless sources only. |
 | `PLANNER_DB` | `data/planner.db` | Path to the store |
 | `PLANNER_TODAY` | unset | A date such as `2026-12-05`. When set, it replaces the real date everywhere. Used for evaluation and demo rehearsal. |
-| `MODEL_LITE` | to confirm | Short classification calls |
-| `MODEL_MAIN` | to confirm | Extraction, selection, question answering |
+| `MODEL_LITE` | `gemini-3.5-flash-lite` | Short classification calls. Must accept `thinking_level` `minimal`. |
+| `MODEL_MAIN` | `gemini-3.6-flash` | Extraction, selection, question answering. `gemini-3.5-flash`, the earlier default, is not a published model. |
+| `PLANNER_LIVE_LOOKUP` | `1` | `0` plans from the store only, with no live listing or price request |
 | `MODEL_EMBED` | `gemini-embedding-2` | Interest, event, and venue embeddings |
 | `LLM_CACHE` | unset | Path to a reply cache. Set only by the evaluation scripts. |
 
 The numeric limits live in the same file and are listed in [03](03-orchestration.md#8-limits-proposed).
 
-## 5. Target run flow (Proposed, not implemented yet)
+## 5. Run flow (Built on 2026-11-26)
 
-This is the experience the README must deliver for graders.
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cd frontend && npm install && npm run build && cd ..
-export GEMINI_API_KEY="..."
-python -m planner.server
-```
-
-The store ships prebuilt, so there is no ingest step for graders.
-Rebuilding the store is a separate documented command, `python -m planner.ingest.run`, for the team.
+The commands for Windows PowerShell and for macOS or Linux are in the [README](../README.md#running-the-agent-on-your-computer).
+The front end is plain HTML, CSS, and JavaScript served by FastAPI, so there is no Node build step.
+The store is not committed: `python -m planner.ingest.load` builds it from the committed staging files in about a second, with no key and no network.
+Refreshing the listings is a separate command pair, `python -m planner.ingest.run --source all` then `python -m planner.ingest.load`.
+`python -m planner.doctor` reports the setup, and `--online` adds real Gemini and live source calls.
 
 ## 6. Conventions (Proposed)
 

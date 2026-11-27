@@ -118,6 +118,12 @@ Both are now in the proposal.
 | 2026-11-24 | The "Street Event" permit type is dropped from ingest. See [06](06-data-pipeline.md#22-notes-per-source). |
 | 2026-11-23 | The orchestration runs as a LangGraph graph, with each node a plain function over the turn state. |
 | 2026-11-24 | Each slot shows three options, the pick and two alternatives, that the user switches between. See [03](03-orchestration.md#49-alternatives). |
+| 2026-11-26 | Decision 15: with a budget limit, an activity with an unknown price is never in the plan. It is listed under the day for the user to check, and the budget status says whether the plan is verified, estimated, or not confirmed. |
+| 2026-11-26 | Decision 17: a price range is budgeted at its top price and labelled as a range, because the cheapest ticket is not a confirmed payable price. A range with no top price is unresolved. |
+| 2026-11-26 | Decision 18: plans cover 1 to 10 people. Every ticket is counted, a personal discount covers the user's ticket only, and a group budget asks whether it is shared or per person. |
+| 2026-11-26 | Decision 20: an event is free only when its own listing says so without conditions. Every other event price is unknown. |
+| 2026-11-26 | Budgets are in US dollars only, read as shared or per person and per date or for the whole plan, with optional meal allowance and reserve. See [04](04-data-model.md#31-constraints). |
+| 2026-11-26 | Money is split across dates after every date's feasible plans are compared, instead of reserving two fares per later date. See [03](03-orchestration.md#411-the-per-date-loop-and-the-shared-budget). |
 
 ## 4. Risks
 

@@ -56,10 +56,15 @@ This doc is the contract between whoever builds it and the orchestrator.
 | No discount | The list price |
 | Applied discount | List price, the discount with its label, and the final price |
 | Potential discount | A separate line with a (-) amount, the program, and the advance step, marked not guaranteed |
-| Ticket range | "from $X" |
+| Ticket range | "$20 to $80 a ticket, counted at $80", never "from $20" as the charge |
 | Unknown price | "Price not published", never $0 |
+| A party of two or more | "$60 for 2 ($30 for you)" |
+| An estimate | The amount followed by "estimate" |
 
 Every price links to its source and shows the date it was fetched or verified.
+
+**Built on 2026-11-26:** each stop also shows its price basis, such as "Adult, bought at the box office", any mandatory fee, the conditions that are not counted (student or senior prices the user did not claim, pay-what-you-wish without a minimum), and "price checked" with the date of the last confirmation.
+Each alternative shows how much it changes the trip total, including fares, or why it cannot be chosen: over the limit by an amount, no published price, the schedule, or a duplicate.
 
 ### 2.3 Budget bar (Decided)
 
@@ -67,6 +72,12 @@ Every price links to its source and shows the date it was fetched or verified.
 - Potential savings are shown beside the total and are never subtracted from it.
 - When picks have unknown prices, the bar says how many are left out of the total.
 - With no budget limit, the bar shows the running total only.
+
+**Built on 2026-11-26:** the panel shows the planned total against the limit with a status badge (Verified, Estimated, Not confirmed, or No limit, with the reason on hover), the sentence the budget was read as, rows for admissions, fares, the meal allowance, the held-back amount, the estimated part, and what is unallocated, a red line for any unknown price, and the categories the budget does not include.
+"Unallocated" reads "unknown until prices are confirmed" whenever a price is unknown.
+A day with a per-day limit shows "Day total $X of $Y".
+Activities that fit a day but have no published price are listed under the day with a link to check them.
+When the health check reports a missing key or an empty store, a banner at the top says how to fix it.
 
 ### 2.4 Step log (Decided)
 
@@ -97,7 +108,8 @@ The same FastAPI app serves the built front end at `/`.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/health` | Liveness, the store's snapshot date, and the configured model ids |
+| `GET /api/health` | Built. Cheap local checks: Python, the store and its listings coverage and age, whether a Gemini key is set and where it came from, and the live lookup log. Makes no external call. |
+| `POST /api/diagnostics/connectivity` | Built. Real calls: a tiny generation with each model, one embedding, and a live source request, each reported with a failure code and advice |
 | `GET /api/profiles` | List profiles for the picker |
 | `POST /api/profiles` | Create a profile |
 | `GET /api/profiles/{id}` | Read a profile |
