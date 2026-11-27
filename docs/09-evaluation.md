@@ -175,3 +175,24 @@ The live runs found and fixed three problems:
 - A reply called two free stops "no published price". The reply check now rejects that claim when every stop has a price.
 
 A solo "$60 budget for just me" was read by the model as per person; the plan now says "$60 for the whole plan" for a party of one.
+
+### 8.1 Live acceptance scenarios with real Gemini
+
+Run with a scripted list of requests against real Gemini, a copy of the real store, and real live lookups.
+Google reported `gemini-3.6-flash` overloaded (503, 504) and the free tier sometimes rate-limited (429) during the run, so many calls fell back to the other tier.
+
+| Scenario | Result |
+|---|---|
+| $60, one person, Sat Dec 5 | Verified plan within the limit, no unknown prices, with the reasons for each substitution in the reply |
+| A swap, then lowering the budget to $15 | The swap stayed within $60; the plan was rebuilt at $9 of $15 |
+| "$100 for the two of us" | Asks whether it is shared or per person; "Per person" gives a $200 limit with fares for both |
+| $0, free things only, walking up to 40 minutes | A free stop reached on foot, $0 spent, and the reply says what did not fit |
+| Two dates sharing $60 | Dec 5 and Dec 6 at $45 in total, with no activity repeated |
+| A student, $40 | MoMA at the $17 student price, within the limit |
+| A budget of 50 euros | Asks for the budget in dollars |
+
+These runs found three more problems, now fixed and covered by tests:
+
+- "$100 for the two of us" was read as shared without asking. The extraction prompt now leaves the scope open unless the user says "each", "total", or similar.
+- A two-day plan put the same free museum on both days. The allocation now skips combinations that repeat an activity.
+- "Saturday Dec 5" came back from the model as 2025-12-05, and the planner fell back to the next Saturday, Nov 28. A month and day in a past year now move to the first upcoming year in which they fall on the named weekday.
