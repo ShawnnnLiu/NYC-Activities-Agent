@@ -19,6 +19,14 @@ class DayContext:
     window: TimeWindow
     start_neighborhood_id: str
     travel: object
+    # Everyone in the party pays a fare on every transit leg.
+    party_size: int = 1
+
+
+def party_leg(values, day):
+    values = dict(values)
+    values["fare_cents"] = values["fare_cents"] * day.party_size
+    return Leg(**values)
 
 
 def buffer_before(candidate):
@@ -133,12 +141,12 @@ def leg_into(placed, previous, day):
     else:
         depart_min = previous.end_min
     values = day.travel.leg(stop_id(previous), stop_id(placed), stop_neighborhood(previous, day), placed.candidate.neighborhood_id, depart_min)
-    return Leg(**values)
+    return party_leg(values, day)
 
 
 def leg_out_of(placed, following, day):
     values = day.travel.leg(stop_id(placed), stop_id(following), placed.candidate.neighborhood_id, stop_neighborhood(following, day), placed.end_min)
-    return Leg(**values)
+    return party_leg(values, day)
 
 
 def day_legs(timeline, day):

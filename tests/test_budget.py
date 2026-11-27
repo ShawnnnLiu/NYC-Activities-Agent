@@ -286,3 +286,8 @@ def test_a_group_plan_counts_every_ticket(store):
     assert comedy.price.planning_cents == 3000
     assert "shared by 2 people" in budget.terms.text
     assert budget.total_cents <= 10000
+    # Both people pay every transit fare.
+    for day in result["plan"].days:
+        for leg in day.legs:
+            assert leg.fare_cents in (0, 600)
+    assert budget.transport_cents == sum(leg.fare_cents for day in result["plan"].days for leg in day.legs)
