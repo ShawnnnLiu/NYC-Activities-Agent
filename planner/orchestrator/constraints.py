@@ -18,11 +18,36 @@ def next_weekday_on_or_after(today, weekday_name):
     return today + datetime.timedelta(days=days_ahead)
 
 
+def same_day_in_year(parsed, year):
+    try:
+        return parsed.replace(year=year)
+    except ValueError:
+        return None
+
+
+def corrected_year(parsed, today, weekday_name):
+    """The model sometimes returns the right month and day in a past year, such as 2025-12-05 for "Saturday Dec 5"
+    asked in 2026. Use the first upcoming year in which that month and day fall on the named weekday, or, with no
+    weekday named, the first upcoming year at all."""
+    if parsed is None or parsed.year >= today.year:
+        return None
+    for year in (today.year, today.year + 1):
+        candidate = same_day_in_year(parsed, year)
+        if candidate is None or candidate < today:
+            continue
+        if weekday_name is None or WEEKDAYS[candidate.weekday()] == weekday_name:
+            return candidate
+    return None
+
+
 def mention_date(mention, today):
     try:
         parsed = datetime.date.fromisoformat(mention.iso)
     except ValueError:
         parsed = None
+    fixed = corrected_year(parsed, today, mention.weekday)
+    if fixed is not None:
+        return fixed
     if mention.weekday is None:
         return parsed
     if parsed is not None and WEEKDAYS[parsed.weekday()] == mention.weekday:

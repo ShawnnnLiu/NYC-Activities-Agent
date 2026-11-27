@@ -41,6 +41,14 @@ def test_a_weekday_that_does_not_match_the_date_is_recomputed_from_today():
     assert notes == []
 
 
+def test_a_stated_month_and_day_in_the_wrong_year_keeps_the_users_date():
+    # Seen with Gemini on 2026-11-26: "Saturday Dec 5 and Sunday Dec 6" came back as 2025-12-05 and 2025-12-06.
+    patch = empty_patch(dates=[mention("2025-12-05", "saturday"), mention("2025-12-06", "sunday"), mention("2025-12-08")])
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == [datetime.date(2026, 12, 5), datetime.date(2026, 12, 6), datetime.date(2026, 12, 8)]
+    assert notes == []
+
+
 def test_past_dates_and_dates_beyond_the_listings_are_dropped_with_a_note():
     patch = empty_patch(dates=[mention("2026-11-28"), mention("2026-12-30"), mention("2026-12-05")])
     constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
