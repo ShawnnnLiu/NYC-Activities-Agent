@@ -36,6 +36,7 @@ class DayOption:
     value: float
     travel_min: int
     candidate_ids: list = field(default_factory=list)
+    keys: frozenset = frozenset()
 
 
 def candidate_weights(candidates, picks, alternatives, must_do_ids):
@@ -104,7 +105,7 @@ class DaySearch:
         self.cap = cap_cents
         self.day = day_context
         self.nodes = 0
-        self.best_by_cost = {}
+        self.best_by_keys = {}
 
     def record(self, timeline):
         legs = day_legs(timeline, self.day)
@@ -112,10 +113,12 @@ class DaySearch:
         if self.cap is not None and cost > self.cap:
             return
         value, travel_min = plan_value(timeline, legs, self.weights, cost)
-        best = self.best_by_cost.get(cost)
+        # The best plan for each set of activities, so the allocation can trade an activity to another date.
+        keys = frozenset(activity_key(placed.candidate.title) for placed in timeline)
+        best = self.best_by_keys.get(keys)
         if best is None or value > best.value:
             ids = [placed.candidate.candidate_id for placed in timeline]
-            self.best_by_cost[cost] = DayOption(timeline, cost, value, travel_min, ids)
+            self.best_by_keys[keys] = DayOption(timeline, cost, value, travel_min, ids, keys)
 
     def visit(self, start, timeline, keys):
         self.nodes = self.nodes + 1
@@ -138,20 +141,32 @@ class DaySearch:
 
     def run(self):
         self.visit(0, [], frozenset())
-        return pareto(self.best_by_cost.values())
+        return pareto(list(self.best_by_keys.values()))
 
 
 def pareto(options):
-    """Plans where spending more buys more value, cheapest first. The empty plan is always kept."""
+    """Plans where spending more buys more value, cheapest first, plus the best plan for each set of activities, so
+    the allocation can swap an activity out when another date needs it. The empty plan is always kept."""
     ordered = sorted(options, key=lambda option: (option.cost_cents, -option.value))
     frontier = []
     for option in ordered:
         if not frontier or option.value > frontier[-1].value + 1e-9:
             frontier.append(option)
-    if len(frontier) > MAX_DAY_OPTIONS:
+    frontier_keys = {option.keys for option in frontier}
+    best_by_keys = {}
+    for option in options:
+        if option.keys in frontier_keys:
+            continue
+        held = best_by_keys.get(option.keys)
+        if held is None or option.value > held.value:
+            best_by_keys[option.keys] = option
+    extras = sorted(best_by_keys.values(), key=lambda option: -option.value)[:MAX_DAY_OPTIONS]
+    frontier = sorted(frontier + extras, key=lambda option: (option.cost_cents, -option.value))
+    if len(frontier) > 2 * MAX_DAY_OPTIONS:
         # Keep the cheapest, the best, and an even spread between them.
-        step = (len(frontier) - 1) / (MAX_DAY_OPTIONS - 1)
-        frontier = [frontier[round(position * step)] for position in range(MAX_DAY_OPTIONS)]
+        limit = 2 * MAX_DAY_OPTIONS
+        step = (len(frontier) - 1) / (limit - 1)
+        frontier = [frontier[round(position * step)] for position in range(limit)]
     return frontier
 
 
@@ -181,7 +196,7 @@ def allocate(options_by_date, trip_cap_cents):
     dates = sorted(options_by_date)
     best = {"value": None, "choice": None, "cost": None}
 
-    def visit(index, chosen, spent, value):
+    def visit(index, chosen, spent, value, used_keys):
         if trip_cap_cents is not None and spent > trip_cap_cents:
             return
         if index == len(dates):
@@ -193,9 +208,12 @@ def allocate(options_by_date, trip_cap_cents):
                 best.update({"value": score, "choice": list(chosen), "cost": spent})
             return
         for option in options_by_date[dates[index]]:
-            visit(index + 1, chosen + [option], spent + option.cost_cents, value + option.value)
+            # The same activity is never planned on two dates.
+            if option.keys & used_keys:
+                continue
+            visit(index + 1, chosen + [option], spent + option.cost_cents, value + option.value, used_keys | option.keys)
 
-    visit(0, [], 0, 0.0)
+    visit(0, [], 0, 0.0, frozenset())
     if best["choice"] is None:
         return {}
     return dict(zip(dates, best["choice"], strict=True))
