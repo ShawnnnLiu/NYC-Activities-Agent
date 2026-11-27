@@ -61,7 +61,7 @@ Read only the latest message. Return null for every field it does not mention.
 - budget_usd: the budget amount the user states, as a number. budget_no_limit is true only when the user says there is no limit. A budget of zero is 0, not null.
 - budget_currency: only when the user names a currency other than US dollars, such as "EUR".
 - party_size: how many people the plan is for, counting the user, only when the user says. "Me and my sister" is 2.
-- budget_per_person: true for "$40 each" or "per person", false for "$100 total for both of us" or "shared", otherwise null.
+- budget_per_person: true only when the user says "each", "per person", or "apiece". False only when the user says "total", "in total", "shared", "split", "together", or "combined". Otherwise null, even when a group is mentioned: "$100 for the two of us" and "$100 for two people" are null, because the planner will ask.
 - budget_per_day: true for "$50 a day" or "per day", false for "for the weekend" or "in total", otherwise null.
 - meal_allowance_usd: only when the user asks to keep money for food inside the budget, per person per day.
 - reserve_usd: only when the user asks to keep some money unspent.
