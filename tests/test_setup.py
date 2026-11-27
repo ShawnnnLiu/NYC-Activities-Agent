@@ -46,7 +46,9 @@ def test_a_missing_env_file_is_not_an_error(tmp_path):
         (api_error(403, "PERMISSION_DENIED", "Permission denied."), llm.PERMISSION_DENIED),
         (api_error(429, "RESOURCE_EXHAUSTED", "Quota exceeded."), llm.QUOTA),
         (api_error(404, "NOT_FOUND", "models/gemini-x is not found."), llm.MODEL_UNAVAILABLE),
-        (api_error(503, "UNAVAILABLE", "Overloaded."), llm.SERVICE),
+        (api_error(503, "UNAVAILABLE", "This model is currently experiencing high demand."), llm.OVERLOADED),
+        (api_error(504, "DEADLINE_EXCEEDED", "Deadline expired."), llm.OVERLOADED),
+        (api_error(500, "INTERNAL", "Internal error."), llm.SERVICE),
         (httpx.ConnectError("no route"), llm.NETWORK),
         (httpx.ReadTimeout("slow"), llm.NETWORK),
     ],
@@ -94,6 +96,35 @@ def test_a_missing_model_falls_back_to_the_other_tier_and_keeps_its_code():
         client.generate("hi", diagnostics.Ping, "main")
     assert raised.value.code == llm.MODEL_UNAVAILABLE
     assert models.models_tried == [config.MODEL_MAIN, config.MODEL_LITE]
+
+
+class OverloadedMain:
+    def __init__(self):
+        self.models_tried = []
+
+    def generate_content(self, model, contents, config):
+        self.models_tried.append(model)
+        if model == config_main():
+            raise api_error(504, "DEADLINE_EXCEEDED", "Deadline expired.")
+        return Response(text='{"ok": true}')
+
+
+def config_main():
+    return config.MODEL_MAIN
+
+
+def test_an_overloaded_model_is_not_retried_and_is_skipped_for_a_while():
+    now = [1000.0]
+    models = OverloadedMain()
+    client = llm.GeminiClient(client=FakeSdk(models), clock=lambda: now[0])
+    assert client.generate("hi", diagnostics.Ping, "main").ok is True
+    # One attempt on the overloaded model, then straight to the other tier: no retries of a 504.
+    assert models.models_tried == [config.MODEL_MAIN, config.MODEL_LITE]
+    client.generate("again", diagnostics.Ping, "main")
+    assert models.models_tried[2:] == [config.MODEL_LITE]
+    now[0] = now[0] + llm.OVERLOAD_REST_SECONDS + 1
+    client.generate("later", diagnostics.Ping, "main")
+    assert models.models_tried[3:] == [config.MODEL_MAIN, config.MODEL_LITE]
 
 
 def test_a_turn_without_a_key_tells_the_owner_how_to_set_it_up(tmp_path, monkeypatch):
