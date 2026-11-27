@@ -22,7 +22,10 @@ QUOTA = "quota_exhausted"
 MODEL_UNAVAILABLE = "model_unavailable"
 NETWORK = "network"
 SERVICE = "service_error"
+OVERLOADED = "model_overloaded"
 BAD_REQUEST = "bad_request"
+# After a 503 or 504, a model is skipped for this long and the other tier answers instead.
+OVERLOAD_REST_SECONDS = 300
 
 KEY_PAGE = "https://aistudio.google.com/apikey"
 ADVICE = {
@@ -33,6 +36,7 @@ ADVICE = {
     MODEL_UNAVAILABLE: "The configured model is not available to this key. Set MODEL_MAIN, MODEL_LITE, or MODEL_EMBED in .env to a model listed at https://ai.google.dev/gemini-api/docs/models.",
     NETWORK: "The Gemini API could not be reached. Check the internet connection, proxy, or firewall.",
     SERVICE: "The Gemini API returned a server error. Try again shortly.",
+    OVERLOADED: "The model is overloaded at Google right now (HTTP 503 or 504). The planner uses the other model tier meanwhile; try again later, or set MODEL_MAIN or MODEL_LITE in .env to another model.",
     BAD_REQUEST: "The Gemini API rejected the request settings for this model.",
 }
 
@@ -79,6 +83,8 @@ def classify(error):
             return QUOTA
         if error.code == 404:
             return MODEL_UNAVAILABLE
+        if error.code in (503, 504):
+            return OVERLOADED
         if error.code >= 500:
             return SERVICE
         return BAD_REQUEST
@@ -94,7 +100,9 @@ def describe(error):
 
 
 def is_retryable(error):
-    return error.code == 429 or error.code >= 500
+    """A rate limit or a plain server error is worth a short retry. An overloaded model (503) or a timeout (504) is not:
+    each attempt can take the full timeout, so the other tier is asked instead."""
+    return error.code in (429, 500)
 
 
 def generation_config(schema):
@@ -120,9 +128,14 @@ def new_client():
 class GeminiClient:
     """Creates the SDK client on first use, so the server starts and the health check works without a key."""
 
-    def __init__(self, lite_model=config.MODEL_LITE, main_model=config.MODEL_MAIN, client=None):
+    def __init__(self, lite_model=config.MODEL_LITE, main_model=config.MODEL_MAIN, client=None, clock=time.monotonic):
         self.models = {"lite": lite_model, "main": main_model}
         self._client = client
+        self.clock = clock
+        self.resting_until = {}
+
+    def resting(self, model):
+        return self.clock() < self.resting_until.get(model, 0)
 
     @property
     def client(self):
@@ -148,14 +161,20 @@ class GeminiClient:
         return ""
 
     def text_with_fallback(self, prompt, schema, tier):
+        model = self.models[tier]
+        if self.resting(model):
+            tier = self.other_tier(tier)
+            model = self.models[tier]
         try:
-            return self.request_text(self.models[tier], prompt, schema)
+            return self.request_text(model, prompt, schema)
         except TRANSPORT_ERRORS as error:
             code = classify(error)
             if code in (INVALID_KEY, PERMISSION_DENIED, NETWORK):
                 # The other tier uses the same key and network, so trying it only doubles the wait.
                 raise ModelCallFailed(describe(error), code) from error
-            logger.warning("%s failed with %s, trying the %s tier", self.models[tier], describe(error), self.other_tier(tier))
+            if code == OVERLOADED:
+                self.resting_until[model] = self.clock() + OVERLOAD_REST_SECONDS
+            logger.warning("%s failed with %s, trying the %s tier", model, describe(error), self.other_tier(tier))
         try:
             return self.request_text(self.models[self.other_tier(tier)], prompt, schema)
         except TRANSPORT_ERRORS as error:
