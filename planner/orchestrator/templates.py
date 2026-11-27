@@ -12,7 +12,7 @@ OUT_OF_SCOPE = (
 TOO_LONG = "That message is too long for me to read. Could you shorten it? " + CAPABILITY
 ERROR = "Something went wrong on my side and nothing was changed. Please send that again."
 NO_ANSWER = "I can't confirm that from the current plan."
-MODEL_SETUP_CODES = {"missing_key", "invalid_key", "permission_denied", "quota_exhausted", "model_unavailable", "network"}
+MODEL_SETUP_CODES = {"missing_key", "invalid_key", "permission_denied", "quota_exhausted", "model_unavailable", "network", "model_overloaded"}
 
 
 def model_error(code):
