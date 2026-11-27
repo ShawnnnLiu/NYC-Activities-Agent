@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 
 import httpx
@@ -13,13 +14,77 @@ TRANSPORT_ERRORS = (errors.APIError, httpx.HTTPError)
 
 logger = logging.getLogger(__name__)
 
+# Failure codes shared by the planner, the health checks, and the doctor command.
+MISSING_KEY = "missing_key"
+INVALID_KEY = "invalid_key"
+PERMISSION_DENIED = "permission_denied"
+QUOTA = "quota_exhausted"
+MODEL_UNAVAILABLE = "model_unavailable"
+NETWORK = "network"
+SERVICE = "service_error"
+BAD_REQUEST = "bad_request"
+
+KEY_PAGE = "https://aistudio.google.com/apikey"
+ADVICE = {
+    MISSING_KEY: "No Gemini API key is set. Create one at " + KEY_PAGE + " and put it in .env as GEMINI_API_KEY=..., then restart the server.",
+    INVALID_KEY: "Gemini rejected the API key. Check GEMINI_API_KEY in .env (or GOOGLE_API_KEY, which wins when both are set) against " + KEY_PAGE + ".",
+    PERMISSION_DENIED: "The API key is not allowed to use this model. Check the key's project and restrictions at " + KEY_PAGE + ".",
+    QUOTA: "The Gemini quota or rate limit for this key is used up. Wait a minute, or check the limits for your project in Google AI Studio.",
+    MODEL_UNAVAILABLE: "The configured model is not available to this key. Set MODEL_MAIN, MODEL_LITE, or MODEL_EMBED in .env to a model listed at https://ai.google.dev/gemini-api/docs/models.",
+    NETWORK: "The Gemini API could not be reached. Check the internet connection, proxy, or firewall.",
+    SERVICE: "The Gemini API returned a server error. Try again shortly.",
+    BAD_REQUEST: "The Gemini API rejected the request settings for this model.",
+}
+
 
 class ModelCallFailed(RuntimeError):
-    pass
+    def __init__(self, message, code=SERVICE):
+        super().__init__(message)
+        self.code = code
 
 
 class ModelOutputInvalid(RuntimeError):
-    pass
+    code = "invalid_output"
+
+
+def configured_key_name(environ=None):
+    if environ is None:
+        environ = os.environ
+    for name in config.API_KEY_NAMES:
+        if environ.get(name):
+            return name
+    return None
+
+
+def error_text(error):
+    parts = [str(getattr(error, "status", "") or ""), str(getattr(error, "message", "") or ""), str(getattr(error, "details", "") or "")]
+    return " ".join(parts).lower()
+
+
+def classify(error):
+    """Map an exception from the SDK or the transport to one failure code."""
+    if isinstance(error, ModelCallFailed):
+        return error.code
+    if isinstance(error, ValueError) and "api key" in str(error).lower():
+        return MISSING_KEY
+    if isinstance(error, (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError)):
+        return NETWORK
+    if isinstance(error, errors.APIError):
+        text = error_text(error)
+        if error.code == 401 or "api_key_invalid" in text or "api key not valid" in text or "api key expired" in text:
+            return INVALID_KEY
+        if error.code == 403:
+            return PERMISSION_DENIED
+        if error.code == 429 or "resource_exhausted" in text:
+            return QUOTA
+        if error.code == 404:
+            return MODEL_UNAVAILABLE
+        if error.code >= 500:
+            return SERVICE
+        return BAD_REQUEST
+    if isinstance(error, httpx.HTTPError):
+        return NETWORK
+    return SERVICE
 
 
 def describe(error):
@@ -42,13 +107,28 @@ def generation_config(schema):
     )
 
 
+def new_client():
+    if configured_key_name() is None:
+        raise ModelCallFailed("no API key", MISSING_KEY)
+    timeout_ms = config.MODEL_TIMEOUT_SECONDS * 1000
+    try:
+        return genai.Client(http_options=types.HttpOptions(timeout=timeout_ms))
+    except ValueError as error:
+        raise ModelCallFailed("no API key", MISSING_KEY) from error
+
+
 class GeminiClient:
+    """Creates the SDK client on first use, so the server starts and the health check works without a key."""
+
     def __init__(self, lite_model=config.MODEL_LITE, main_model=config.MODEL_MAIN, client=None):
         self.models = {"lite": lite_model, "main": main_model}
-        if client is None:
-            timeout_ms = config.MODEL_TIMEOUT_SECONDS * 1000
-            client = genai.Client(http_options=types.HttpOptions(timeout=timeout_ms))
-        self.client = client
+        self._client = client
+
+    @property
+    def client(self):
+        if self._client is None:
+            self._client = new_client()
+        return self._client
 
     def other_tier(self, tier):
         if tier == "lite":
@@ -71,11 +151,15 @@ class GeminiClient:
         try:
             return self.request_text(self.models[tier], prompt, schema)
         except TRANSPORT_ERRORS as error:
+            code = classify(error)
+            if code in (INVALID_KEY, PERMISSION_DENIED, NETWORK):
+                # The other tier uses the same key and network, so trying it only doubles the wait.
+                raise ModelCallFailed(describe(error), code) from error
             logger.warning("%s failed with %s, trying the %s tier", self.models[tier], describe(error), self.other_tier(tier))
         try:
             return self.request_text(self.models[self.other_tier(tier)], prompt, schema)
         except TRANSPORT_ERRORS as error:
-            raise ModelCallFailed(describe(error)) from error
+            raise ModelCallFailed(describe(error), classify(error)) from error
 
     def generate(self, prompt, schema, tier):
         text = self.text_with_fallback(prompt, schema, tier)

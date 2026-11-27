@@ -1,3 +1,5 @@
+from planner.llm import ADVICE
+
 CAPABILITY = (
     "I plan days out in Manhattan and Brooklyn: tell me the date, the hours you're free, "
     "where you'll start, and your budget."
@@ -10,6 +12,14 @@ OUT_OF_SCOPE = (
 TOO_LONG = "That message is too long for me to read. Could you shorten it? " + CAPABILITY
 ERROR = "Something went wrong on my side and nothing was changed. Please send that again."
 NO_ANSWER = "I can't confirm that from the current plan."
+MODEL_SETUP_CODES = {"missing_key", "invalid_key", "permission_denied", "quota_exhausted", "model_unavailable", "network"}
+
+
+def model_error(code):
+    """A reply that tells the owner how to fix the Gemini setup, without echoing any secret."""
+    if code not in MODEL_SETUP_CODES:
+        return ERROR
+    return "I couldn't reach the language model, so nothing was changed. " + ADVICE[code]
 
 MISSING_FIELD_TEXT = {
     "dates": "which date or dates (up to 3)",
