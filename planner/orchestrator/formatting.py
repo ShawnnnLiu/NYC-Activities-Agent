@@ -123,6 +123,8 @@ def plan_summary(plan):
     total_line = total_line + ")"
     if budget.limit_cents is not None:
         total_line = total_line + " of a " + money(budget.limit_cents) + " limit"
+    if plan.days and plan.budget.terms is not None and plan.budget.terms.party_size > 1:
+        total_line = total_line + "; fares are for all " + str(plan.budget.terms.party_size) + " people"
     lines.append(total_line)
     if budget.terms is not None:
         lines.append("Budget read as: " + budget.terms.text + ". Not included: " + ", ".join(budget.terms.excluded) + ".")
