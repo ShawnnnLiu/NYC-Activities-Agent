@@ -28,7 +28,7 @@ def main(argv=None):
         result = diagnostics.connectivity_check()
         print(json.dumps(result, indent=2))
         for check in result["checks"]:
-            if not check["ok"]:
+            if not check["ok"] and check["advice"] not in problems:
                 problems.append(check["check"] + ": " + check["advice"])
     if problems:
         print("\nProblems:")

@@ -142,3 +142,29 @@ The design document needs three transcripts that show meaningfully different beh
 | A failure-handling or safety case | An impossible budget that ends in a flagged partial plan, or an injection attempt that is refused |
 
 Each transcript should include the step log, because it shows the tools, memory, and guardrails at work.
+
+## 8. Verification record, 2026-11-26
+
+Platform: Windows 11 Home, PowerShell 7, Python 3.12.0, from a fresh clone of each branch into a new folder.
+macOS and Linux were **not** run; their commands in the README follow the same steps but are untested.
+
+Fixture results use the test fixtures and a scripted stand-in for Gemini. Live results made real requests.
+
+| Check | Command | Kind | Result |
+|---|---|---|---|
+| Clean install | `py -m venv .venv`, `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` | Live (PyPI) | Installed, including `tzdata`. Without `tzdata` every test failed to import on Windows. |
+| Store build | `.\.venv\Scripts\python.exe -m planner.ingest.load` | Local | 259 events and 7 visitable venues loaded, exit code 0 |
+| Test suite | `.\.venv\Scripts\python.exe -m pytest` | Fixture | 201 passed. Tests make no network call; a guard fails any test that tries one. |
+| Setup report | `.\.venv\Scripts\python.exe -m planner.doctor` | Local | Store ready; reports the missing Gemini key with the AI Studio link, exit code 1 |
+| Connectivity | `.\.venv\Scripts\python.exe -m planner.doctor --online` | Live | NYC Parks feed HTTP 200, 732 KB, 0.5 s; whitney.org HTTP 200. Gemini skipped: no key. |
+| Live lookup | A planning turn and a scripted run of `LiveLookup` | Live | Both feeds fetched and stored with URLs and times. Price confirmed on the Brooklyn Botanic Garden, Whitney, and High Line pages. The Met answered 429, MoMA and the Smithsonian 403, and the Guggenheim page renders prices with JavaScript, so those keep their hand-checked date. |
+| Browser flow | The real server, store, and live lookups at `http://localhost:8765`, with Gemini replaced by a scripted stand-in | Fixture model, live data | A $60 request for Sat, Dec 12 gave a verified $36 plan ($30 MoMA, $6 fares) that matched the API to the cent. Swapping to a free museum gave $9. Changing the budget to $33 replanned the day; the Met showed "Would go $6 over your limit", its button was disabled, and a direct swap call returned 422 with the plan unchanged. Four live listings with no price were listed for checking. |
+
+Not verified, because no Gemini key was available:
+
+- Real generation with `gemini-3.6-flash` and `gemini-3.5-flash-lite`, and a real embedding with `gemini-embedding-2`.
+  Run `python -m planner.doctor --online` after setting `GEMINI_API_KEY` in `.env`; all three Gemini checks must say `"ok": true`.
+- A full browser turn where Gemini itself reads the request and picks the activities.
+  Start `python -m planner.server`, open http://127.0.0.1:8000, and send, for example, "Saturday 10am to 6pm from Midtown, $60, I like museums and art" for a date within two weeks.
+  Check that the budget panel says how the $60 was read, that the step log shows "Fetched live" with a URL, that a swap updates the totals, and that an option marked over the limit cannot be chosen.
+- The model ids were checked against Google's published model list on 2026-11-26, not against a real key's access.
