@@ -159,10 +159,10 @@ class DaySearch:
             key = activity_key(candidate.title)
             if key in keys or category_count(timeline, candidate.category) >= MAX_PICKS_PER_CATEGORY:
                 continue
-            if self.cap is not None and admissions_of(timeline) + admission_cents(candidate) > self.cap:
-                continue
             placed = insert(timeline, candidate, self.day)
             if placed is None:
+                continue
+            if self.cap is not None and admissions_of(placed) > self.cap:
                 continue
             self.visit(index + 1, placed, keys | {key})
 
