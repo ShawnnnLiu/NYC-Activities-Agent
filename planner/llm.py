@@ -23,8 +23,9 @@ MODEL_UNAVAILABLE = "model_unavailable"
 NETWORK = "network"
 SERVICE = "service_error"
 OVERLOADED = "model_overloaded"
+TIMEOUT = "model_timeout"
 BAD_REQUEST = "bad_request"
-# After a 503 or 504, a model is skipped for this long and the other tier answers instead.
+# After a 503, a 504, or no answer within the client timeout, a model is skipped for this long and the other tier answers instead.
 OVERLOAD_REST_SECONDS = 300
 
 KEY_PAGE = "https://aistudio.google.com/apikey"
@@ -37,6 +38,7 @@ ADVICE = {
     NETWORK: "The Gemini API could not be reached. Check the internet connection, proxy, or firewall.",
     SERVICE: "The Gemini API returned a server error. Try again shortly.",
     OVERLOADED: "The model is overloaded at Google right now (HTTP 503 or 504). The planner uses the other model tier meanwhile; try again later, or set MODEL_MAIN or MODEL_LITE in .env to another model.",
+    TIMEOUT: "The model did not answer within " + str(config.MODEL_TIMEOUT_SECONDS) + " seconds, which usually means it is overloaded at Google or the connection is slow. Try again shortly, or set MODEL_MAIN or MODEL_LITE in .env to another model.",
     BAD_REQUEST: "The Gemini API rejected the request settings for this model.",
 }
 
@@ -71,7 +73,12 @@ def classify(error):
         return error.code
     if isinstance(error, ValueError) and "api key" in str(error).lower():
         return MISSING_KEY
-    if isinstance(error, (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError)):
+    # A connect timeout means the API was never reached. Any other timeout means it was reached but did not answer in time.
+    if isinstance(error, httpx.ConnectTimeout):
+        return NETWORK
+    if isinstance(error, httpx.TimeoutException):
+        return TIMEOUT
+    if isinstance(error, (httpx.NetworkError, httpx.ProxyError)):
         return NETWORK
     if isinstance(error, errors.APIError):
         text = error_text(error)
@@ -172,7 +179,7 @@ class GeminiClient:
             if code in (INVALID_KEY, PERMISSION_DENIED, NETWORK):
                 # The other tier uses the same key and network, so trying it only doubles the wait.
                 raise ModelCallFailed(describe(error), code) from error
-            if code == OVERLOADED:
+            if code in (OVERLOADED, TIMEOUT):
                 self.resting_until[model] = self.clock() + OVERLOAD_REST_SECONDS
             logger.warning("%s failed with %s, trying the %s tier", model, describe(error), self.other_tier(tier))
         try:

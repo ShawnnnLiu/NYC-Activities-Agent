@@ -13,6 +13,7 @@ from planner.config import MAX_PICKS_PER_CATEGORY
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.scheduler import admission_cents, day_cost_cents, day_legs, insert
 
+AUDIENCE_SPECIFIC_CATEGORIES = {"fitness", "family"}
 POOL_SIZE = 14
 MAX_NODES = 20000
 MAX_DAY_OPTIONS = 12
@@ -27,6 +28,8 @@ TRAVEL_MINUTE_PENALTY = 0.01
 # A small preference for the cheaper of two equally good plans, never a reason to spend.
 DOLLAR_PENALTY = 0.004
 IMBALANCE_DOLLAR_PENALTY = 0.002
+# A day the user already has wins over every searched plan whenever it fits the caps.
+KEPT_DAY_BONUS = 100.0
 
 
 @dataclass
@@ -56,6 +59,26 @@ def candidate_weights(candidates, picks, alternatives, must_do_ids):
             weight = WEIGHT_OTHER
         weights[candidate.candidate_id] = weight + SCORE_WEIGHT * max(0.0, candidate.score)
     return weights
+
+
+def suitable_candidates(candidates, picks, alternatives, must_do_ids):
+    """Every candidate except classes for one audience, such as fitness or family events, that the model neither
+    picked nor offered as an alternative, unless one of the picks is of that kind."""
+    chosen = set(picks)
+    for options in alternatives.values():
+        chosen.update(options)
+    chosen.update(must_do_ids)
+    pick_categories = set()
+    for candidate in candidates:
+        if candidate.candidate_id in picks:
+            pick_categories.add(candidate.category)
+    suitable = []
+    for candidate in candidates:
+        if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
+            suitable.append(candidate)
+        elif candidate.candidate_id in chosen or candidate.category in pick_categories:
+            suitable.append(candidate)
+    return suitable
 
 
 def shortlist(candidates, weights, size=POOL_SIZE):
@@ -170,11 +193,34 @@ def pareto(options):
     return frontier
 
 
-def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=()):
+def kept_option(timeline, weights, cap_cents, day_context):
+    """The day the user already has as an option, or None when it no longer fits the cap."""
+    legs = day_legs(timeline, day_context)
+    cost = day_cost_cents(timeline, legs)
+    if cap_cents is not None and cost > cap_cents:
+        return None
+    value, travel_min = plan_value(timeline, legs, weights, cost)
+    ids = []
+    keys = set()
+    for placed in timeline:
+        ids.append(placed.candidate.candidate_id)
+        keys.add(activity_key(placed.candidate.title))
+    return DayOption(timeline, cost, value + KEPT_DAY_BONUS, travel_min, ids, frozenset(keys))
+
+
+def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), kept_timeline=None):
+    """The feasible plans for one date. A kept timeline, the day the user already has, comes first when it fits."""
     weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids))
+    suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
     # The shortlist is chosen by weight; the search inserts fixed-time events first, as the scheduler does.
-    pool = sorted(shortlist(candidates, weights), key=insertion_order)
-    return DaySearch(pool, weights, slot_limit, cap_cents, day_context).run()
+    pool = sorted(shortlist(suitable, weights), key=insertion_order)
+    options = DaySearch(pool, weights, slot_limit, cap_cents, day_context).run()
+    if kept_timeline is None:
+        return options
+    kept = kept_option(kept_timeline, weights, cap_cents, day_context)
+    if kept is None:
+        return options
+    return [kept] + options
 
 
 def insertion_order(candidate):

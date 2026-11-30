@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -6,7 +8,15 @@ from google.genai import errors
 from planner import config, diagnostics, env, llm
 from planner.memory.session import create_session
 from planner.orchestrator.turn import run_turn
-from tests.planner_store import TODAY, FakeModel, no_embedding, seeded_store
+from tests.planner_store import (
+    PLAN_GUARD,
+    TODAY,
+    FakeModel,
+    no_embedding,
+    patch,
+    seeded_store,
+    selection,
+)
 
 
 def api_error(code, status, message, reason=None):
@@ -38,6 +48,47 @@ def test_a_missing_env_file_is_not_an_error(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("line", "value"),
+    [
+        ('GEMINI_API_KEY="abc123" # my key', "abc123"),
+        ("GEMINI_API_KEY='abc123' # my key", "abc123"),
+        ("GEMINI_API_KEY=abc123 # my key", "abc123"),
+        ("GEMINI_API_KEY=abc123\t# my key", "abc123"),
+        ('GEMINI_API_KEY="abc#123"', "abc#123"),
+        ("GEMINI_API_KEY=abc#123", "abc#123"),
+        ("export GEMINI_API_KEY = abc123", "abc123"),
+        ("GEMINI_API_KEY=abc${HOME}123", "abc${HOME}123"),
+    ],
+)
+def test_env_file_values_lose_their_quotes_and_comments_but_are_never_expanded(tmp_path, line, value):
+    path = tmp_path / ".env"
+    path.write_text(line + "\n", encoding="utf-8")
+    environ = {}
+    env.load_env_file(path, environ)
+    assert environ["GEMINI_API_KEY"] == value
+
+
+def test_an_env_file_saved_with_a_byte_order_mark_still_sets_its_first_variable(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("GEMINI_API_KEY=abc123\n", encoding="utf-8-sig")
+    environ = {}
+    env.load_env_file(path, environ)
+    assert environ == {"GEMINI_API_KEY": "abc123"}
+
+
+def test_an_empty_shell_variable_does_not_hide_the_key_in_the_env_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(env, "loaded_from_file", set())
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    path = tmp_path / ".env"
+    path.write_text("GEMINI_API_KEY=from-file\n", encoding="utf-8")
+    env.load_env_file(path)
+    status = diagnostics.gemini_status()
+    assert status["key_configured"] is True
+    assert status["key_source"] == ".env"
+    assert "problem" not in status
+
+
+@pytest.mark.parametrize(
     ("error", "code"),
     [
         (ValueError("No API key was provided. Please pass a valid API key."), llm.MISSING_KEY),
@@ -50,7 +101,10 @@ def test_a_missing_env_file_is_not_an_error(tmp_path):
         (api_error(504, "DEADLINE_EXCEEDED", "Deadline expired."), llm.OVERLOADED),
         (api_error(500, "INTERNAL", "Internal error."), llm.SERVICE),
         (httpx.ConnectError("no route"), llm.NETWORK),
-        (httpx.ReadTimeout("slow"), llm.NETWORK),
+        (httpx.ConnectTimeout("no connection in time"), llm.NETWORK),
+        (httpx.ReadTimeout("slow"), llm.TIMEOUT),
+        (httpx.WriteTimeout("slow"), llm.TIMEOUT),
+        (httpx.PoolTimeout("slow"), llm.TIMEOUT),
     ],
 )
 def test_failures_are_classified_with_advice(error, code):
@@ -127,6 +181,57 @@ def test_an_overloaded_model_is_not_retried_and_is_skipped_for_a_while():
     assert models.models_tried[3:] == [config.MODEL_MAIN, config.MODEL_LITE]
 
 
+class TimingOutModels:
+    """Answers each schema with a fixed reply, except that the slow models never answer within the client timeout."""
+
+    def __init__(self, replies, slow_models):
+        self.replies = replies
+        self.slow_models = slow_models
+        self.models_tried = []
+
+    def generate_content(self, model, contents, config):
+        self.models_tried.append(model)
+        if model in self.slow_models:
+            raise httpx.ReadTimeout("The read operation timed out")
+        return Response(text=json.dumps(self.replies[config.response_json_schema["title"]]))
+
+
+def planning_replies(ids):
+    return {
+        "GuardResult": PLAN_GUARD,
+        "ConstraintsPatch": patch(),
+        "SelectionResult": selection(ids),
+        "ReplyText": {"reply": "Here is your Saturday."},
+    }
+
+
+def test_a_main_model_that_times_out_lets_the_lite_tier_answer_the_turn(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, ids = seeded_store(tmp_path / "store.db")
+    session_id = create_session(connection)
+    models = TimingOutModels(planning_replies(ids), ["main-model"])
+    client = llm.GeminiClient(lite_model="lite-model", main_model="main-model", client=FakeSdk(models))
+    result = run_turn(connection, session_id, "Saturday from Midtown, $40", client, no_embedding)
+    connection.close()
+    assert result["outcome"] == "valid_plan"
+    # The main model is waited on once, then rests while lite answers the rest of the turn.
+    assert models.models_tried.count("main-model") == 1
+    assert client.resting("main-model")
+
+
+def test_a_turn_where_both_tiers_time_out_says_the_model_was_too_slow(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, ids = seeded_store(tmp_path / "store.db")
+    session_id = create_session(connection)
+    models = TimingOutModels(planning_replies(ids), ["main-model", "lite-model"])
+    client = llm.GeminiClient(lite_model="lite-model", main_model="main-model", client=FakeSdk(models))
+    result = run_turn(connection, session_id, "Saturday from Midtown, $40", client, no_embedding)
+    connection.close()
+    assert result["outcome"] == "error"
+    assert llm.ADVICE[llm.TIMEOUT] in result["reply"]
+    assert models.models_tried == ["lite-model", "main-model"]
+
+
 def test_a_turn_without_a_key_tells_the_owner_how_to_set_it_up(tmp_path, monkeypatch):
     monkeypatch.setenv("PLANNER_TODAY", TODAY)
     connection, _ids = seeded_store(tmp_path / "store.db")
@@ -173,6 +278,25 @@ def test_health_endpoint_works_without_a_key_and_never_returns_one(tmp_path, mon
     assert report["gemini"]["key_configured"] is False
     assert "GEMINI_API_KEY" in report["gemini"]["problem"]
     assert "problem" in report["database"]
+
+
+def test_a_cross_origin_page_cannot_make_the_server_call_gemini_for_a_connectivity_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "planner.db")
+    checks_run = []
+
+    def record_check(client=None):
+        checks_run.append(client)
+        return {"ok": True, "checks": []}
+
+    monkeypatch.setattr(diagnostics, "connectivity_check", record_check)
+    from planner.server import app
+
+    # The request a page on another site sends with fetch(url, {method: "POST", mode: "no-cors"}).
+    headers = {"Origin": "https://evil.example", "Content-Type": "text/plain"}
+    with TestClient(app) as client:
+        response = client.post("/api/diagnostics/connectivity", headers=headers, content=b"")
+    assert response.status_code >= 400
+    assert checks_run == []
 
 
 def test_health_reports_where_a_key_came_from_without_echoing_it(monkeypatch):

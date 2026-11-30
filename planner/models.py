@@ -187,6 +187,10 @@ class PlanChange(Contract):
     instruction: str
 
 
+class PlanRefresh(Contract):
+    dates: list[str] = Field(description="ISO dates the user wants refreshed, empty for every planned date")
+
+
 class ConstraintsPatch(Contract):
     dates: list[DateMention] | None
     window: ClockWindow | None
@@ -207,7 +211,7 @@ class ConstraintsPatch(Contract):
     reserve_usd: float | None = Field(default=None, description="Money the user wants held back unspent")
     max_walk_min: int | None = Field(default=None, description="The longest walk in minutes the user is willing to make between stops")
     must_do: list[str] | None = Field(default=None, description="Specific activities or places the user insists on including, in their words")
-    refresh_listings: bool | None = Field(default=None, description="True only when the user asks to refresh or check for the latest listings or prices")
+    refresh: PlanRefresh | None = Field(default=None, description="Only when the user asks to refresh or check for the latest listings or prices")
 
 
 class SlotSelection(Contract):
@@ -222,6 +226,10 @@ class SelectionResult(Contract):
 
 class ReplyText(Contract):
     reply: str
+
+
+class RewrittenRequest(Contract):
+    request: str
 
 
 class Leg(Contract):

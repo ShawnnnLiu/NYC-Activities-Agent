@@ -2,7 +2,11 @@ import re
 
 from planner.tools.get_travel import BASE_FARE_CENTS
 
-MAX_REPLY_WORDS = 120
+MAX_REPLY_WORDS = 90
+OPENING_WORDS = 3
+MIN_REPEATED_SENTENCE_WORDS = 6
+SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
+WORD = re.compile(r"[a-z0-9']+")
 TITLE_PREFIX_WORDS = 3
 TITLE_SNIPPET_CHARS = 60
 MINUTES_IN_DAY = 1440
@@ -27,10 +31,14 @@ def price_amounts(price, amounts):
             amounts.add(value)
 
 
+def add_total(amounts, value):
+    if value is not None and value > 0:
+        amounts.add(value)
+
+
 def plan_amounts(plan, constraints):
     amounts = {BASE_FARE_CENTS}
-    if constraints.budget_cents is not None:
-        amounts.add(constraints.budget_cents)
+    add_total(amounts, constraints.budget_cents)
     if plan is None:
         return amounts
     budget = plan.budget
@@ -38,21 +46,18 @@ def plan_amounts(plan, constraints):
         budget.limit_cents, budget.admissions_cents, budget.transport_cents, budget.total_cents, budget.remaining_cents,
         budget.potential_savings_cents, budget.meals_cents, budget.reserve_cents, budget.known_cents, budget.estimated_cents,
     ):
-        if value is not None:
-            amounts.add(value)
+        add_total(amounts, value)
     if budget.terms is not None:
         for value in (budget.terms.amount_cents, budget.terms.day_limit_cents, budget.terms.meal_allowance_cents):
-            if value is not None:
-                amounts.add(value)
+            add_total(amounts, value)
     for day in plan.days:
-        amounts.add(day.subtotal_cents)
-        if day.limit_cents is not None:
-            amounts.add(day.limit_cents)
+        add_total(amounts, day.subtotal_cents)
+        add_total(amounts, day.limit_cents)
         day_fares = 0
         for leg in day.legs:
-            amounts.add(leg.fare_cents)
+            add_total(amounts, leg.fare_cents)
             day_fares = day_fares + leg.fare_cents
-        amounts.add(day_fares)
+        add_total(amounts, day_fares)
         for slot in day.slots:
             for option in slot.options:
                 price_amounts(option.price, amounts)
@@ -122,9 +127,28 @@ def title_prefix(title):
     return " ".join(words[:TITLE_PREFIX_WORDS]).lower()
 
 
+def common_prefix_length(first, second):
+    length = 0
+    while length < len(first) and length < len(second) and first[length] == second[length]:
+        length = length + 1
+    return length
+
+
+def names_title(text_from_here, title):
+    lowered_title = title.lower()
+    length = common_prefix_length(text_from_here.lower(), lowered_title)
+    if length >= len(lowered_title):
+        return True
+    cut_between_words = lowered_title[length] == " " or (length > 0 and lowered_title[length - 1] == " ")
+    if not cut_between_words:
+        return False
+    rest = text_from_here[length:].lstrip()
+    return rest == "" or not rest[0].isupper()
+
+
 def starts_with_known_title(text_from_here, titles):
     for title in titles:
-        if text_from_here.startswith(title.lower()):
+        if names_title(text_from_here, title):
             return True
     return False
 
@@ -139,7 +163,7 @@ def altered_title_positions(text, plan):
             continue
         position = lowered.find(prefix)
         while position != -1:
-            if position not in positions and not starts_with_known_title(lowered[position:], titles):
+            if position not in positions and not starts_with_known_title(text[position:], titles):
                 positions.append(position)
             position = lowered.find(prefix, position + 1)
     positions.sort()
@@ -153,7 +177,47 @@ def altered_titles(text, plan):
     return snippets
 
 
-def reply_problems(text, plan, constraints):
+def previous_reply(history):
+    for turn in reversed(history):
+        if turn["role"] == "agent":
+            return turn["text"]
+    return None
+
+
+def opening(text):
+    return WORD.findall(text.lower())[:OPENING_WORDS]
+
+
+def repeats_opening(text, earlier):
+    if earlier is None:
+        return False
+    first_words = opening(text)
+    return len(first_words) == OPENING_WORDS and first_words == opening(earlier)
+
+
+def normalized_sentences(text):
+    sentences = []
+    for sentence in SENTENCE_BREAK.split(text.strip()):
+        words = WORD.findall(sentence.lower())
+        if len(words) >= MIN_REPEATED_SENTENCE_WORDS:
+            sentences.append((sentence.strip(), " ".join(words)))
+    return sentences
+
+
+def repeated_sentences(text, earlier):
+    if earlier is None:
+        return []
+    earlier_forms = set()
+    for sentence, form in normalized_sentences(earlier):
+        earlier_forms.add(form)
+    repeated = []
+    for sentence, form in normalized_sentences(text):
+        if form in earlier_forms:
+            repeated.append(sentence)
+    return repeated
+
+
+def reply_problems(text, plan, constraints, earlier_reply=None):
     problems = []
     amounts = plan_amounts(plan, constraints)
     for match in DOLLARS.finditer(text):
@@ -169,6 +233,10 @@ def reply_problems(text, plan, constraints):
         problems.append("it says a stop has no published price, but every stop in the plan has one")
     if BOOKING_CLAIM.search(text):
         problems.append("it claims something was booked or bought")
+    if repeats_opening(text, earlier_reply):
+        problems.append("it opens with the same words as your previous reply")
+    for sentence in repeated_sentences(text, earlier_reply):
+        problems.append("it repeats this sentence from your previous reply: " + sentence)
     if len(text.split()) > MAX_REPLY_WORDS:
         problems.append("it is longer than " + str(MAX_REPLY_WORDS) + " words")
     if not text.strip():

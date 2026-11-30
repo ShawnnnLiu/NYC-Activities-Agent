@@ -12,6 +12,7 @@ from planner.orchestrator.nodes.retrieve_and_price import (
     next_step,
     retrieve_and_price,
 )
+from planner.orchestrator.nodes.rewrite_request import after_rewrite, rewrite_request
 from planner.orchestrator.nodes.schedule_and_validate import allocate_budget, schedule_and_validate
 from planner.orchestrator.nodes.select_into_slots import select_into_slots
 from planner.orchestrator.state import Services, TurnState
@@ -21,6 +22,7 @@ def build_graph():
     graph = StateGraph(TurnState, context_schema=Services)
     graph.add_node("input_check", input_check)
     graph.add_node("refuse", refuse)
+    graph.add_node("rewrite_request", rewrite_request)
     graph.add_node("answer_question", answer_question)
     graph.add_node("fill_constraints", fill_constraints)
     graph.add_node("retrieve_and_price", retrieve_and_price)
@@ -33,6 +35,9 @@ def build_graph():
     graph.add_conditional_edges("input_check", route, {
         "done": END,
         "refuse": "refuse",
+        "rewrite_request": "rewrite_request",
+    })
+    graph.add_conditional_edges("rewrite_request", after_rewrite, {
         "answer_question": "answer_question",
         "fill_constraints": "fill_constraints",
     })

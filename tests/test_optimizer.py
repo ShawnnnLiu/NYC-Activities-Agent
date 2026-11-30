@@ -5,7 +5,7 @@ import pytest
 from planner.memory.session import create_session, load_session
 from planner.orchestrator import optimizer
 from planner.orchestrator.optimizer import allocate, day_options
-from planner.orchestrator.scheduler import DayContext
+from planner.orchestrator.scheduler import DayContext, schedule
 from planner.orchestrator.swap import SwapRejected, apply_swap
 from planner.orchestrator.turn import run_turn
 from planner.tools.get_travel import Travel
@@ -57,6 +57,40 @@ def test_spending_more_is_never_preferred_for_its_own_sake():
     same_but_free = priced("evt:2", 0, 660, title="Free show")
     chosen = best(day_options([expensive, same_but_free], [], {}, 1, 10000, context()))
     assert ids(chosen) == ["evt:2"]
+
+
+def test_the_search_adds_a_fitness_class_only_when_the_model_chose_one_of_that_kind():
+    gallery = priced("evt:1", 0, 660, category="art")
+    yoga = priced("evt:2", 0, 840, category="fitness")
+    talk = priced("evt:3", 0, 1000, category="tour_talk")
+    spin = priced("evt:4", 0, 1100, category="fitness")
+    candidates = [gallery, yoga, talk, spin]
+    for option in day_options(candidates, ["evt:1"], {}, 3, None, context()):
+        assert "evt:2" not in ids(option)
+        assert "evt:4" not in ids(option)
+    offered = day_options(candidates, ["evt:1"], {"evt:1": ["evt:2"]}, 3, None, context())
+    assert any("evt:2" in ids(option) for option in offered)
+    assert all("evt:4" not in ids(option) for option in offered)
+    picked = day_options(candidates, ["evt:1", "evt:4"], {}, 3, None, context())
+    assert any("evt:2" in ids(option) for option in picked)
+
+
+def test_a_kept_day_wins_over_a_searched_plan_the_weights_prefer():
+    pick = priced("evt:1", 0, 660, category="art")
+    swapped_in = priced("evt:2", 0, 660, category="music")
+    kept, _unplaced = schedule([swapped_in], context())
+    options = day_options([pick, swapped_in], ["evt:1"], {}, 1, None, context(), kept_timeline=kept)
+    assert ids(options[0]) == ["evt:2"]
+    assert ids(best(options)) == ["evt:2"]
+
+
+def test_a_kept_day_over_the_cap_gives_way_to_a_plan_that_fits():
+    pricey = priced("evt:1", 5000, 660, category="art")
+    free = priced("evt:2", 0, 660, category="music")
+    kept, _unplaced = schedule([pricey], context())
+    options = day_options([pricey, free], ["evt:1"], {}, 1, 2000, context(), kept_timeline=kept)
+    assert all("evt:1" not in ids(option) for option in options)
+    assert ids(best(options)) == ["evt:2"]
 
 
 def test_fares_count_toward_the_cap_so_a_cheaper_admission_can_still_be_too_far():
