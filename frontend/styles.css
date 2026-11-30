@@ -281,7 +281,8 @@ button {
 }
 
 .empty-state .relax {
-  display: inline-block;
+  display: table;
+  margin: 8px auto 0;
   text-align: left;
 }
 
