@@ -1,7 +1,7 @@
 import datetime
 import re
 
-from planner.budget import NotAnAmount, usd_to_cents
+from planner.budget import NotAnAmount, budget_terms, set_aside_exceeds_limit, usd_to_cents
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
 from planner.orchestrator.formatting import date_label
@@ -245,6 +245,8 @@ def missing_fields(constraints):
         missing.append("budget")
     elif constraints.budget_cents and constraints.party_size > 1 and constraints.budget_scope is None:
         missing.append("budget_scope")
+    elif set_aside_exceeds_limit(budget_terms(constraints)):
+        missing.append("budget_room")
     return missing
 
 

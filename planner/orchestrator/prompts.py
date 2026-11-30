@@ -201,7 +201,7 @@ def explain_prompt(context, problems):
     if context["budget_reading"]:
         sections.append("- Say in a few words how you read the budget, from the \"Budget read as\" line.")
     if context["budget_status"]:
-        sections.append("- State the budget status in plain words: verified means it fits with published prices; estimated means some prices are estimates, counted at the higher amount; unverified means some stops have no published price, so you can't confirm the plan fits.")
+        sections.append("- State the budget status in plain words: verified means it fits with published prices; estimated means some prices are estimates, counted at the higher amount; unverified means some stops have no published price, so you can't confirm the plan fits; over_limit means the counted costs are more than the limit, so say by how much.")
     elif not context["first_plan"]:
         sections.append("- Do not mention the budget status or unpublished prices again. The user already knows.")
     sections.extend([

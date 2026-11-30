@@ -296,7 +296,7 @@ The resolved constraints, stored on the session.
 | `budget_scope` | `group` (shared) or `per_person`. Null until stated; with two or more people and a budget, the planner asks. |
 | `budget_period` | `trip` (all dates together, the default) or `per_day` |
 | `meal_allowance_cents` | Optional food money per person per date, counted inside the limit only when the user asks |
-| `reserve_cents` | Money the user wants held back, kept out of what activities may use |
+| `reserve_cents` | Money the user wants held back, kept out of what activities may use. When the meal allowance for every date plus the reserve is more than the limit, the planner asks for a bigger budget or smaller amounts before planning. |
 | `max_walk_min` | The longest walk the user accepts between stops |
 | `eligibility` | Flags from 2.11. They are the user's own; in a group a personal discount covers one ticket. |
 | `pace` | `relaxed`, `normal`, or `packed` |
@@ -592,8 +592,8 @@ How the example adds up:
 | `budget.known_cents`, `budget.estimated_cents` | Verified admissions plus fares, and admissions counted from an estimate or the top of a range |
 | `budget.meals_cents`, `budget.reserve_cents` | The meal allowance for the party and the dates, and the held-back amount |
 | `budget.total_cents` | The planning total: known, estimated, meals, and reserve |
-| `budget.remaining_cents` | Limit minus planning total. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
-| `budget.status` | `verified`, `estimated`, `unverified`, or `no_limit`, with `status_reason`. It is separate from the plan's `status`, which is about the schedule. |
+| `budget.remaining_cents` | Limit minus planning total, negative when the total is over the limit. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
+| `budget.status` | `verified`, `estimated`, `unverified`, `over_limit`, or `no_limit`, with `status_reason`. `over_limit` means the counted total is more than the limit, and it wins over the others. It is separate from the plan's `status`, which is about the schedule. |
 | `budget.terms` | The `BudgetTerms` above |
 
 ### 3.7 Violations and warnings

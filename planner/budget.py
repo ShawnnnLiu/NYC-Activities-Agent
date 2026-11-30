@@ -134,9 +134,35 @@ def caps_for(constraints, planned_dates):
     return trip_cap, day_cap
 
 
-def budget_status(limit_cents, unresolved, estimated):
+def set_aside_cents(terms):
+    return meals_cents(terms, terms.dates) + terms.reserve_cents
+
+
+def set_aside_exceeds_limit(terms):
+    return terms.limit_cents is not None and set_aside_cents(terms) > terms.limit_cents
+
+
+def set_aside_note(terms):
+    parts = []
+    meals = meals_cents(terms, terms.dates)
+    if meals:
+        parts.append("keeping " + money(meals) + " for food")
+    if terms.reserve_cents:
+        parts.append("holding back " + money(terms.reserve_cents))
+    text = " and ".join(parts)
+    if len(parts) > 1:
+        text = text + " comes to " + money(set_aside_cents(terms)) + ","
+    else:
+        text = text + " is"
+    return text[0].upper() + text[1:] + " more than your " + money(terms.limit_cents) + " budget."
+
+
+def budget_status(limit_cents, total_cents, unresolved, estimated):
     if limit_cents is None:
         return "no_limit", "No limit was set."
+    if total_cents > limit_cents:
+        over = money(total_cents - limit_cents)
+        return "over_limit", "The counted costs come to " + money(total_cents) + ", " + over + " over the " + money(limit_cents) + " limit."
     if unresolved:
         noun = "price is" if unresolved == 1 else "prices are"
         return "unverified", str(unresolved) + " " + noun + " not known, so staying within the limit cannot be confirmed."

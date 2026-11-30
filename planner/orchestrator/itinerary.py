@@ -190,7 +190,7 @@ def plan_budget(timelines, legs_by_day, terms):
     remaining = None
     if terms.limit_cents is not None and unknown == 0:
         remaining = terms.limit_cents - total
-    status, reason = budget_status(terms.limit_cents, unknown, estimate_items)
+    status, reason = budget_status(terms.limit_cents, total, unknown, estimate_items)
     return Budget(
         limit_cents=terms.limit_cents,
         admissions_cents=known + estimated,

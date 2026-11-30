@@ -287,7 +287,7 @@ class Day(Contract):
     legs: list[Leg]
 
 
-BudgetStatus = Literal["verified", "estimated", "unverified", "no_limit"]
+BudgetStatus = Literal["verified", "estimated", "unverified", "over_limit", "no_limit"]
 
 
 class BudgetTerms(Contract):

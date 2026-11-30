@@ -292,3 +292,29 @@ def test_a_group_plan_counts_every_ticket(store):
         for leg in day.legs:
             assert leg.fare_cents in (0, 600)
     assert budget.transport_cents == sum(leg.fare_cents for day in result["plan"].days for leg in day.legs)
+
+
+def test_food_money_and_a_reserve_larger_than_the_limit_are_questioned_before_planning(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = planning_model(ids, ConstraintsPatch=patch(budget_usd=20, party_size=2, budget_per_person=False, meal_allowance_usd=15, reserve_usd=5))
+    result = run_turn(connection, session_id, "$20 for the two of us, keep $15 each for food and hold back $5", model, no_embedding)
+    assert result["outcome"] == "clarify"
+    assert result["plan"] is None
+    assert "Keeping $30 for food and holding back $5 comes to $35, more than your $20 budget." in result["reply"]
+    assert model.count("SelectionResult") == 0
+
+
+def test_food_money_and_a_reserve_that_use_up_the_limit_exactly_can_still_be_planned():
+    result, notes = merged({"budget_usd": 20, "meal_allowance_usd": 15, "reserve_usd": 5})
+    assert missing_fields(result) == []
+    assert notes == []
+
+
+def test_a_plan_whose_counted_costs_pass_the_limit_is_never_verified():
+    pricey = paid("evt:1", 3000)
+    plan = plan_with(pricey, [], budget_cents=2000)
+    budget = plan.budget
+    assert budget.total_cents == 3600
+    assert budget.status == "over_limit"
+    assert budget.status_reason == "The counted costs come to $36, $16 over the $20 limit."
