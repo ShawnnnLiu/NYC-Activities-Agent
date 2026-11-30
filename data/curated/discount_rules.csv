@@ -1,6 +1,6 @@
 venue_slug,program,label,requires_flag,price_type,value,weekdays,start,end,valid_from,valid_to,needs_advance_step,advance_step,source_url,verified_at,notes
 met-fifth-avenue,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://www.metmuseum.org/plan-your-visit,2026-11-30,
-met-fifth-avenue,student,Students,student,fixed,1700,,,,,,0,,https://www.metmuseum.org/plan-your-visit,2026-11-30,"New York, New Jersey, and Connecticut students may pay what they wish instead, which this file does not model."
+met-fifth-avenue,student,Students,student,fixed,1700,,,,,,0,,https://www.metmuseum.org/plan-your-visit,2026-11-30,"New York, New Jersey, and Connecticut students may pay what they wish instead, which the plan does not count."
 met-fifth-avenue,ny_resident_pwyw,Pay what you wish for New York State residents,nyc_resident,pay_what_you_wish,1,,,,,,0,,https://www.metmuseum.org/plan-your-visit,2026-11-30,"The minimum is $0.01 per ticket. Proof of New York State residency, such as IDNYC or a New York library card, is required."
 moma,senior,Seniors 65 and over with ID,senior,fixed,2200,,,,,,0,,https://www.moma.org/visit,2026-11-30,
 moma,student,"Full-time students with ID",student,fixed,1700,,,,,,0,,https://www.moma.org/visit,2026-11-30,
