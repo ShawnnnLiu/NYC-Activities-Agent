@@ -3,15 +3,31 @@ import datetime
 import pytest
 
 from planner.memory.session import create_session, load_session
+from planner.models import Constraints
 from planner.orchestrator import optimizer
+from planner.orchestrator.nodes.schedule_and_validate import (
+    DayChoice,
+    must_do_ids,
+    substitution_notes,
+)
 from planner.orchestrator.optimizer import allocate, day_options
-from planner.orchestrator.nodes.schedule_and_validate import DayChoice, substitution_notes
 from planner.orchestrator.scheduler import DayContext, schedule
 from planner.orchestrator.swap import SwapRejected, apply_swap
 from planner.orchestrator.turn import run_turn
 from planner.tools.get_travel import Travel
 from planner.tools.price_items import list_price
-from tests.planner_store import PLAN_GUARD, SATURDAY, SUNDAY, TODAY, FakeModel, add_event, no_embedding, patch, seeded_store, selection
+from tests.planner_store import (
+    PLAN_GUARD,
+    SATURDAY,
+    SUNDAY,
+    TODAY,
+    FakeModel,
+    add_event,
+    no_embedding,
+    patch,
+    seeded_store,
+    selection,
+)
 from tests.test_scheduler import WINDOW, FlatTravel, candidate
 
 AS_OF = datetime.date(2026, 11, 24)
@@ -202,6 +218,13 @@ def model_for(store_ids, **overrides):
     return FakeModel(replies)
 
 
+def option_in_slot(slot, candidate_id):
+    for option in slot.options:
+        if option.candidate_id == candidate_id:
+            return option
+    return None
+
+
 def swap_safe_options(plan):
     found = []
     for day in plan.days:
@@ -234,7 +257,7 @@ def test_an_unaffordable_swap_is_blocked_and_the_limit_is_never_relaxed(store):
     session_id = create_session(connection)
     plan = run_turn(connection, session_id, "plan it, $100", model_for(store_ids), no_embedding)["plan"]
     first_slot = plan.days[0].slots[0]
-    late_jazz = [option for option in first_slot.options if option.candidate_id == store_ids["late_jazz"]][0]
+    late_jazz = option_in_slot(first_slot, store_ids["late_jazz"])
     assert late_jazz.swap_safe
     # The budget drops to $12 while the browser still shows the old plan. The $10 set plus $9 of fares no longer fits.
     session = load_session(connection, session_id)
@@ -519,3 +542,20 @@ def test_with_no_money_for_fares_the_walking_limit_is_used_to_walk(store):
     leg = first_leg(store, patch(budget_usd=0, max_walk_min=60), "jazz_brunch")
     assert leg.mode == "walk"
     assert leg.fare_cents == 0
+
+
+def test_a_must_do_matches_whole_words_at_their_start(store):
+    connection, store_ids = store
+    party = add_event(connection, "Rooftop Party", "other", "mn-05", 960, 1080)
+    connection.commit()
+    model = model_for(store_ids, ConstraintsPatch=patch(must_do=["art"]))
+    plan = run_turn(connection, create_session(connection), "plan it, and I must see some art", model, no_embedding)["plan"]
+    for day in plan.days:
+        for slot in day.slots:
+            assert slot.selected != party
+    candidates = [
+        priced("evt:1", 0, 660, title="The Metropolitan Museum of Art"),
+        priced("evt:2", 0, 660, title="Start-Up Meetup"),
+        priced("evt:3", 0, 660, title="Art Walk"),
+    ]
+    assert must_do_ids(Constraints(must_do=["art", "the met"]), candidates) == {"evt:1", "evt:3"}

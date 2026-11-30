@@ -66,18 +66,30 @@ def ranked_pool(pick_id, pick_category, alternatives, candidates):
     return pool
 
 
+def names_activity(wanted_words, title_words):
+    for start in range(len(title_words) - len(wanted_words) + 1):
+        matched = True
+        for offset, word in enumerate(wanted_words):
+            if not title_words[start + offset].startswith(word):
+                matched = False
+                break
+        if matched:
+            return True
+    return False
+
+
 def must_do_ids(constraints, candidates):
-    """Candidates whose title holds an activity the user insisted on."""
+    """Candidates whose title holds an activity the user insisted on: each of its words starts a title word, in order."""
     wanted = []
     for title in constraints.must_do:
-        key = activity_key(title)
-        if key:
-            wanted.append(key)
+        words = activity_key(title).split()
+        if words:
+            wanted.append(words)
     ids = set()
     for candidate in candidates:
-        candidate_key = activity_key(candidate.title)
-        for key in wanted:
-            if key in candidate_key:
+        title_words = activity_key(candidate.title).split()
+        for words in wanted:
+            if names_activity(words, title_words):
                 ids.add(candidate.candidate_id)
     return ids
 
