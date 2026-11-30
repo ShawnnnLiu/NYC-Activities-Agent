@@ -67,6 +67,10 @@ def understood_fields(constraints):
         fields["eligibility"] = constraints.eligibility
     if constraints.interests:
         fields["interests"] = constraints.interests
+    if constraints.avoid_categories:
+        fields["avoid_categories"] = constraints.avoid_categories
+    if constraints.prefer_categories:
+        fields["prefer_categories"] = constraints.prefer_categories
     return fields
 
 

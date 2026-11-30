@@ -270,6 +270,7 @@ def refresh_plan(plan, context, version):
             subtotal_cents=subtotal,
             limit_cents=day_cap,
             relax=day.relax,
+            note=day.note,
             slots=refreshed_slots(day, timeline, legs, totals, day_context, context, all_selected_keys),
             legs=legs,
         ))
@@ -284,7 +285,7 @@ def draft_option(candidate):
     return option_from(candidate, None, None, False, "schedule", None, None)
 
 
-def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax):
+def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax, note=None):
     slots = []
     for index, placed in enumerate(timeline):
         options = [current_option(placed)]
@@ -298,7 +299,7 @@ def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax):
             options=options,
         ))
     return Day(
-        date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, slots=slots, legs=[],
+        date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, note=note, slots=slots, legs=[],
     )
 
 

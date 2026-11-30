@@ -1,0 +1,163 @@
+import datetime
+
+import pytest
+
+from planner.memory.session import create_session, load_session
+from planner.models import Constraints, ConstraintsPatch
+from planner.orchestrator.constraints import dates_to_plan, resolve_categories, preference_notes
+from planner.orchestrator.formatting import preference_lines
+from planner.orchestrator.nodes.schedule_and_validate import day_hints
+from planner.orchestrator.turn import run_turn
+from tests.planner_store import (
+    PLAN_GUARD,
+    SATURDAY,
+    SUNDAY,
+    TODAY,
+    FakeModel,
+    no_embedding,
+    patch,
+    seeded_store,
+    selection,
+)
+
+SATURDAY_DATE = datetime.date.fromisoformat(SATURDAY)
+SUNDAY_DATE = datetime.date.fromisoformat(SUNDAY)
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, ids = seeded_store(tmp_path / "store.db")
+    yield connection, ids
+    connection.close()
+
+
+def follow_up(**values):
+    settings = {"dates": None, "window": None, "start_location": None, "budget_usd": None}
+    settings.update(values)
+    return patch(**settings)
+
+
+def model_for(ids, constraints_patch, picks=None):
+    replies = {
+        "GuardResult": PLAN_GUARD,
+        "ConstraintsPatch": constraints_patch,
+        "SelectionResult": picks or selection(ids),
+        "ReplyText": {"reply": "Here is your plan."},
+    }
+    return FakeModel(replies)
+
+
+def categories_in(day):
+    found = set()
+    for slot in day.slots:
+        for option in slot.options:
+            found.add(option.category)
+    return found
+
+
+def day_on(plan, plan_date):
+    for day in plan.days:
+        if day.date == plan_date:
+            return day
+    return None
+
+
+def notes_passed_on(prompt):
+    for line in prompt.splitlines():
+        if line.startswith("Notes to pass on:"):
+            return line
+    return ""
+
+
+def preference_patch(**values):
+    return ConstraintsPatch.model_validate(follow_up(**values))
+
+
+def test_a_kind_moves_between_avoided_and_favoured_and_can_be_allowed_again():
+    start = Constraints()
+    avoid, prefer = resolve_categories(start, preference_patch(avoid_categories=["museum", "fitness"]))
+    assert (avoid, prefer) == (["museum", "fitness"], [])
+    avoiding = Constraints(avoid_categories=avoid, prefer_categories=prefer)
+    avoid, prefer = resolve_categories(avoiding, preference_patch(prefer_categories=["museum", "market_food"]))
+    assert (avoid, prefer) == (["fitness"], ["museum", "market_food"])
+    avoid, prefer = resolve_categories(avoiding, preference_patch(allow_categories=["museum"]))
+    assert (avoid, prefer) == (["fitness"], [])
+
+
+def test_a_preference_change_is_confirmed_once_and_shown_in_the_panel():
+    start = Constraints(avoid_categories=["fitness"])
+    notes = preference_notes(start, ["fitness", "museum"], ["market_food"])
+    assert notes == ["I'll leave out museums from now on.", "I'll favour markets and food from now on."]
+    assert preference_notes(start, [], []) == ["Fitness classes can come back into the plan."]
+    assert preference_notes(start, ["fitness"], []) == []
+    remembered = Constraints(avoid_categories=["museum", "fitness"], prefer_categories=["market_food"])
+    assert preference_lines(remembered) == ["Leaving out museums and fitness classes", "Favouring markets and food"]
+
+
+def test_an_avoided_kind_leaves_the_plan_is_remembered_and_stays_out_of_new_dates(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    first = run_turn(connection, session_id, "plan Saturday", model_for(ids, patch()), no_embedding)
+    assert "art" in categories_in(day_on(first["plan"], SATURDAY_DATE))
+
+    model = model_for(ids, follow_up(avoid_categories=["art"]))
+    second = run_turn(connection, session_id, "no art please", model, no_embedding)
+    saturday = day_on(second["plan"], SATURDAY_DATE)
+    assert saturday.slots
+    assert "art" not in categories_in(saturday)
+    assert load_session(connection, session_id)["constraints"].avoid_categories == ["art"]
+    assert "I'll leave out art from now on." in notes_passed_on(model.last_prompt("ReplyText"))
+
+    sunday_dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
+    model = model_for(ids, follow_up(dates=sunday_dates))
+    third = run_turn(connection, session_id, "add Sunday too", model, no_embedding)
+    for day in third["plan"].days:
+        assert "art" not in categories_in(day)
+    assert "I'll leave out art" not in notes_passed_on(model.last_prompt("ReplyText"))
+
+
+def test_avoiding_a_kind_replans_only_the_dates_that_hold_it(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    plan = run_turn(connection, session_id, "plan Saturday", model_for(ids, patch()), no_embedding)["plan"]
+    before = Constraints(dates=[SATURDAY_DATE, SUNDAY_DATE])
+    after = Constraints(dates=[SATURDAY_DATE, SUNDAY_DATE], avoid_categories=["art"])
+    assert dates_to_plan(before, after, plan, None) == [SATURDAY_DATE, SUNDAY_DATE]
+    no_film = Constraints(dates=[SATURDAY_DATE, SUNDAY_DATE], avoid_categories=["film"])
+    assert dates_to_plan(before, no_film, plan, None) == [SUNDAY_DATE]
+
+
+def test_a_favoured_kind_is_named_to_the_model_that_picks_activities(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = model_for(ids, patch(prefer_categories=["market_food"]))
+    run_turn(connection, session_id, "plan Saturday, more markets", model, no_embedding)
+    assert "Kinds of activity the user asked for more of: markets and food." in model.last_prompt("SelectionResult")
+
+
+def test_picks_that_leave_the_day_mostly_free_are_topped_up(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    one_pick = {"reason": "Just one.", "slots": [{"pick": ids["gallery_talk"], "alternatives": []}]}
+    model = model_for(ids, patch(), one_pick)
+    result = run_turn(connection, session_id, "plan Saturday", model, no_embedding)
+    saturday = day_on(result["plan"], SATURDAY_DATE)
+    assert len(saturday.slots) > 1
+    labels = []
+    for event in result["events"]:
+        labels.append(event.label)
+    assert "Looked for more stops because the picks left most of Sat, Dec 5 free" in labels
+    assert "to fill more of your free time on Sat, Dec 5." in model.last_prompt("ReplyText")
+
+
+def test_a_mostly_free_day_never_suggests_longer_hours_and_says_what_was_left_out():
+    counts = {"hours": 8, "area": 2, "category": 5}
+    constraints = Constraints(avoid_categories=["museum"])
+    relax, note = day_hints("valid", True, counts, constraints)
+    assert [suggestion.constraint for suggestion in relax] == ["area"]
+    assert note == "Few listings fit this day after leaving out museums."
+    relax, note = day_hints("partial", False, counts, constraints)
+    assert [suggestion.constraint for suggestion in relax] == ["hours", "area"]
+    assert note is None
+    assert day_hints("valid", False, counts, constraints) == ([], None)

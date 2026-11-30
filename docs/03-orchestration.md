@@ -189,6 +189,7 @@ Resolution and validation rules:
 | Budget | A positive amount in dollars, or an explicit "no limit". An amount over $10,000 is treated as a likely typo and confirmed. |
 | Eligibility | Only flags from the known list are kept. |
 | Age band | Needed only when nightlife is requested. |
+| Kinds to avoid or favour | The model maps "no museums" or "more markets" onto the fixed category list. A kind the user avoids is never also favoured, and "museums are fine again" removes it from the avoided list. Both lists stay with the session and are confirmed once in the reply. |
 
 Required fields are the dates, the free window, the start location, and the budget.
 If any are missing, the node writes one clarifying question that lists all of them, and the turn ends with the `clarify` outcome.
@@ -196,6 +197,7 @@ Eligibility is not required: it defaults to none, and the reply mentions that di
 
 For a revision, the patch also carries a `change` object with the dates it applies to and the instruction in the user's words.
 The dates to replan are the dates named in the change, plus any date that a changed constraint makes invalid.
+A newly avoided kind replans every date whose plan holds it, and a newly favoured kind replans every date.
 Dates that are still valid are left untouched.
 
 Failure: if the call fails or returns an invalid patch after one retry, the turn ends with the `error` outcome.
@@ -208,7 +210,7 @@ Steps:
 
 **Built on 2026-11-26** as follows.
 
-1. Let `live_search` refresh the listings first when they are stale or missing for the date, then call `search_events` with the date, the free window, the start location, the cap from 4.11, the interests, the age band, and the ids to exclude.
+1. Let `live_search` refresh the listings first when they are stale or missing for the date, then call `search_events` with the date, the free window, the start location, the cap from 4.11, the interests, the age band, the ids to exclude, and the kinds the user avoids.
 2. If fewer than 12 candidates come back, let `live_search` fetch once more for that date and search again.
    Then confirm on their own pages the prices of curated venues whose evidence is older than 14 days.
 3. Call `price_items` for the candidates, for the party size, the date, and the user's flags.
@@ -259,6 +261,8 @@ The fallback means a model outage degrades the plan's quality but not its validi
 
 1. Weight each candidate: the model's picks highest, then their alternatives, then the rest by interest score, and a must-do activity above all.
 2. Search combinations of the 14 best-weighted candidates, at most as many stops as the model picked, with at most 2 per category and no repeated activity.
+   When the best of those plans leaves the day mostly free, search again with up to the pace's number of stops, so a thin pick list does not leave hours empty.
+   A kind the user asked for more of adds to a candidate's weight, and each stop without a published price costs a little, so a priced stop wins a tie.
    The search is depth-first, stops after 20,000 combinations, and skips any combination whose admissions alone pass the cap.
 3. Schedule each combination with the rules in 4.8, add the legs it needs with the user's walking limit, and keep it only if admissions plus fares fit the cap.
 4. Score it: the weights of its stops, plus variety and useful time, minus travel minutes and a very small amount per dollar so the cheaper of two equal plans wins.
@@ -271,7 +275,8 @@ The fallback means a model outage degrades the plan's quality but not its validi
    A combination that repeats an activity on two dates is skipped.
    A small penalty on the gap between the most and least expensive day breaks ties toward an even split.
 2. Build each day, attach alternatives with the rules in 4.9, and recompute the whole plan with `refresh_plan`.
-3. Note each pick that was replaced or dropped, in plain words, for the reply.
+3. Note each pick that was replaced, dropped, or added, in plain words, for the reply.
+4. A day that is mostly free gets a note, "Few listings fit this day", naming the kinds the user left out when they removed listings, and only suggestions that would add options inside the free window: never longer hours, and never a kind the user left out.
 
 Because a plan with a cheaper stop scores the same as one with the expensive stop, minus travel, a cheaper suitable substitute is always tried before a stop is dropped.
 A cheaper admission that needs a transit fare can cost more than the original, and the cost check includes the fares, so that is caught.

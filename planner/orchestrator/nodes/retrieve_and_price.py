@@ -202,6 +202,7 @@ def retrieve_and_price(state, runtime: Runtime):
         age_band=constraints.age_band,
         include_nightlife=constraints.include_nightlife,
         exclude_ids=picks_on_other_dates(state["plan"], plan_date),
+        exclude_categories=constraints.avoid_categories,
         limit=limit,
     )
     result = search_with_live_lookup(services, request, refresh, price_check_ids)

@@ -32,6 +32,48 @@ def clock_label(minutes):
     return text
 
 
+CATEGORY_LABELS = {
+    "museum": "museums",
+    "art": "art",
+    "music": "music",
+    "theater": "theater",
+    "comedy": "comedy",
+    "film": "film",
+    "outdoors": "outdoor places",
+    "tour_talk": "tours and talks",
+    "market_food": "markets and food",
+    "family": "family events",
+    "fitness": "fitness classes",
+    "sports": "sports",
+    "festival": "festivals",
+    "nightlife": "nightlife",
+    "other": "other events",
+}
+
+
+def category_list(categories, capitalized=False):
+    labels = []
+    for category in categories:
+        labels.append(CATEGORY_LABELS[category])
+    if len(labels) > 1:
+        text = ", ".join(labels[:-1]) + " and " + labels[-1]
+    else:
+        text = labels[0]
+    if capitalized:
+        return text[0].upper() + text[1:]
+    return text
+
+
+def preference_lines(constraints):
+    """What the planner remembers about the kinds of activity the user wants, in the words the panel shows."""
+    lines = []
+    if constraints.avoid_categories:
+        lines.append("Leaving out " + category_list(constraints.avoid_categories))
+    if constraints.prefer_categories:
+        lines.append("Favouring " + category_list(constraints.prefer_categories))
+    return lines
+
+
 def money(cents):
     if cents % 100 == 0:
         return "$" + str(cents // 100)
@@ -124,6 +166,8 @@ def day_detail_lines(day):
         lines.append("  " + leg_text(day.legs[-1]))
     if day.slots and is_mostly_free(day):
         lines.append("  mostly free: activities fill " + hours_number(planned_minutes(day)) + " of " + hours_number(window_minutes(day)) + " free hours")
+    if day.note:
+        lines.append("  note: " + day.note)
     for suggestion in day.relax:
         lines.append("  to get more options: " + suggestion.detail)
     return lines

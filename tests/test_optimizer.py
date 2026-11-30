@@ -88,6 +88,14 @@ def test_with_a_limit_an_unknown_price_can_still_be_planned():
     assert ids(best(options)) == ["evt:1"]
 
 
+def test_a_favoured_kind_wins_over_an_equal_one():
+    music = priced("evt:1", 0, 660, category="music", title="Concert")
+    market = priced("evt:2", 0, 660, category="market_food", title="Market")
+    assert ids(best(day_options([music, market], [], {}, 1, None, context()))) == ["evt:1"]
+    favoured = day_options([music, market], [], {}, 1, None, context(), preferred_categories=["market_food"])
+    assert ids(best(favoured)) == ["evt:2"]
+
+
 def test_a_kept_day_wins_over_a_searched_plan_the_weights_prefer():
     pick = priced("evt:1", 0, 660, category="art")
     swapped_in = priced("evt:2", 0, 660, category="music")

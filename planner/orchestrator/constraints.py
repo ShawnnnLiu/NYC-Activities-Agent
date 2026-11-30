@@ -4,7 +4,7 @@ import re
 from planner.budget import NotAnAmount, usd_to_cents
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
-from planner.orchestrator.formatting import date_label
+from planner.orchestrator.formatting import category_list, date_label
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -209,6 +209,43 @@ def merged_list(existing, added):
     return merged
 
 
+def without(values, removed):
+    kept = []
+    for value in values:
+        if value not in removed:
+            kept.append(value)
+    return kept
+
+
+def resolve_categories(constraints, patch):
+    """The kinds of activity to leave out and to favour, after this message. A kind is never in both lists."""
+    avoid = list(constraints.avoid_categories)
+    prefer = list(constraints.prefer_categories)
+    if patch.avoid_categories:
+        avoid = merged_list(avoid, patch.avoid_categories)
+        prefer = without(prefer, patch.avoid_categories)
+    if patch.prefer_categories:
+        prefer = merged_list(prefer, patch.prefer_categories)
+        avoid = without(avoid, patch.prefer_categories)
+    if patch.allow_categories:
+        avoid = without(avoid, patch.allow_categories)
+    return avoid, prefer
+
+
+def preference_notes(constraints, avoid, prefer):
+    notes = []
+    newly_avoided = without(avoid, constraints.avoid_categories)
+    allowed_again = without(constraints.avoid_categories, avoid)
+    newly_preferred = without(prefer, constraints.prefer_categories)
+    if newly_avoided:
+        notes.append("I'll leave out " + category_list(newly_avoided) + " from now on.")
+    if allowed_again:
+        notes.append(category_list(allowed_again, capitalized=True) + " can come back into the plan.")
+    if newly_preferred:
+        notes.append("I'll favour " + category_list(newly_preferred) + " from now on.")
+    return notes
+
+
 def normalized_interests(interests):
     cleaned = []
     for interest in interests:
@@ -260,6 +297,10 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         updates["include_nightlife"] = patch.include_nightlife
     if patch.pace is not None:
         updates["pace"] = patch.pace
+    avoid, prefer = resolve_categories(constraints, patch)
+    notes.extend(preference_notes(constraints, avoid, prefer))
+    updates["avoid_categories"] = avoid
+    updates["prefer_categories"] = prefer
     values = constraints.model_dump()
     values.update(updates)
     return Constraints.model_validate(values), notes
@@ -281,7 +322,7 @@ def missing_fields(constraints):
 
 
 def planning_settings(constraints):
-    settings = constraints.model_dump(mode="json", exclude={"dates", "windows"})
+    settings = constraints.model_dump(mode="json", exclude={"dates", "windows", "avoid_categories", "prefer_categories"})
     window_values = []
     for window in constraints.windows.values():
         value = (window.start_min, window.end_min)
@@ -314,9 +355,20 @@ def refresh_dates(refresh, constraints):
 
 
 def dates_to_plan(previous_constraints, constraints, plan, change):
-    all_dates = list(constraints.dates)
+    """The dates to plan again this turn: what the user changed, plus any date holding a kind they now leave out."""
     if plan is None:
-        return all_dates
+        return list(constraints.dates)
+    requested = requested_dates(previous_constraints, constraints, plan, change)
+    newly_avoided = without(constraints.avoid_categories, previous_constraints.avoid_categories)
+    chosen = []
+    for plan_date in constraints.dates:
+        if plan_date in requested or holds_category(plan, plan_date, newly_avoided):
+            chosen.append(plan_date)
+    return chosen
+
+
+def requested_dates(previous_constraints, constraints, plan, change):
+    all_dates = list(constraints.dates)
     planned = set()
     for day in plan.days:
         planned.add(day.date)
@@ -337,4 +389,19 @@ def dates_to_plan(previous_constraints, constraints, plan, change):
         return all_dates
     if planning_settings(previous_constraints) != planning_settings(constraints):
         return all_dates
+    if without(constraints.prefer_categories, previous_constraints.prefer_categories):
+        return all_dates
     return unplanned
+
+
+def holds_category(plan, plan_date, categories):
+    if not categories:
+        return False
+    for day in plan.days:
+        if day.date != plan_date:
+            continue
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id == slot.selected and option.category in categories:
+                    return True
+    return False

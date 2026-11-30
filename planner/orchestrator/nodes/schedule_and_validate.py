@@ -6,6 +6,7 @@ from planner.config import MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT, SLOTS_BY_PA
 from planner.orchestrator.formatting import (
     MOSTLY_FREE_SHARE,
     activity_key,
+    category_list,
     date_label,
     money,
     stop_count,
@@ -225,6 +226,14 @@ def kept_day(services, selection, candidates, day_context):
     return timeline
 
 
+def best_option(options):
+    best = options[0]
+    for option in options:
+        if option.value > best.value:
+            best = option
+    return best
+
+
 def cheapest_cents(options):
     cheapest = options[0].cost_cents
     for option in options:
@@ -242,13 +251,19 @@ def schedule_and_validate(state, runtime: Runtime):
     day_context = context.day_context(plan_date)
     selection = state["selection"]
     gone = selection.get("gone", [])
-    # The model decides how full the day should be; the search may substitute stops but never adds more.
-    slot_limit = min(SLOTS_BY_PACE[constraints.pace], max(1, len(selection["picks"]) + len(gone)))
+    pace_limit = SLOTS_BY_PACE[constraints.pace]
+    slot_limit = min(pace_limit, max(1, len(selection["picks"]) + len(gone)))
     must_do = must_do_ids(constraints, candidates)
     kept = None
     if selection["source"] == "kept":
         kept = kept_day(services, selection, candidates, day_context)
-    options = day_options(candidates, selection["picks"], selection["alternatives"], slot_limit, state["day_cap"], day_context, must_do, kept)
+    preferred = constraints.prefer_categories
+    options = day_options(candidates, selection["picks"], selection["alternatives"], slot_limit, state["day_cap"], day_context, must_do, kept, preferred)
+    window = constraints.windows[plan_date]
+    if slot_limit < pace_limit and mostly_free(best_option(options).timeline, window):
+        options = day_options(candidates, selection["picks"], selection["alternatives"], pace_limit, state["day_cap"], day_context, must_do, kept, preferred)
+        detail = {"date": plan_date.isoformat(), "picked": len(selection["picks"]), "slot_limit": pace_limit}
+        services.log.add("schedule_and_validate", "code", "ok", "Looked for more stops because the picks left most of " + date_label(plan_date) + " free", detail)
     detail = {
         "date": plan_date.isoformat(),
         "feasible_plans": len(options),
@@ -285,17 +300,40 @@ def kept_spending(plan, replanned):
     return total
 
 
-def substitution_notes(picks, chosen_ids, candidates):
+def substitution_notes(picks, chosen_ids, candidates, plan_date):
     by_id = {}
     for candidate in candidates:
         by_id[candidate.candidate_id] = candidate
-    swapped, dropped, _added = substitutions(picks, chosen_ids, by_id)
+    swapped, dropped, added = substitutions(picks, chosen_ids, by_id)
     notes = []
     for old, new in swapped:
         notes.append("I chose " + new.title + " instead of " + old.title + " to stay inside the budget and the schedule.")
     for old_id in dropped:
         notes.append(by_id[old_id].title + " did not fit the budget or the schedule with the rest of the day.")
+    if added:
+        titles = []
+        for candidate_id in added:
+            titles.append(by_id[candidate_id].title)
+        notes.append("I added " + ", ".join(titles) + " to fill more of your free time on " + date_label(plan_date) + ".")
     return notes
+
+
+def day_hints(status, idle, filter_counts, constraints):
+    """Suggestions that would add options, and a note on why the day is thin. Longer hours cannot fill a day that is
+    already mostly free, and a kind the user left out is never suggested back."""
+    if status == "valid" and not idle:
+        return [], None
+    skip = set()
+    if idle:
+        skip.add("hours")
+    relax = relax_suggestions(filter_counts, skip)
+    note = None
+    if idle:
+        note = "Few listings fit this day"
+        if filter_counts.get("category", 0) > 0 and constraints.avoid_categories:
+            note = note + " after leaving out " + category_list(constraints.avoid_categories)
+        note = note + "."
+    return relax, note
 
 
 def allocate_budget(state, runtime: Runtime):
@@ -322,12 +360,11 @@ def allocate_budget(state, runtime: Runtime):
         candidates = state["candidates"][iso]
         window = constraints.windows[plan_date]
         status = day_status(option.timeline, entry["picks"] + entry["gone"])
-        relax = []
-        if status != "valid" or mostly_free(option.timeline, window):
-            relax = relax_suggestions(state.get("filter_counts_by_date", {}).get(iso, {}))
-        plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax)), context, plan.version)
+        counts = state.get("filter_counts_by_date", {}).get(iso, {})
+        relax, note = day_hints(status, mostly_free(option.timeline, window), counts, constraints)
+        plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax, note)), context, plan.version)
         if entry["source"] == "model":
-            notes.extend(substitution_notes(entry["picks"], option.candidate_ids, candidates))
+            notes.extend(substitution_notes(entry["picks"], option.candidate_ids, candidates, plan_date))
         elif entry["source"] == "kept":
             notes.extend(recheck_notes(day_on(state["previous_plan"], plan_date), option.timeline, entry["gone"], plan_date))
         spent[iso] = option.cost_cents
@@ -340,7 +377,7 @@ def allocate_budget(state, runtime: Runtime):
         for placed in option.timeline:
             pools.append(ranked_pool(placed.candidate.candidate_id, placed.candidate.category, entry["alternatives"], candidates))
         alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
-        rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax)
+        rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax, day.note)
         plan = refresh_plan(with_day(plan, rebuilt), context, plan.version)
     detail = {"cap_cents": cap, "spent_by_date": spent}
     label = "Split the budget across " + str(len(chosen)) + (" date" if len(chosen) == 1 else " dates")

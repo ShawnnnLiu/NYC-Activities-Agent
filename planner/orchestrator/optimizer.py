@@ -22,6 +22,7 @@ WEIGHT_PICK = 3.0
 WEIGHT_ALTERNATIVE = 2.0
 WEIGHT_OTHER = 1.0
 WEIGHT_MUST_DO = 10.0
+PREFERRED_CATEGORY_BONUS = 1.0
 SCORE_WEIGHT = 1.0
 VARIETY_BONUS = 0.4
 USEFUL_HOUR_BONUS = 0.15
@@ -43,8 +44,9 @@ class DayOption:
     keys: frozenset = frozenset()
 
 
-def candidate_weights(candidates, picks, alternatives, must_do_ids):
-    """How much the user would want each candidate: the model's pick, then its alternatives, then the rest by rank."""
+def candidate_weights(candidates, picks, alternatives, must_do_ids, preferred_categories=()):
+    """How much the user would want each candidate: the model's pick, then its alternatives, then the rest by rank,
+    with a bonus for the kinds of activity the user asked for more of."""
     alternative_ids = set()
     for options in alternatives.values():
         alternative_ids.update(options)
@@ -58,6 +60,8 @@ def candidate_weights(candidates, picks, alternatives, must_do_ids):
             weight = WEIGHT_ALTERNATIVE
         else:
             weight = WEIGHT_OTHER
+        if candidate.category in preferred_categories:
+            weight = weight + PREFERRED_CATEGORY_BONUS
         weights[candidate.candidate_id] = weight + SCORE_WEIGHT * max(0.0, candidate.score)
     return weights
 
@@ -213,9 +217,9 @@ def kept_option(timeline, weights, cap_cents, day_context):
     return DayOption(timeline, cost, value + KEPT_DAY_BONUS, travel_min, ids, frozenset(keys))
 
 
-def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), kept_timeline=None):
+def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), kept_timeline=None, preferred_categories=()):
     """The feasible plans for one date. A kept timeline, the day the user already has, comes first when it fits."""
-    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids))
+    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids), set(preferred_categories))
     suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
     # The shortlist is chosen by weight; the search inserts fixed-time events first, as the scheduler does.
     pool = sorted(shortlist(suitable, weights), key=insertion_order)

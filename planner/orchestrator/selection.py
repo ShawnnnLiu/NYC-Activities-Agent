@@ -69,9 +69,11 @@ def prompt_candidates(candidates, cap):
     return kept
 
 
-def relax_suggestions(filter_counts):
+def relax_suggestions(filter_counts, skip=()):
     ranked = []
     for name, count in filter_counts.items():
+        if name in skip:
+            continue
         if name in RELAX_TEXT and count > 0:
             ranked.append((count, name))
     ranked.sort(reverse=True)

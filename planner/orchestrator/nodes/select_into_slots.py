@@ -2,7 +2,7 @@ from langgraph.runtime import Runtime
 
 from planner.config import SLOTS_BY_PACE
 from planner.models import SelectionResult
-from planner.orchestrator.formatting import candidate_row, date_label
+from planner.orchestrator.formatting import candidate_row, category_list, date_label
 from planner.orchestrator.itinerary import PlanContext
 from planner.orchestrator.plan_updates import day_on, selected_titles
 from planner.orchestrator.prompts import select_prompt
@@ -29,6 +29,12 @@ def current_picks(state, plan_date):
     return selected_titles(previous_day)
 
 
+def preferred_text(constraints):
+    if not constraints.prefer_categories:
+        return None
+    return category_list(constraints.prefer_categories)
+
+
 def model_selection(state, services, plan_date, candidates, slot_limit):
     rows = []
     candidates_by_id = {}
@@ -44,6 +50,7 @@ def model_selection(state, services, plan_date, candidates, slot_limit):
             slot_limit,
             state["day_target"],
             state["constraints"].interests,
+            preferred_text(state["constraints"]),
             titles_on_other_dates(state["plan"], plan_date),
             state.get("instruction"),
             current_picks(state, plan_date),

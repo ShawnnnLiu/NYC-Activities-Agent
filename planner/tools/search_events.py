@@ -19,7 +19,7 @@ from planner.travel import lower_bound_transit_minutes, table_transit_minutes
 
 MAX_TRANSIT_MIN_FROM_START = 60
 YOUNGEST_AGE_IN_BAND = {"under_18": 0, "18_to_20": 18, "21_plus": 21}
-FILTER_NAMES = ["hours", "area", "price", "age", "nightlife", "excluded"]
+FILTER_NAMES = ["hours", "area", "price", "age", "nightlife", "category", "excluded"]
 WORD = re.compile(r"[a-z0-9]+")
 STOP_WORDS = {"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
 WHITESPACE = re.compile(r"\s+")
@@ -141,6 +141,10 @@ def allowed_nightlife(item, request, context):
     return item.category != "nightlife" or request.include_nightlife
 
 
+def wanted_category(item, request, context):
+    return item.category not in request.exclude_categories
+
+
 def not_excluded(item, request, context):
     return item.candidate_id not in context["excluded"]
 
@@ -151,6 +155,7 @@ FILTERS = {
     "price": within_price,
     "age": allowed_by_age,
     "nightlife": allowed_nightlife,
+    "category": wanted_category,
     "excluded": not_excluded,
 }
 

@@ -25,6 +25,7 @@ const CATEGORY_LABELS = {
 const view = {
   sessionId: null,
   plan: null,
+  preferences: [],
   activeDate: null,
   busy: false,
   planError: null,
@@ -35,6 +36,7 @@ const composer = document.getElementById("composer");
 const input = document.getElementById("message-input");
 const sendButton = document.getElementById("send");
 const budgetElement = document.getElementById("budget");
+const preferencesElement = document.getElementById("preferences");
 const tabsElement = document.getElementById("day-tabs");
 const dayElement = document.getElementById("day-view");
 
@@ -483,12 +485,8 @@ function renderDay(day) {
     heading.appendChild(element("span", "day-total", dayTotal));
   }
   dayElement.appendChild(heading);
-  if (day.slots.length && day.relax.length) {
-    const details = [];
-    for (const suggestion of day.relax) {
-      details.push(suggestion.detail);
-    }
-    dayElement.appendChild(element("div", "day-note", "Few listings fit this day: " + details.join("; ") + "."));
+  if (day.slots.length && (day.note || day.relax.length)) {
+    dayElement.appendChild(element("div", "day-note", dayNoteText(day)));
   }
   if (!day.slots.length) {
     const empty = element("div", "empty-state", "Nothing fit on this day within your hours and budget.");
@@ -510,8 +508,33 @@ function renderDay(day) {
   dayElement.appendChild(element("div", "leg", legText(lastLeg, false, true)));
 }
 
+function renderPreferences() {
+  preferencesElement.replaceChildren();
+  preferencesElement.hidden = !view.preferences.length;
+  if (view.preferences.length) {
+    preferencesElement.appendChild(element("span", "preferences-label", "Remembered:"));
+    preferencesElement.appendChild(element("span", null, view.preferences.join(" · ")));
+  }
+}
+
+function dayNoteText(day) {
+  const parts = [];
+  if (day.note) {
+    parts.push(day.note);
+  }
+  if (day.relax.length) {
+    const details = [];
+    for (const suggestion of day.relax) {
+      details.push(suggestion.detail);
+    }
+    parts.push("To get more options: " + details.join("; ") + ".");
+  }
+  return parts.join(" ");
+}
+
 function renderPlan() {
   const plan = view.plan;
+  renderPreferences();
   renderBudget(plan);
   if (!plan || !plan.days.length) {
     tabsElement.replaceChildren();
@@ -578,6 +601,7 @@ async function sendMessage(text) {
     pending.remove();
     addMessage("agent", result.text, result.events);
     view.plan = result.plan;
+    view.preferences = result.preferences || [];
     view.planError = null;
   } catch (error) {
     pending.remove();
@@ -591,6 +615,7 @@ async function newSession() {
   const result = await api("POST", "/api/sessions");
   view.sessionId = result.session_id;
   view.plan = null;
+  view.preferences = [];
   view.activeDate = null;
   view.planError = null;
   try {
@@ -607,6 +632,7 @@ async function loadSession(sessionId) {
   const session = await api("GET", "/api/sessions/" + sessionId);
   view.sessionId = sessionId;
   view.plan = session.plan;
+  view.preferences = session.preferences || [];
   messagesElement.replaceChildren();
   if (!session.turns.length) {
     renderIntro();

@@ -78,6 +78,9 @@ An alternative without a published price can be chosen, and its cost change read
 When a planned stop has no published price, the badge reads "Not confirmed", the red line says how many stops have no published price and that the plan can't be confirmed to fit the limit, and "Unallocated" becomes "Left for unpublished prices", the limit minus the published total.
 Each such stop reads "Price not published".
 A day with a per-day limit shows "Day total $X of $Y".
+Under the budget, a "Remembered:" line lists the kinds of activity the planner leaves out or favours, such as "Leaving out museums · Favouring markets and food".
+The message and session responses carry these lines as `preferences`.
+A mostly free day shows its note, such as "Few listings fit this day after leaving out museums.", followed by any suggestions as "To get more options: ...".
 When the health check reports a missing key or an empty store, a banner at the top says how to fix it.
 
 ### 2.4 Step log (Decided)
