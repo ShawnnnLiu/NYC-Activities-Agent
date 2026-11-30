@@ -1,6 +1,7 @@
 import re
 
 MINUTES_IN_DAY = 1440
+MOSTLY_FREE_SHARE = 3
 WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -84,25 +85,76 @@ def selected_options(day):
     return options
 
 
-def plan_summary(plan):
+def leg_text(leg):
+    if leg.from_id == "start":
+        place = "leaves the start point at " + clock_label(leg.depart_min) + ", "
+    elif leg.to_id == "start":
+        place = "heads back at " + clock_label(leg.depart_min) + ", "
+    else:
+        place = "then "
+    text = place + str(leg.minutes) + " min by " + leg.mode
+    if leg.fare_cents:
+        text = text + " (" + money(leg.fare_cents) + ")"
+    return text
+
+
+def day_detail_lines(day):
+    lines = []
+    header = date_label(day.date) + " (" + day.status + ")"
+    if day.slots:
+        header = header + ", day cost " + money(day.subtotal_cents)
+    lines.append(header)
+    options = selected_options(day)
+    for index, option in enumerate(options):
+        lines.append("  " + leg_text(day.legs[index]))
+        lines.append(
+            "  " + clock_label(option.start_min) + " to " + clock_label(option.end_min) + ": "
+            + option.title + ", " + option.neighborhood + ", " + price_text(option.price)
+        )
+    if day.legs:
+        lines.append("  " + leg_text(day.legs[-1]))
+    if day.slots and is_mostly_free(day):
+        lines.append("  mostly free: activities fill " + hours_number(planned_minutes(day)) + " of " + hours_number(window_minutes(day)) + " free hours")
+    for suggestion in day.relax:
+        lines.append("  to get more options: " + suggestion.detail)
+    return lines
+
+
+def planned_minutes(day):
+    total = 0
+    for option in selected_options(day):
+        total = total + option.end_min - option.start_min
+    return total
+
+
+def window_minutes(day):
+    return day.window.end_min - day.window.start_min
+
+
+def is_mostly_free(day):
+    return planned_minutes(day) * MOSTLY_FREE_SHARE < window_minutes(day)
+
+
+def hours_number(minutes):
+    hours = round(minutes / 60, 1)
+    if hours == int(hours):
+        return str(int(hours))
+    return str(hours)
+
+
+def day_brief_line(day):
+    return date_label(day.date) + ": unchanged, " + stop_count(len(day.slots))
+
+
+def plan_summary(plan, focus_dates=None):
     if plan is None:
         return "No plan yet."
     lines = []
     for day in plan.days:
-        header = date_label(day.date) + " (" + day.status + ")"
-        if day.slots:
-            header = header + ", day cost " + money(day.subtotal_cents)
-        lines.append(header)
-        for option in selected_options(day):
-            lines.append(
-                "  " + clock_label(option.start_min) + " to " + clock_label(option.end_min) + ": "
-                + option.title + ", " + option.neighborhood + ", " + price_text(option.price)
-            )
-        for leg in day.legs:
-            if leg.from_id == "start":
-                lines.append("  leaves the start point at " + clock_label(leg.depart_min))
-        for suggestion in day.relax:
-            lines.append("  to get more options: " + suggestion.detail)
+        if focus_dates is None or day.date in focus_dates:
+            lines.extend(day_detail_lines(day))
+        else:
+            lines.append(day_brief_line(day))
     budget = plan.budget
     total_line = "Total " + money(budget.total_cents) + " (" + money(budget.transport_cents) + " in fares)"
     if budget.limit_cents is not None:

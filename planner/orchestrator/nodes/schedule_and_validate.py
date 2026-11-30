@@ -1,7 +1,12 @@
 from langgraph.runtime import Runtime
 
 from planner.config import MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT
-from planner.orchestrator.formatting import activity_key, date_label, stop_count
+from planner.orchestrator.formatting import (
+    MOSTLY_FREE_SHARE,
+    activity_key,
+    date_label,
+    stop_count,
+)
 from planner.orchestrator.itinerary import (
     PlanContext,
     choose_alternatives,
@@ -18,6 +23,8 @@ from planner.orchestrator.scheduler import (
 )
 from planner.orchestrator.selection import relax_suggestions
 
+AUDIENCE_SPECIFIC_CATEGORIES = {"fitness", "family"}
+
 
 def candidates_in_order(candidate_ids, candidates_by_id):
     ordered = []
@@ -26,17 +33,26 @@ def candidates_in_order(candidate_ids, candidates_by_id):
     return ordered
 
 
+def suits_the_pick(candidate, pick):
+    if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
+        return True
+    return candidate.category == pick.category
+
+
 def ranked_pool(pick_id, alternatives, candidates):
     pool = []
     seen = set()
     by_id = {}
     for candidate in candidates:
         by_id[candidate.candidate_id] = candidate
+    pick = by_id[pick_id]
     for candidate_id in alternatives.get(pick_id, []):
         pool.append(by_id[candidate_id])
         seen.add(candidate_id)
     for candidate in candidates:
-        if candidate.candidate_id not in seen and candidate.candidate_id != pick_id:
+        if candidate.candidate_id in seen or candidate.candidate_id == pick_id:
+            continue
+        if suits_the_pick(candidate, pick):
             pool.append(candidate)
     return pool
 
@@ -99,6 +115,13 @@ def fit_day_cap(timeline, cap, day_context):
     return timeline, dropped
 
 
+def mostly_free(timeline, window):
+    busy_minutes = 0
+    for placed in timeline:
+        busy_minutes = busy_minutes + placed.end_min - placed.start_min
+    return busy_minutes * MOSTLY_FREE_SHARE < window.end_min - window.start_min
+
+
 def day_status(timeline, dropped):
     if not timeline:
         return "empty"
@@ -130,10 +153,10 @@ def schedule_and_validate(state, runtime: Runtime):
         services.log.add("schedule_and_validate", "code", "ok", "Dropped stops to stay inside the budget", {"dropped": over_cap_dropped})
     dropped = dropped + over_cap_dropped
     status = day_status(timeline, dropped)
-    relax = []
-    if status != "valid":
-        relax = relax_suggestions(state["filter_counts"])
     window = constraints.windows[plan_date]
+    relax = []
+    if status != "valid" or mostly_free(timeline, window):
+        relax = relax_suggestions(state["filter_counts"])
     plan = refresh_plan(with_day(state["plan"], draft_day(plan_date, window, timeline, [], status, relax)), context, state["plan"].version)
     pools = []
     for placed in timeline:
