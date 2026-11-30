@@ -2,6 +2,7 @@ import datetime
 
 from planner.models import Constraints, TimeWindow
 from planner.orchestrator.checks import reply_problems
+from planner.orchestrator.formatting import plan_summary
 from tests.test_scheduler import candidate, plan_with
 
 SATURDAY = datetime.date(2026, 12, 5)
@@ -42,3 +43,41 @@ def test_a_misspelled_title_is_caught_even_when_another_title_shares_its_start()
 def test_a_booking_claim_is_caught():
     problems = reply_problems("I booked the tour for you.", sample_plan(), constraints())
     assert problems == ["it claims something was booked or bought"]
+
+
+def test_an_unpublished_price_cannot_be_called_zero_dollars():
+    problems = reply_problems("The fire watch tour is $0.", sample_plan(), constraints())
+    assert problems == ["the amount $0 is not in the plan"]
+
+
+def test_a_mostly_free_day_is_flagged_for_the_reply():
+    summary = plan_summary(sample_plan())
+    assert "mostly free: activities fill 2 of 11 free hours" in summary
+
+
+def test_a_sentence_repeated_from_the_previous_reply_is_caught():
+    earlier = "Saturday starts at 1:00 PM. Since only a couple of spots fit, you might widen your hours."
+    reply = "Sunday is quieter. Since only a couple of spots fit, you might widen your hours."
+    problems = reply_problems(reply, sample_plan(), constraints(), earlier)
+    assert problems == ["it repeats this sentence from your previous reply: Since only a couple of spots fit, you might widen your hours."]
+
+
+def test_a_reply_that_opens_with_the_same_words_is_caught():
+    problems = reply_problems("Your day starts at 1:00 PM.", sample_plan(), constraints(), "Your day starts early.")
+    assert problems == ["it opens with the same words as your previous reply"]
+
+
+def test_a_title_cut_short_at_a_word_is_accepted_but_a_changed_word_is_not():
+    plan = plan_with(candidate("Wreath Interpretations at the Arsenal Gallery", "fixed", 780, 900), [], budget_cents=6000)
+    assert reply_problems("Start with Wreath Interpretations at 1:00 PM.", plan, constraints()) == []
+    assert reply_problems("Start with Wreath Interpretations.", plan, constraints()) == []
+    problems = reply_problems("Start with Wreath Interpretations at the Central Gallery.", plan, constraints())
+    assert len(problems) == 1
+    assert problems[0].startswith("\"Wreath Interpretations at the Central Gallery")
+
+
+def test_the_plan_text_carries_travel_minutes():
+    summary = plan_summary(sample_plan())
+    assert "leaves the start point at" in summary
+    assert "min by transit ($3)" in summary
+    assert "heads back at 3:00 PM" in summary

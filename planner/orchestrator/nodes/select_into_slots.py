@@ -69,11 +69,13 @@ def kept_selection(previous_day, candidates):
     gone = []
     alternatives = {}
     times = {}
+    categories = {}
     for slot in previous_day.slots:
         still_listed = []
         for option in slot.options:
             if option.candidate_id == slot.selected:
                 times[slot.selected] = (option.start_min, option.end_min)
+                categories[slot.selected] = option.category
             elif option.candidate_id in available:
                 still_listed.append(option.candidate_id)
         alternatives[slot.selected] = still_listed
@@ -81,7 +83,7 @@ def kept_selection(previous_day, candidates):
             picks.append(slot.selected)
         else:
             gone.append(slot.selected)
-    return {"picks": picks, "alternatives": alternatives, "source": "kept", "gone": gone, "times": times}
+    return {"picks": picks, "alternatives": alternatives, "source": "kept", "gone": gone, "times": times, "categories": categories}
 
 
 def select_into_slots(state, runtime: Runtime):

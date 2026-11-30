@@ -100,7 +100,7 @@ def date_labels(dates):
 
 def fill_constraints(state, runtime: Runtime):
     services = runtime.context
-    prompt = extract_prompt(state["message"], state["history"], state["today"], state["constraints"], plan_summary(state["plan"]))
+    prompt = extract_prompt(state["request"], state["message"], state["today"], state["constraints"], plan_summary(state["plan"]))
     patch = call_model_with_retry(services, "fill_constraints", "extract_constraints", "Read the planning details", prompt, ConstraintsPatch, "main")
     if patch is None:
         return {"outcome": "error", "reply": templates.model_error(services.last_model_error)}

@@ -12,6 +12,8 @@ class TurnState(TypedDict, total=False):
     turn_id: str
     today: datetime.date
     message: str
+    request: str
+    had_plan: bool
     history: list[dict]
     constraints: Constraints
     plan: Plan | None

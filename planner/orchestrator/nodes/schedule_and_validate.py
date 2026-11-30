@@ -1,7 +1,13 @@
 from langgraph.runtime import Runtime
 
 from planner.config import MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT
-from planner.orchestrator.formatting import activity_key, date_label, money, stop_count
+from planner.orchestrator.formatting import (
+    MOSTLY_FREE_SHARE,
+    activity_key,
+    date_label,
+    money,
+    stop_count,
+)
 from planner.orchestrator.itinerary import (
     PlanContext,
     choose_alternatives,
@@ -20,6 +26,8 @@ from planner.orchestrator.scheduler import (
 )
 from planner.orchestrator.selection import relax_suggestions
 
+AUDIENCE_SPECIFIC_CATEGORIES = {"fitness", "family"}
+
 
 def candidates_in_order(candidate_ids, candidates_by_id):
     ordered = []
@@ -28,7 +36,13 @@ def candidates_in_order(candidate_ids, candidates_by_id):
     return ordered
 
 
-def ranked_pool(pick_id, alternatives, candidates):
+def suits_the_pick(candidate, pick_category):
+    if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
+        return True
+    return candidate.category == pick_category
+
+
+def ranked_pool(pick_id, pick_category, alternatives, candidates):
     pool = []
     seen = set()
     by_id = {}
@@ -38,9 +52,19 @@ def ranked_pool(pick_id, alternatives, candidates):
         pool.append(by_id[candidate_id])
         seen.add(candidate_id)
     for candidate in candidates:
-        if candidate.candidate_id not in seen and candidate.candidate_id != pick_id:
+        if candidate.candidate_id in seen or candidate.candidate_id == pick_id:
+            continue
+        if suits_the_pick(candidate, pick_category):
             pool.append(candidate)
     return pool
+
+
+def pick_categories(selection, candidates):
+    """The category of every pick, including kept picks that are no longer listed."""
+    categories = dict(selection.get("categories", {}))
+    for candidate in candidates:
+        categories[candidate.candidate_id] = candidate.category
+    return categories
 
 
 def timeline_keys(timeline):
@@ -58,12 +82,12 @@ def category_full(timeline, category):
     return count >= MAX_PICKS_PER_CATEGORY
 
 
-def replace_missing(timeline, missing_ids, alternatives, candidates, day_context, tried):
+def replace_missing(timeline, missing_ids, categories, alternatives, candidates, day_context, tried):
     """Put a replacement in for each missing pick, its own alternatives first. Returns the timeline and the picks left out."""
     dropped_ids = []
     for missing_id in missing_ids:
         replaced = None
-        for candidate in ranked_pool(missing_id, alternatives, candidates):
+        for candidate in ranked_pool(missing_id, categories[missing_id], alternatives, candidates):
             if candidate.candidate_id in tried or activity_key(candidate.title) in timeline_keys(timeline):
                 continue
             if category_full(timeline, candidate.category):
@@ -180,6 +204,13 @@ def fit_day_cap(timeline, cap, day_context):
     return timeline, dropped
 
 
+def mostly_free(timeline, window):
+    busy_minutes = 0
+    for placed in timeline:
+        busy_minutes = busy_minutes + placed.end_min - placed.start_min
+    return busy_minutes * MOSTLY_FREE_SHARE < window.end_min - window.start_min
+
+
 def day_status(timeline, dropped):
     if not timeline:
         return "empty"
@@ -206,7 +237,8 @@ def schedule_and_validate(state, runtime: Runtime):
         unplaced_ids.append(candidate.candidate_id)
     gone = selection.get("gone", [])
     tried = set(selection["picks"])
-    timeline, dropped_ids = replace_missing(timeline, unplaced_ids + gone, selection["alternatives"], candidates, day_context, tried)
+    categories = pick_categories(selection, candidates)
+    timeline, dropped_ids = replace_missing(timeline, unplaced_ids + gone, categories, selection["alternatives"], candidates, day_context, tried)
     if unplaced_ids:
         detail = {"no_fit": len(unplaced_ids), "dropped": count_in(unplaced_ids, dropped_ids)}
         services.log.add("schedule_and_validate", "code", "ok", "Replaced picks that did not fit the schedule", detail)
@@ -218,14 +250,14 @@ def schedule_and_validate(state, runtime: Runtime):
         services.log.add("schedule_and_validate", "code", "ok", "Dropped stops to stay inside the budget", {"dropped": over_cap_dropped})
     dropped = len(dropped_ids) + over_cap_dropped
     status = day_status(timeline, dropped)
-    relax = []
-    if status != "valid":
-        relax = relax_suggestions(state["filter_counts"])
     window = constraints.windows[plan_date]
+    relax = []
+    if status != "valid" or mostly_free(timeline, window):
+        relax = relax_suggestions(state["filter_counts"])
     plan = refresh_plan(with_day(state["plan"], draft_day(plan_date, window, timeline, [], status, relax)), context, state["plan"].version)
     pools = []
     for placed in timeline:
-        pools.append(ranked_pool(placed.candidate.candidate_id, selection["alternatives"], candidates))
+        pools.append(ranked_pool(placed.candidate.candidate_id, placed.candidate.category, selection["alternatives"], candidates))
     alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
     plan = refresh_plan(with_day(plan, draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax)), context, plan.version)
     day = day_on(plan, plan_date)

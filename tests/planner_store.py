@@ -91,15 +91,24 @@ class FakeModel:
     def __init__(self, replies):
         self.replies = replies
         self.calls = []
+        self.prompts = []
 
     def generate(self, prompt, schema, tier):
         self.calls.append(schema.__name__)
+        self.prompts.append((schema.__name__, prompt))
         reply = self.replies.get(schema.__name__)
         if reply is None or reply == "fail":
             raise ModelCallFailed("503 UNAVAILABLE")
         if callable(reply):
             reply = reply(prompt)
         return schema.model_validate(reply)
+
+    def last_prompt(self, schema_name):
+        found = None
+        for name, prompt in self.prompts:
+            if name == schema_name:
+                found = prompt
+        return found
 
     def count(self, schema_name):
         total = 0

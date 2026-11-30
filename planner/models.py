@@ -187,6 +187,10 @@ class ReplyText(Contract):
     reply: str
 
 
+class RewrittenRequest(Contract):
+    request: str
+
+
 class Leg(Contract):
     from_id: str
     to_id: str

@@ -2,6 +2,7 @@ import datetime
 
 from planner.models import Budget, Candidate, Constraints, Plan, StartPlace, TimeWindow
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
+from planner.orchestrator.nodes.schedule_and_validate import ranked_pool
 from planner.orchestrator.scheduler import DayContext, fit_between, schedule
 from planner.tools.price_items import list_price, unknown_price
 
@@ -155,3 +156,29 @@ def test_an_alternative_that_repeats_a_picked_show_is_blocked_as_a_duplicate():
     assert option.candidate_id == "evt:3"
     assert option.swap_safe is False
     assert option.blocked_by == "duplicate"
+
+
+def test_code_top_ups_skip_fitness_classes_unless_the_pick_is_one():
+    gallery = candidate("evt:1", "open", 600, 1020, duration_min=60, category="art")
+    yoga = candidate("evt:2", "fixed", 660, 720, category="fitness")
+    talk = candidate("evt:3", "fixed", 780, 840, category="tour_talk")
+    spin = candidate("evt:4", "fixed", 900, 960, category="fitness")
+    candidates = [gallery, yoga, talk, spin]
+    assert pool_ids(ranked_pool("evt:1", "art", {}, candidates)) == ["evt:3"]
+    assert pool_ids(ranked_pool("evt:1", "art", {"evt:1": ["evt:2"]}, candidates)) == ["evt:2", "evt:3"]
+    assert pool_ids(ranked_pool("evt:2", "fitness", {}, candidates)) == ["evt:1", "evt:3", "evt:4"]
+
+
+def test_a_pick_that_is_no_longer_listed_is_topped_up_by_its_own_category():
+    gallery = candidate("evt:1", "open", 600, 1020, duration_min=60, category="art")
+    yoga = candidate("evt:2", "fixed", 660, 720, category="fitness")
+    candidates = [gallery, yoga]
+    assert pool_ids(ranked_pool("evt:9", "fitness", {}, candidates)) == ["evt:1", "evt:2"]
+    assert pool_ids(ranked_pool("evt:9", "art", {}, candidates)) == ["evt:1"]
+
+
+def pool_ids(pool):
+    ids = []
+    for item in pool:
+        ids.append(item.candidate_id)
+    return ids

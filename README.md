@@ -5,7 +5,7 @@ It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 
 **Status on 2026-11-24:** ingest, retrieval, a first slice of the orchestration, and a basic front end are in.
 `planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, and `planner/tools/search_events.py` returns the ranked candidates for a date.
-`planner/orchestrator` runs one turn as a LangGraph graph: input check, constraint extraction, and for each date retrieval, selection, and scheduling, followed by the explanation.
+`planner/orchestrator` runs one turn as a LangGraph graph: input check, a rewrite of short follow-ups into self-contained requests, constraint extraction, and for each date retrieval, selection, and scheduling, followed by the reply.
 The front end is a chat beside the plan, with three choices per time slot that switch without a model call.
 [data/README.md](data/README.md) describes the data and how thin it still is.
 
