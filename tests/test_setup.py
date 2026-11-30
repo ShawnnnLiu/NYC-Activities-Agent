@@ -48,6 +48,47 @@ def test_a_missing_env_file_is_not_an_error(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("line", "value"),
+    [
+        ('GEMINI_API_KEY="abc123" # my key', "abc123"),
+        ("GEMINI_API_KEY='abc123' # my key", "abc123"),
+        ("GEMINI_API_KEY=abc123 # my key", "abc123"),
+        ("GEMINI_API_KEY=abc123\t# my key", "abc123"),
+        ('GEMINI_API_KEY="abc#123"', "abc#123"),
+        ("GEMINI_API_KEY=abc#123", "abc#123"),
+        ("export GEMINI_API_KEY = abc123", "abc123"),
+        ("GEMINI_API_KEY=abc${HOME}123", "abc${HOME}123"),
+    ],
+)
+def test_env_file_values_lose_their_quotes_and_comments_but_are_never_expanded(tmp_path, line, value):
+    path = tmp_path / ".env"
+    path.write_text(line + "\n", encoding="utf-8")
+    environ = {}
+    env.load_env_file(path, environ)
+    assert environ["GEMINI_API_KEY"] == value
+
+
+def test_an_env_file_saved_with_a_byte_order_mark_still_sets_its_first_variable(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("GEMINI_API_KEY=abc123\n", encoding="utf-8-sig")
+    environ = {}
+    env.load_env_file(path, environ)
+    assert environ == {"GEMINI_API_KEY": "abc123"}
+
+
+def test_an_empty_shell_variable_does_not_hide_the_key_in_the_env_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(env, "loaded_from_file", set())
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    path = tmp_path / ".env"
+    path.write_text("GEMINI_API_KEY=from-file\n", encoding="utf-8")
+    env.load_env_file(path)
+    status = diagnostics.gemini_status()
+    assert status["key_configured"] is True
+    assert status["key_source"] == ".env"
+    assert "problem" not in status
+
+
+@pytest.mark.parametrize(
     ("error", "code"),
     [
         (ValueError("No API key was provided. Please pass a valid API key."), llm.MISSING_KEY),
