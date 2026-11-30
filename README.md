@@ -67,7 +67,7 @@ The load step builds `data/planner.db` from the staged files in the repository i
 | Check | Command | Calls Gemini |
 |---|---|---|
 | Local status: Python, store, listings coverage and age, whether a key is set | `python -m planner.doctor` or `GET /api/health` | No |
-| Real generation with both models and a real embedding | `python -m planner.doctor --online` or `POST /api/diagnostics/connectivity` | Yes |
+| Real generation with both models and a real embedding | `python -m planner.doctor --online` | Yes |
 
 Both report a missing key, an invalid key, a denied permission, an exhausted quota, an unavailable model, and a network failure as separate cases, each with what to do about it.
 The server starts without a key, so the health check still works, and a chat message without a key answers with the setup steps instead of an error.

@@ -375,6 +375,11 @@ button {
   color: var(--muted);
 }
 
+.empty-state .relax {
+  display: inline-block;
+  text-align: left;
+}
+
 .leg {
   color: var(--muted);
   font-size: 12px;
