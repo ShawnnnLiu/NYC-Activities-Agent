@@ -52,3 +52,10 @@ def test_the_first_template_reply_reads_the_budget_back_and_points_to_the_panel(
     assert "I read your budget as $60 for you." in reply
     assert "Every stop has a published price, and the plan fits your budget." in reply
     assert "Tap any choice in the panel to switch it." in reply
+
+
+def test_without_a_limit_the_first_reply_says_the_total_leaves_out_unpublished_stops():
+    plan = with_budget(limit_cents=None, terms=None, status="no_limit", unknown_price_items=2)
+    reply = template_reply(plan, None, [plan.days[0].date], [], True)
+    assert "2 stops have no published price, so the total leaves them out." in reply
+    assert "transit fares" not in reply
