@@ -62,6 +62,9 @@ function clockLabel(minutes) {
 }
 
 function money(cents) {
+  if (cents < 0) {
+    return "-" + money(-cents);
+  }
   if (cents % 100 === 0) {
     return "$" + cents / 100;
   }
@@ -247,6 +250,18 @@ function unpublishedWarning(budget) {
   return subject + " no published price, so I can't confirm the plan fits your " + money(budget.limit_cents) + " limit.";
 }
 
+function budgetBar(budget) {
+  const bar = element("div", "budget-bar");
+  if (budget.total_cents > budget.limit_cents) {
+    bar.classList.add("over");
+  }
+  const fill = element("span");
+  const share = Math.min(1, budget.total_cents / budget.limit_cents);
+  fill.style.width = (share * 100).toFixed(1) + "%";
+  bar.appendChild(fill);
+  return bar;
+}
+
 function renderBudget(plan) {
   budgetElement.replaceChildren();
   if (!plan) {
@@ -263,6 +278,9 @@ function renderBudget(plan) {
   badge.title = budget.status_reason;
   header.appendChild(badge);
   budgetElement.appendChild(header);
+  if (budget.limit_cents !== null && budget.limit_cents > 0) {
+    budgetElement.appendChild(budgetBar(budget));
+  }
   if (budget.terms) {
     budgetElement.appendChild(element("div", "budget-terms", "Read as " + budget.terms.text + "."));
   }
@@ -278,7 +296,9 @@ function renderBudget(plan) {
   if (budget.estimated_cents > 0) {
     budgetRow(rows, "of which estimated", money(budget.estimated_cents));
   }
-  if (budget.remaining_cents !== null) {
+  if (budget.remaining_cents !== null && budget.remaining_cents < 0) {
+    budgetRow(rows, "Over the limit", money(-budget.remaining_cents));
+  } else if (budget.remaining_cents !== null) {
     budgetRow(rows, "Unallocated", money(budget.remaining_cents));
   } else if (budget.limit_cents !== null) {
     budgetRow(rows, "Left for unpublished prices", money(Math.max(0, budget.limit_cents - budget.total_cents)), "wide");
@@ -306,14 +326,6 @@ function renderBudget(plan) {
   }
   if (notes.length) {
     budgetElement.appendChild(element("div", "budget-note", notes.join(" · ")));
-  }
-  if (budget.limit_cents !== null && budget.limit_cents > 0) {
-    const bar = element("div", "budget-bar");
-    const fill = element("span");
-    const share = Math.min(1, budget.total_cents / budget.limit_cents);
-    fill.style.width = (share * 100).toFixed(1) + "%";
-    bar.appendChild(fill);
-    budgetElement.appendChild(bar);
   }
 }
 

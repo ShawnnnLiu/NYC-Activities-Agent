@@ -293,7 +293,6 @@ button {
 }
 
 .budget-bar {
-  flex-basis: 100%;
   height: 6px;
   border-radius: 3px;
   background: var(--line);
@@ -304,6 +303,10 @@ button {
   display: block;
   height: 100%;
   background: var(--accent);
+}
+
+.budget-bar.over span {
+  background: #9b2c22;
 }
 
 .day-tabs {
