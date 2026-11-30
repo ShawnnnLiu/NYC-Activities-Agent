@@ -437,3 +437,20 @@ def test_a_discount_the_user_holds_brings_a_venue_with_a_higher_list_price_into_
     assert met is not None
     assert met.price.applied_rule.label == "Students"
     assert result["plan"].budget.total_cents <= 2500
+
+
+def test_under_a_limit_a_venue_free_in_the_evening_can_be_planned_in_the_evening(curated):
+    connection, ids = curated
+    whitney_id = int(ids["whitney"].split(":")[1])
+    connection.execute(
+        "INSERT INTO discount_rules (venue_id, program, label, price_type, weekdays, start_min, end_min, source_url, verified_at) "
+        "VALUES (?, 'late_hours', 'Free late hours', 'free', '[4]', 1140, 1320, 'https://example.org', '2026-11-30')",
+        (whitney_id,),
+    )
+    connection.commit()
+    model = friday_evening_model(ids, window={"start": "19:00", "end": "22:00"}, budget_usd=10, budget_no_limit=None)
+    result = run_turn(connection, create_session(connection), "Friday 7 to 10 pm, $10", model, no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney is not None
+    assert whitney.price.planning_cents == 0
+    assert result["plan"].budget.total_cents <= 1000
