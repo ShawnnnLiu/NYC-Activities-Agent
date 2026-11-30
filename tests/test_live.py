@@ -7,7 +7,7 @@ import requests
 from planner import config, db
 from planner.live import fetcher as fetcher_module
 from planner.live.fetcher import FetchFailed, FetchRefused, SafeFetcher
-from planner.live.lookup import LiveLookup, page_text
+from planner.live.lookup import LiveLookup, page_text, price_check_result, split_price_check
 from planner.memory.session import create_session
 from planner.orchestrator.state import EventLog
 from planner.orchestrator.turn import run_turn
@@ -133,6 +133,62 @@ def test_page_text_strips_markup_and_scripts():
     assert page_text(body) == "Adults $30"
 
 
+def test_page_text_drops_html_comments_that_hold_markup():
+    body = "<p>Hours</p><!-- RECENT NOTICES <p>There is no daytime admission.</p> <p>Adults $16</p> --><p>Adults $22</p>"
+    assert page_text(body) == "Hours Adults $22"
+
+
+BOTANIC_GARDEN_PAGE = (
+    "<!-- RECENT NOTICES <p>Note: daytime admission is pay-what-you-wish through January 16.</p> <p>Adults $16</p> -->"
+    "<h3>Ticket Prices</h3><table><tr><th>Ticket Type</th><th>Box Office</th><th>Online</th></tr>"
+    "<tr><td>Members</td><td>Free</td><td>Free</td></tr>"
+    "<tr><td>Adults</td><td>$22</td><td>$23.67 ($22 + $1.67 Fee)</td></tr>"
+    "<tr><td>Seniors (65+)</td><td>$16</td><td>$17.47 ($16 + $1.47 Fee)</td></tr></table>"
+    "<h3>Museum &amp; Garden Ticket</h3><table><tr><td>Adults</td><td>$34</td><td>$36.06 ($34 + $2.06 Fee)</td></tr>"
+    "<tr><td>Seniors (65+)</td><td>$24</td><td>$25.73 ($24 + $1.73 Fee)</td></tr></table>"
+)
+WHITNEY_PAGE = "<p>Learn about discounted and free admission.</p><p>Adults $30</p><p>Seniors and students $24</p><p>25 and under Free</p>"
+SCRIPT_BUILT_PAGE = "<div id='app'></div><script>const bootstrap = {\"admission\": [{\"text\": \"General Admission\", \"value\": \"$30\"}]};</script>"
+BOT_CHECK_PAGE = "<title>Request verification</title><p>Please continue when verification is complete. Enable JavaScript and cookies to continue</p>"
+
+
+@pytest.mark.parametrize(
+    ("check_text", "body", "result"),
+    [
+        ("Adults $22", BOTANIC_GARDEN_PAGE, "verified"),
+        ("Seniors (65+) $16", BOTANIC_GARDEN_PAGE, "verified"),
+        ("Adults $16", BOTANIC_GARDEN_PAGE, "mismatch"),
+        ("Adults $2", BOTANIC_GARDEN_PAGE, "mismatch"),
+        ("Adults $34", BOTANIC_GARDEN_PAGE, "mismatch"),
+        ("Seniors (65+) $24", BOTANIC_GARDEN_PAGE, "mismatch"),
+        ("Adults $30", WHITNEY_PAGE, "verified"),
+        ("adults $30", WHITNEY_PAGE, "verified"),
+        ("Adults $24", WHITNEY_PAGE, "mismatch"),
+        ("Adults $3", WHITNEY_PAGE, "mismatch"),
+        ("Adults $30", "<p>Adults $35</p><p>Seniors $30</p>", "mismatch"),
+        ("Adults $30", "<p>Adults $32</p><p>Membership from $300</p>", "mismatch"),
+        ("Adults $30", "<p>Adults $300</p>", "mismatch"),
+        ("Adults $30", "<p>Adults: $30.00</p>", "verified"),
+        ("Adults $30", "<p>Adults $30.50</p>", "mismatch"),
+        ("Adults $30", "<p>Adults $30,000</p>", "mismatch"),
+        ("Adults $22", "<!-- <p>Adults $22</p> --><p>Adults $25</p>", "mismatch"),
+        ("General Admission $30", SCRIPT_BUILT_PAGE, "unreadable"),
+        ("Adults $30", BOT_CHECK_PAGE, "unreadable"),
+        ("Always free", "<h3>Admission</h3><p>Always free</p><p>No tickets required</p>", "verified"),
+        ("Always free", BOT_CHECK_PAGE, "unreadable"),
+        ("Always free", "<p>Always freely open</p>", "unreadable"),
+    ],
+)
+def test_the_price_check_reads_the_amount_next_to_its_label(check_text, body, result):
+    assert price_check_result(check_text, page_text(body)) == result
+
+
+def test_a_check_text_splits_into_its_label_and_amount():
+    assert split_price_check("Adults $30") == ("Adults", 3000)
+    assert split_price_check("General Admission $22.50") == ("General Admission", 2250)
+    assert split_price_check("Always free") == ("Always free", None)
+
+
 # Live lookup ---------------------------------------------------------------
 
 def parks_event(guid, title, description="A walk.", date=SATURDAY, start="2:00 pm", end="3:00 pm"):
@@ -206,7 +262,7 @@ def test_a_failed_source_is_logged_and_not_asked_again_right_away(store):
     assert later.listing_reason("nyc_parks", datetime.date.fromisoformat(SATURDAY), refresh=True) is None
 
 
-def add_curated_venue(connection, price_check_text="$30", verified_at="2026-11-26"):
+def add_curated_venue(connection, price_check_text="Adults $30", verified_at="2026-11-26"):
     cursor = connection.execute(
         "INSERT INTO venues (source, source_id, name, neighborhood_id, category, visitable, visit_min, admission_cents, "
         "source_url, fetched_at, verified_at, embedding, price_check_text, price_basis) "
@@ -235,6 +291,35 @@ def test_a_price_missing_from_the_page_is_marked_unconfirmed(store):
     live.verify_prices([venue_id])
     price = price_items(store, ["ven:" + str(venue_id)])["ven:" + str(venue_id)]
     assert "could not find this price" in price.note
+
+
+def test_a_page_without_the_price_label_is_a_failed_check_that_keeps_the_evidence(store):
+    venue_id = add_curated_venue(store, price_check_text="General Admission $30", verified_at="2026-11-26")
+    log = EventLog("t_script")
+    live = LiveLookup(store, log, make_fetcher([FakeResponse(200, SCRIPT_BUILT_PAGE.encode("utf-8"), {"Content-Type": "text/html"})]))
+    assert live.check_price(venue_id) == "unreadable"
+    venue = store.execute("SELECT price_checked_at, price_check_status FROM venues WHERE id = ?", (venue_id,)).fetchone()
+    assert venue["price_checked_at"] is None
+    assert venue["price_check_status"] is None
+    fetch = store.execute("SELECT status, http_status, error FROM live_fetches ORDER BY id DESC LIMIT 1").fetchone()
+    assert fetch["status"] == "failed"
+    assert fetch["http_status"] == 200
+    assert "General Admission" in fetch["error"]
+    assert log.events[0].status == "failed"
+    assert log.events[0].detail["status"] == "unreadable"
+    assert log.events[0].label.startswith("Could not read the admission price")
+    price = price_items(store, ["ven:" + str(venue_id)])["ven:" + str(venue_id)]
+    assert price.note == "Adult admission"
+    later = LiveLookup(store, EventLog("t_later"), make_fetcher([]))
+    assert later.needs_price_check(venue_id, refresh=True) is False
+
+
+def test_last_years_notice_inside_a_comment_does_not_confirm_a_price(store):
+    venue_id = add_curated_venue(store, price_check_text="Adults $16", verified_at="2026-11-01")
+    live = LiveLookup(store, EventLog("t_comment"), make_fetcher([FakeResponse(200, BOTANIC_GARDEN_PAGE.encode("utf-8"), {"Content-Type": "text/html"})]))
+    assert live.check_price(venue_id) == "mismatch"
+    status = store.execute("SELECT price_check_status FROM venues WHERE id = ?", (venue_id,)).fetchone()[0]
+    assert status == "mismatch"
 
 
 def test_fresh_evidence_needs_no_check_and_old_evidence_does(store):

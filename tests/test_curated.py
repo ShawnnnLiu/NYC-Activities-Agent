@@ -6,6 +6,7 @@ import pytest
 from planner import config, db
 from planner.ingest import load
 from planner.ingest.prices import parse_exceptions, parse_weekly_hours, stated_free
+from planner.live.lookup import split_price_check
 from planner.memory.knowledge import visitable_venues_open_on
 
 
@@ -172,3 +173,14 @@ def test_every_curated_row_was_rechecked_on_2026_11_30(loaded):
         assert row["verified_at"] == "2026-11-30", row["source_id"]
     for row in loaded.execute("SELECT program, verified_at FROM discount_rules"):
         assert row["verified_at"] == "2026-11-30", row["program"]
+
+
+def test_each_price_check_names_its_label_and_the_recorded_price(loaded):
+    rows = loaded.execute("SELECT source_id, admission_cents, price_check_text FROM venues WHERE source = 'curated'").fetchall()
+    for row in rows:
+        label, cents = split_price_check(row["price_check_text"])
+        assert label, row["source_id"]
+        if row["admission_cents"] == 0:
+            assert cents is None, row["source_id"]
+        else:
+            assert cents == row["admission_cents"], row["source_id"]

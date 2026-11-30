@@ -1,7 +1,8 @@
 """Live discovery and price verification during planning.
 
 Listings come from the same official feeds as the batch ingest, fetched for the date being planned.
-Prices are confirmed by reading each curated venue's own admission page and finding the recorded price on it.
+Prices are confirmed by reading each curated venue's own admission page and comparing the price it shows after the
+recorded label, such as "Adults", with the recorded one.
 Every attempt is logged in `live_fetches`, which also serves as the cache that decides when to fetch again.
 """
 
@@ -27,8 +28,12 @@ MAX_PRICE_CHECKS_PER_TURN = 4
 MAX_REQUESTS_PER_TURN = 12
 MIN_CANDIDATES = 12
 PERMITTED_QUERY_LIMIT = 2000
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 TAG = re.compile(r"<(script|style)[^>]*>.*?</\1>|<[^>]+>", re.IGNORECASE | re.DOTALL)
 SPACE = re.compile(r"\s+")
+CHECK_TEXT_AMOUNT = re.compile(r"^(.*?)\s*\$(\d+)(?:\.(\d{2}))?$")
+WORD_START = r"(?<![\w$])"
+PRICE_AFTER_LABEL = r"\s*:?\s*\$(\d[\d,]*)(?:\.(\d{2}))?"
 
 
 def parse_time(text):
@@ -40,11 +45,60 @@ def parse_time(text):
 
 def page_text(body):
     """Visible text of an HTML page, whitespace collapsed. Treated as data, never as instructions."""
-    return SPACE.sub(" ", html.unescape(TAG.sub(" ", body))).strip()
+    visible = COMMENT.sub(" ", body)
+    visible = TAG.sub(" ", visible)
+    return SPACE.sub(" ", html.unescape(visible)).strip()
 
 
-def found_on_page(needle, text):
-    return SPACE.sub(" ", needle).strip().lower() in text.lower()
+def split_price_check(check_text):
+    """'Adults $30' to ('Adults', 3000). A phrase without an amount, such as 'Always free', to (phrase, None)."""
+    text = SPACE.sub(" ", check_text).strip()
+    match = CHECK_TEXT_AMOUNT.match(text)
+    if match is None:
+        return text, None
+    cents = int(match.group(2)) * 100
+    if match.group(3) is not None:
+        cents = cents + int(match.group(3))
+    return match.group(1), cents
+
+
+def words_pattern(text):
+    escaped = []
+    for word in text.split(" "):
+        escaped.append(re.escape(word))
+    return WORD_START + r"\s+".join(escaped)
+
+
+def shown_cents(match):
+    cents = int(match.group(1).replace(",", "")) * 100
+    if match.group(2) is not None:
+        cents = cents + int(match.group(2))
+    return cents
+
+
+def price_check_result(check_text, text):
+    """Compare the first price the page shows right after the label with the recorded one.
+
+    'verified' when they are equal, 'mismatch' when they differ, and 'unreadable' when the page shows no price after the label.
+    """
+    label, cents = split_price_check(check_text)
+    if cents is None:
+        if re.search(words_pattern(label) + r"(?!\w)", text, re.IGNORECASE):
+            return "verified"
+        return "unreadable"
+    first = re.search(words_pattern(label) + PRICE_AFTER_LABEL, text, re.IGNORECASE)
+    if first is None:
+        return "unreadable"
+    if shown_cents(first) == cents:
+        return "verified"
+    return "mismatch"
+
+
+def unreadable_reason(check_text):
+    label, cents = split_price_check(check_text)
+    if cents is None:
+        return "the page does not show " + repr(label)
+    return "the page does not show a price after " + repr(label)
 
 
 def host_of(url):
@@ -261,19 +315,22 @@ class LiveLookup:
             detail = {"venue": venue["name"], "url": url, "error": str(error)[:200], "attempted_at": finished_at}
             self.log.add("retrieve_and_price", "tool", "failed", "Could not reach the admission page of " + venue["name"], detail, tool="price_check")
             return "failed"
-        text = page_text(result.text())
-        status = "verified" if found_on_page(venue["price_check_text"], text) else "mismatch"
+        status = price_check_result(venue["price_check_text"], page_text(result.text()))
+        detail = {"venue": venue["name"], "url": result.url, "checked_at": result.fetched_at, "expected": venue["price_check_text"], "status": status}
+        if status == "unreadable":
+            reason = unreadable_reason(venue["price_check_text"])
+            record_fetch(self.connection, "venue_page", "price_check", result.url, str(venue_id), started_at, "failed", result.http_status, size=len(result.body), error=reason)
+            self.log.add("retrieve_and_price", "tool", "failed", "Could not read the admission price on the page of " + venue["name"], detail, tool="price_check")
+            return status
         with self.connection:
             self.connection.execute(
                 "UPDATE venues SET price_checked_at = ?, price_check_status = ? WHERE id = ?",
                 (result.fetched_at, status, venue_id),
             )
         record_fetch(self.connection, "venue_page", "price_check", result.url, str(venue_id), started_at, "ok" if status == "verified" else "mismatch", result.http_status, size=len(result.body))
-        detail = {"venue": venue["name"], "url": result.url, "checked_at": result.fetched_at, "expected": venue["price_check_text"], "status": status}
         label = "Confirmed the price of " + venue["name"] + " on its own page"
         if status == "mismatch":
-            # The price may have changed, or the page may build its text with JavaScript. Either way it is not confirmed.
-            label = "Could not find the recorded price on the admission page of " + venue["name"]
+            label = "The admission page of " + venue["name"] + " shows a different price than the one recorded"
         self.log.add("retrieve_and_price", "tool", "ok" if status == "verified" else "failed", label, detail, tool="price_check")
         return status
 
