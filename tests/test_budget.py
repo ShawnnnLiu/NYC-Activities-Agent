@@ -168,12 +168,14 @@ def test_a_reservation_only_deal_stays_a_potential_saving_outside_the_total(cura
 
 def test_a_deal_applies_only_on_its_dates(curated):
     connection, ids = curated
-    weekday = one_price(connection, ids["brooklyn-botanic-garden"], datetime.date(2026, 12, 8))
-    weekend = one_price(connection, ids["brooklyn-botanic-garden"], datetime.date(2026, 12, 12))
+    weekday = one_price(connection, ids["brooklyn-botanic-garden"], datetime.date(2027, 1, 19))
+    weekend = one_price(connection, ids["brooklyn-botanic-garden"], datetime.date(2027, 1, 23))
+    lightscape_weekend = one_price(connection, ids["brooklyn-botanic-garden"], datetime.date(2026, 12, 12))
     # Pay what you wish names no minimum, so the plan keeps the full price and says the visitor may pay less.
     assert weekday.planning_cents == 2200
     assert any("Pay what you wish" in condition for condition in weekday.conditions)
     assert not any("Pay what you wish" in condition for condition in weekend.conditions)
+    assert any("Pay what you wish" in condition for condition in lightscape_weekend.conditions)
 
 
 def test_a_party_pays_for_every_ticket_and_a_personal_discount_covers_one(curated):

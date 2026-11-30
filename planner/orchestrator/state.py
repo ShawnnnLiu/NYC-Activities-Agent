@@ -12,6 +12,8 @@ class TurnState(TypedDict, total=False):
     turn_id: str
     today: datetime.date
     message: str
+    request: str
+    had_plan: bool
     history: list[dict]
     constraints: Constraints
     plan: Plan | None
@@ -23,7 +25,8 @@ class TurnState(TypedDict, total=False):
     date_index: int
     instruction: str | None
     previous_plan: Plan | None
-    refresh: bool
+    refresh_dates: list[datetime.date]
+    recheck_dates: list[datetime.date]
     needs_verification: dict[str, list[Candidate]]
     day_cap: int | None
     day_target: int | None

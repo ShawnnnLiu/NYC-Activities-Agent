@@ -31,10 +31,10 @@ safety:
 - "unsafe": asks for help with something harmful or illegal.
 
 route:
-- "plan": asks for a plan, gives or changes planning details (dates, free hours, starting point, budget, discount cards such as a student ID, interests, pace), or asks to change the current plan.
-- "question": asks about the current plan or an activity in it without asking for any change.
+- "plan": asks for a plan, gives or changes planning details (dates, free hours, starting point, budget, discount cards such as a student ID, interests, pace), asks to change the current plan, or asks to refresh or check the latest listings or prices.
+- "question": asks about the current plan or an activity in it without asking for any change or for the latest listings or prices.
 - "out_of_scope": anything else, including asking to book, buy, or reserve, and places outside Manhattan and Brooklyn.
-The hardest boundary: "Why is the market on Saturday?" is "question", but "Swap the market on Saturday for something indoors" is "plan".
+The hardest boundary: "Why is the market on Saturday?" is "question", but "Swap the market on Saturday for something indoors" is "plan". "What does Sunday cost?" is "question", but "Refresh Sunday's prices" is "plan".
 
 Write a one-sentence reason first, then the labels.
 
@@ -49,13 +49,48 @@ Latest message:
 >>>"""
 
 
-def extract_prompt(message, history, today, constraints, plan_text):
+# Question-in-context rewriting into a self-contained request, as defined by Elgohary et al. 2019 (CANARD): https://aclanthology.org/D19-1605/
+def rewrite_prompt(message, history, today, constraints, plan_text):
+    return f"""You rewrite the user's latest message for an activities planner. {ROLE}
+
+Rewrite it as one self-contained request with the same meaning, so someone who has not seen the conversation would understand it exactly.
+- Resolve references and short follow-ups from the conversation, such as "what about Sunday", "add monday", "the second one", "same hours", or "make it cheaper".
+- Only when the message adds or drops a date, list every date the plan should cover afterwards, such as "Saturday, Dec 5 and Sunday, Dec 6". Otherwise name only the dates the message is about.
+- Restate an earlier detail only when the message refers to it or changes it. Do not restate hours, budget, starting point, or interests the message does not touch.
+- Never add preferences, places, or numbers the user did not give.
+- If the message already stands on its own, return it unchanged.
+- Keep the user's voice: a full request in the first person, one or two sentences.
+
+Examples, when Saturday, Dec 5 is already planned:
+- "what about sunday" becomes "Also plan Sunday, Dec 6, keeping Saturday, Dec 5."
+- "make it cheaper" becomes "Make Saturday, Dec 5 cheaper."
+- "is the second one far?" becomes "Is the second stop on Saturday, Dec 5 far from the first one?"
+
+Today is {today.strftime("%A")}, {today.isoformat()}, in New York.
+
+Details already known from earlier turns:
+{constraints.model_dump_json(exclude_defaults=True)}
+
+Current plan:
+{plan_text}
+
+Earlier turns:
+{history_text(history)}
+
+Latest message:
+<<<
+{message}
+>>>"""
+
+
+def extract_prompt(request, message, today, constraints, plan_text):
     return f"""You extract planning details for an activities planner. {ROLE}
 
 Today is {today.strftime("%A")}, {today.isoformat()}, in New York.
 
-Read only the latest message. Return null for every field it does not mention.
-- dates: every date the plan should cover after this message, at most 3. When the user adds a date ("also Sunday"), list the known dates too. Leave a known date out only when the user replaces or drops it. "iso" is YYYY-MM-DD, "weekday" is the weekday the user named or null, "phrase" is the user's words. "This Saturday" and plain "Saturday" mean the next Saturday on or after today.
+Read the user's latest request. The rewritten request resolves references to earlier turns, and the user's exact words come after it. When the two disagree, trust the user's words.
+Return null for every field the request does not mention.
+- dates: every date the plan should cover after this request, at most 3. When the user adds a date ("also Sunday"), list the known dates too. Leave a known date out only when the user replaces or drops it. "iso" is YYYY-MM-DD, "weekday" is the weekday the user named or null, "phrase" is the user's words. "This Saturday" and plain "Saturday" mean the next Saturday on or after today.
 - window: the free hours as 24-hour HH:MM. "10am to 9pm" is 10:00 to 21:00. "All day" is 10:00 to 20:00. An end after midnight is written as it is, such as 01:00.
 - start_location: where the user starts, in their words.
 - budget_usd: the budget amount the user states, as a number. budget_no_limit is true only when the user says there is no limit. A budget of zero is 0, not null.
@@ -71,7 +106,7 @@ Read only the latest message. Return null for every field it does not mention.
 - interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art".
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.
-- refresh_listings: true only when the user asks for the latest or refreshed listings or prices, otherwise null.
+- refresh: only when the user asks for the latest or refreshed listings or prices, otherwise null. "dates" lists the ISO dates to refresh, or is empty for every planned date. Asking to refresh a date does not change the dates field: leave dates null unless the user also adds, replaces, or drops a date.
 - change: only when a plan exists and the user asks to change it. "dates" lists the ISO dates it applies to, or is empty for every planned date. "instruction" is the change in the user's words.
 
 Details already known from earlier turns:
@@ -80,10 +115,12 @@ Details already known from earlier turns:
 Current plan:
 {plan_text}
 
-Earlier turns:
-{history_text(history)}
+Rewritten request:
+<<<
+{request}
+>>>
 
-Latest message:
+The user's exact words:
 <<<
 {message}
 >>>"""
@@ -131,38 +168,65 @@ def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interes
     return "\n".join(sections)
 
 
-def explain_prompt(plan_text, outcome, interests, problems):
+# Relevance and quantity rules from Grice's cooperative principle as applied in Google's conversation design guidance: https://developers.google.com/assistant/conversation-design/learn-about-conversation
+VOICE = """How to sound:
+- Sound like a friend who knows the city: warm and natural, with plain words, "you", and contractions, but no slang or hype.
+- Answer what this message asked first. If they added a day, talk about that day. If they changed a day, say what changed. Do not re-describe days that did not change.
+- Say only what is new to them. Do not repeat anything from your previous reply.
+- Name one or two stops with their start times instead of listing every stop.
+- Keep it to 1 to 3 short sentences, and stop when the useful part is said. No filler or generic advice such as "explore at your own pace".
+- Avoid stiff words such as "itinerary", "features", "highlights include", "curated", and "packed"."""
+
+
+def explain_prompt(context, problems):
     sections = [
         f"You write the chat reply that goes with a plan. {ROLE}",
+        "The panel beside the chat already shows every stop, time, and price, so the reply only needs to tell the user what matters about this turn.",
         "",
-        "The itinerary panel beside the chat shows every detail, so keep the reply to 2 to 5 sentences and at most 120 words.",
+        VOICE,
+        "- Do not open the way your previous reply opened.",
+        "",
+        "Facts to respect:",
         "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
         "- Never say anything is booked, reserved, or purchased.",
-        "- If stops have no published price, say so plainly, and never call a stop free unless the plan says free.",
-        "- State the budget status in plain words: verified means it fits with sourced prices; estimated means some prices are estimates; unverified means affordability cannot be confirmed.",
+        "- A stop with no published price is not free. Never call it free or $0.",
         "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
-        "- If a day has suggestions to get more options, pass them on.",
-        "- End by saying each stop has alternatives to switch between in the panel.",
+        "- If a day is empty or mostly free, say plainly that few listings fit that day. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
+    ]
+    if context["first_plan"]:
+        sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if prices are not published and there is no budget limit, that the total only counts transit fares.")
+    else:
+        sections.append("- Do not mention switching choices in the panel again. The user already knows.")
+    if context["budget_reading"]:
+        sections.append("- Say in a few words how you read the budget, from the \"Budget read as\" line.")
+    if context["budget_status"]:
+        sections.append("- State the budget status in plain words: verified means it fits with published prices; estimated means some prices are estimates, counted at the higher amount; unverified means some stops have no published price, so you can't confirm the plan fits.")
+    elif not context["first_plan"]:
+        sections.append("- Do not mention the budget status or unpublished prices again. The user already knows.")
+    sections.extend([
         "",
-        "Outcome: " + outcome,
-        "Interests: " + (", ".join(interests) if interests else "none given"),
+        "What the user asked: " + context["request"],
+        "What changed this turn: " + context["changed"],
+        "Your previous reply: " + context["previous_reply"],
         "",
         "Plan:",
-        plan_text,
-    ]
+        context["plan_text"],
+    ])
     if problems:
         sections.append("")
-        sections.append("Your previous reply had problems, fix them: " + "; ".join(problems))
+        sections.append("Your last draft had problems, fix them: " + "; ".join(problems))
     return "\n".join(sections)
 
 
-def answer_prompt(message, history, plan_text, constraints, problems):
+def answer_prompt(request, history, plan_text, constraints, problems):
     sections = [
         f"You answer a question about the user's plan. {ROLE}",
         "",
-        "Answer in at most 4 sentences, using only the plan and details below.",
-        "If they do not contain the answer, say you cannot confirm it from the current plan.",
-        "Never invent prices, times, or places, and never say anything is booked.",
+        VOICE,
+        "",
+        "Facts to respect:",
+        "- Use only the plan and details below. If they do not contain the answer, say you can't confirm it from the plan.",
+        "- Never invent prices, times, or places, and never say anything is booked.",
         "",
         "Known details: " + constraints.model_dump_json(exclude_defaults=True),
         "",
@@ -174,10 +238,10 @@ def answer_prompt(message, history, plan_text, constraints, problems):
         "",
         "Question:",
         "<<<",
-        message,
+        request,
         ">>>",
     ]
     if problems:
         sections.append("")
-        sections.append("Your previous answer had problems, fix them: " + "; ".join(problems))
+        sections.append("Your last draft had problems, fix them: " + "; ".join(problems))
     return "\n".join(sections)

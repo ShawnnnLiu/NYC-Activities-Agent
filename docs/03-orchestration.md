@@ -33,7 +33,8 @@ It is the starting point for the system flow graph the design document requires.
 flowchart TD
     U["User message"] --> IC{{"input_check"}}
     IC -- "unsafe, injection, or out of scope" --> REF["Refusal template"]
-    IC -- "ok" --> RT{"route"}
+    IC -- "ok" --> RW(["rewrite_request"])
+    RW --> RT{"route"}
     RT -- "question" --> AQ(["answer_question"])
     RT -- "profile update" --> UP["update_profile"]
     RT -- "plan or revise" --> FC(["fill_constraints"])
@@ -93,6 +94,7 @@ The turn state lives in memory for one turn, and the parts marked "saved" are wr
 | Node | Type | Model call | Tools | Ends the turn when |
 |---|---|---|---|---|
 | `input_check` | Guardrail | `guard_route` | none | The message is unsafe, an injection attempt, or out of scope |
+| `rewrite_request` | Model, then code | `rewrite_request` | none | Never. It is skipped on the first message of a conversation. |
 | `route` | Decision, code | none | none | Never, it only branches |
 | `fill_constraints` | Model, then code | `extract_constraints` | `save_profile` | A required field is missing |
 | `retrieve_and_price` | Code | none | `search_events`, `live_search`, `price_items` | Never |
@@ -130,6 +132,23 @@ Rules for the prompt, carried over from what worked in HW3:
 
 Failure: if the call still fails after the retries in section 5.3, the turn ends with the `error` outcome and the stored state is unchanged.
 The route cannot be guessed safely, so this node fails closed.
+
+### 4.2.1 `rewrite_request`
+
+Purpose: turn a short follow-up such as "what about sunday" or "add monday dec 7th" into a self-contained request, so the later steps do not have to guess what it refers to.
+This is question-in-context rewriting as defined by [Elgohary et al. 2019](https://aclanthology.org/D19-1605/): the rewrite keeps the meaning and can be understood without the conversation.
+It was added on 2026-11-24.
+
+Steps:
+
+1. On the first message of a conversation, skip the call and use the message as written.
+2. Otherwise, the model call `rewrite_request` on the lite tier gets the message, the last 6 turns, the known constraints, and the plan summary.
+3. The rewrite resolves references, lists every date the plan should cover when the message adds or drops one, and restates an earlier detail only when the message refers to it.
+4. Code rejects an empty rewrite or one over 600 characters and falls back to the message as written.
+
+The rewrite runs after `input_check`, so the guard always judges the user's own words.
+`fill_constraints` reads the rewrite and the original message together and trusts the original when they disagree.
+`explain` and `answer_question` read the rewrite to know what the user asked.
 
 ### 4.3 `route`
 
@@ -341,8 +360,12 @@ With no budget limit, both are skipped.
 
 Purpose: write the short chat reply that goes with the plan.
 
-The itinerary view carries the details, so the reply stays short: 2 to 5 sentences and at most 120 words.
-The model call `explain_plan` on the lite tier receives the validated plan in compact form, the status of each date, what to relax, and any profile facts that were saved this turn.
+The itinerary view carries the details, so the reply stays short: 1 to 3 sentences and at most 90 words.
+The model call `explain_plan` on the lite tier receives the rewritten request, which dates changed this turn, its own previous reply, and the validated plan in compact form, with full detail only for the changed dates.
+
+The voice rules follow Grice's cooperative principle as Google's [conversation design guidance](https://developers.google.com/assistant/conversation-design/learn-about-conversation) applies it: answer what this turn asked, say only what is new, and keep turns short.
+The note about unpublished prices and the tip about switching choices appear only in the first plan of a conversation.
+A day whose stops fill less than a third of its free window is marked mostly free, and its "what to relax" suggestions are passed on.
 
 Code check after the call:
 
@@ -351,6 +374,9 @@ Code check after the call:
 - Every item title in the reply appears in the plan.
 - The reply does not claim a booking, a purchase, or a reservation.
 - A potential discount is not described as guaranteed.
+- No dollar amount of $0 appears unless a stop is known to be free.
+- The reply does not open with the same three words as the previous reply, and does not repeat a sentence from it.
+- A title may be cut short at a word boundary, but not changed.
 
 A failing reply gets one retry with the problems listed.
 If the retry fails, code writes the reply from a template, so the turn never depends on this call.
@@ -404,7 +430,8 @@ After the check, the node saves the session state, the turn, and the step events
 | Call | Tier | Input | Output | Code check | If it fails |
 |---|---|---|---|---|---|
 | `guard_route` | Lite | Message, last turns, whether a plan exists | `reason`, `safety`, `route` | Labels are in the allowed sets | `error` outcome |
-| `extract_constraints` | Main | Message, today with its weekday, current constraints, profile summary, plan summary | The constraints patch from [04](04-data-model.md#32-constraints-patch) | Section 4.4 | One retry, then `error` outcome |
+| `rewrite_request` | Lite | Message, last turns, current constraints, plan summary | `request` | Section 4.2.1 | Use the message as written |
+| `extract_constraints` | Main | Rewritten request, the message, today with its weekday, current constraints, profile summary, plan summary | The constraints patch from [04](04-data-model.md#32-constraints-patch) | Section 4.4 | One retry, then `error` outcome |
 | `select_slots` | Main | Candidate rows, window, day target, interests, pace | `reason`, `slots` with a pick id and alternative ids | Section 4.6 | One retry, then greedy fallback |
 | `reselect_slots` | Main | Candidate rows, current picks, violations | Same as `select_slots` | Section 4.6 | Drop violating slots |
 | `explain_plan` | Lite | Compact validated plan, statuses, what to relax | `reply` | Section 4.12 | One retry, then template |
@@ -417,8 +444,8 @@ After the check, the node saves the session state, the turn, and the step events
 | Refusal | 1: the guard |
 | Clarifying question | 2: the guard and the extraction |
 | Question | 2 to 5: the guard, then 1 to 4 requests in the answer loop, since each tool round is one more request |
-| Plan for one date, no repair | 4: guard, extraction, selection, explanation |
-| Plan for three dates, no repair | 6 |
+| Plan for one date, no repair | 4 on the first message: guard, extraction, selection, explanation. 5 later, with the rewrite. |
+| Plan for three dates, no repair | 6, or 7 with the rewrite |
 | Plan for three dates with retries and repairs | Up to the turn budget of 10 |
 
 When the model-call budget for the turn is used up, the turn keeps going without the model.

@@ -4,8 +4,9 @@ from planner.budget import budget_terms
 from planner.memory.session import new_id
 from planner.models import Budget, ConstraintsPatch, Plan
 from planner.orchestrator import templates
-from planner.orchestrator.constraints import dates_to_plan, merge_patch, missing_fields
-from planner.orchestrator.formatting import plan_summary
+from planner.orchestrator.constraints import dates_to_plan, merge_patch, missing_fields, refresh_dates
+from planner.orchestrator.formatting import date_label, plan_summary
+from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.prompts import extract_prompt
 from planner.orchestrator.state import call_model_with_retry
 
@@ -69,9 +70,43 @@ def understood_fields(constraints):
     return fields
 
 
+def dates_keeping_picks(refreshed, changed_dates, plan):
+    """Refreshed dates that keep their picks: they already have stops and nothing else in the message replans them."""
+    kept = []
+    for plan_date in refreshed:
+        if plan_date in changed_dates:
+            continue
+        day = day_on(plan, plan_date)
+        if day is not None and day.slots:
+            kept.append(plan_date)
+    return kept
+
+
+def in_plan_order(all_dates, chosen):
+    ordered = []
+    for plan_date in all_dates:
+        if plan_date in chosen and plan_date not in ordered:
+            ordered.append(plan_date)
+    return ordered
+
+
+def iso_dates(dates):
+    texts = []
+    for plan_date in dates:
+        texts.append(plan_date.isoformat())
+    return texts
+
+
+def date_labels(dates):
+    labels = []
+    for plan_date in dates:
+        labels.append(date_label(plan_date))
+    return " and ".join(labels)
+
+
 def fill_constraints(state, runtime: Runtime):
     services = runtime.context
-    prompt = extract_prompt(state["message"], state["history"], state["today"], state["constraints"], plan_summary(state["plan"]))
+    prompt = extract_prompt(state["request"], state["message"], state["today"], state["constraints"], plan_summary(state["plan"]))
     patch = call_model_with_retry(services, "fill_constraints", "extract_constraints", "Read the planning details", prompt, ConstraintsPatch, "main")
     if patch is None:
         return {"outcome": "error", "reply": templates.model_error(services.last_model_error)}
@@ -86,10 +121,15 @@ def fill_constraints(state, runtime: Runtime):
             "outcome": "clarify",
             "reply": templates.clarify(missing, notes),
         }
-    replanned_dates = dates_to_plan(state["constraints"], constraints, state["plan"], patch.change)
-    refresh = bool(patch.refresh_listings)
-    if refresh:
-        replanned_dates = list(constraints.dates)
+    changed_dates = dates_to_plan(state["constraints"], constraints, state["plan"], patch.change)
+    refreshed = []
+    if patch.refresh is not None:
+        refreshed = refresh_dates(patch.refresh, constraints)
+    rechecked = dates_keeping_picks(refreshed, changed_dates, state["plan"])
+    replanned_dates = in_plan_order(constraints.dates, changed_dates + refreshed)
+    if refreshed:
+        detail = {"dates": iso_dates(refreshed), "keeping_picks": iso_dates(rechecked)}
+        services.log.add("fill_constraints", "code", "ok", "Refreshing the listings and prices for " + date_labels(refreshed), detail)
     if not replanned_dates:
         services.log.add("fill_constraints", "code", "skipped", "Kept the current plan because nothing in it changed")
         return {"constraints": constraints, "missing": [], "notes": notes, "dates_to_plan": []}
@@ -103,7 +143,8 @@ def fill_constraints(state, runtime: Runtime):
         "dates_to_plan": replanned_dates,
         "date_index": 0,
         "instruction": instruction,
-        "refresh": refresh,
+        "refresh_dates": refreshed,
+        "recheck_dates": rechecked,
         "previous_plan": state["plan"],
         "plan": working_plan(state["plan"], constraints, replanned_dates),
         "candidates": kept_candidates(state["candidates"], constraints),

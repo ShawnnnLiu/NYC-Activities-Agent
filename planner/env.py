@@ -1,37 +1,26 @@
+import io
 import os
-import re
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
-LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
 
 # Names this file set, so diagnostics can say where a value came from without reading it.
 loaded_from_file = set()
 
 
-def unquote(value):
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-        return value[1:-1]
-    comment = value.find(" #")
-    if comment != -1:
-        value = value[:comment]
-    return value.strip()
-
-
 def parse(text):
+    """Read KEY=VALUE lines with python-dotenv. Values are taken literally: ${NAME} is not expanded."""
     values = {}
-    for raw_line in text.splitlines():
-        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
-            continue
-        match = LINE.match(raw_line)
-        if match is None:
-            continue
-        values[match.group(1)] = unquote(match.group(2))
+    for name, value in dotenv_values(stream=io.StringIO(text), interpolate=False).items():
+        if value is not None:
+            values[name] = value
     return values
 
 
 def load_env_file(path=ENV_FILE, environ=None):
-    """Read KEY=VALUE lines into the environment. A variable that is already set wins over the file."""
+    """Read KEY=VALUE lines into the environment. A variable that is already set to a value wins over the file."""
     if environ is None:
         environ = os.environ
     path = Path(path)
@@ -39,7 +28,7 @@ def load_env_file(path=ENV_FILE, environ=None):
         return {}
     applied = {}
     for name, value in parse(path.read_text(encoding="utf-8-sig")).items():
-        if name in environ or value == "":
+        if environ.get(name) or value == "":
             continue
         environ[name] = value
         applied[name] = value

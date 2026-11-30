@@ -91,12 +91,6 @@ def health():
     return report
 
 
-@app.post("/api/diagnostics/connectivity")
-def connectivity():
-    """Makes real Gemini generation and embedding calls with the configured key."""
-    return diagnostics.connectivity_check()
-
-
 @app.post("/api/sessions")
 def start_session():
     connection = open_store()
