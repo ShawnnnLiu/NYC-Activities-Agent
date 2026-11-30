@@ -86,7 +86,9 @@ When a planned stop has no published price, the badge reads "Not confirmed", the
 Each such stop reads "Price not published".
 A day with a per-day limit shows "Day total $X of $Y".
 **Changed on 2026-11-30:** a bar under the planned total fills with the total's share of the limit.
-When the total is over the limit, the bar turns red and an "Over the limit" row replaces "Unallocated".
+When the total is over the limit, the bar turns red and an "Over by" row replaces "Unallocated" or "Left for unpublished prices".
+If a stop also has no published price, the red line says the plan may be more than that amount over the limit.
+A budget status of `over_limit` shows the badge "Over limit".
 When the health check reports a missing key or an empty store, a banner at the top says how to fix it.
 
 ### 2.4 Step log (Decided)

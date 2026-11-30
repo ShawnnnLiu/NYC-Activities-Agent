@@ -96,6 +96,7 @@ const BUDGET_STATUS_LABELS = {
   verified: "Verified",
   estimated: "Estimated",
   unverified: "Not confirmed",
+  over_limit: "Over limit",
   no_limit: "No limit",
 };
 
@@ -241,18 +242,29 @@ function budgetRow(list, label, value, className) {
   list.appendChild(row);
 }
 
+function overLimitCents(budget) {
+  if (budget.limit_cents === null) {
+    return 0;
+  }
+  return Math.max(0, budget.total_cents - budget.limit_cents);
+}
+
 function unpublishedWarning(budget) {
   const count = budget.unknown_price_items;
   const subject = count === 1 ? "1 stop has" : count + " stops have";
   if (budget.limit_cents === null) {
     return subject + " no published price, so the total counts only what is published.";
   }
+  const overCents = overLimitCents(budget);
+  if (overCents > 0) {
+    return subject + " no published price, so the plan may be more than " + money(overCents) + " over your " + money(budget.limit_cents) + " limit.";
+  }
   return subject + " no published price, so I can't confirm the plan fits your " + money(budget.limit_cents) + " limit.";
 }
 
 function budgetBar(budget) {
   const bar = element("div", "budget-bar");
-  if (budget.total_cents > budget.limit_cents) {
+  if (overLimitCents(budget) > 0) {
     bar.classList.add("over");
   }
   const fill = element("span");
@@ -296,12 +308,13 @@ function renderBudget(plan) {
   if (budget.estimated_cents > 0) {
     budgetRow(rows, "of which estimated", money(budget.estimated_cents));
   }
-  if (budget.remaining_cents !== null && budget.remaining_cents < 0) {
-    budgetRow(rows, "Over the limit", money(-budget.remaining_cents));
+  const overCents = overLimitCents(budget);
+  if (overCents > 0) {
+    budgetRow(rows, "Over by", money(overCents));
   } else if (budget.remaining_cents !== null) {
     budgetRow(rows, "Unallocated", money(budget.remaining_cents));
   } else if (budget.limit_cents !== null) {
-    budgetRow(rows, "Left for unpublished prices", money(Math.max(0, budget.limit_cents - budget.total_cents)), "wide");
+    budgetRow(rows, "Left for unpublished prices", money(budget.limit_cents - budget.total_cents), "wide");
   }
   budgetElement.appendChild(rows);
   const warnings = [];

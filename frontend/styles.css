@@ -222,7 +222,8 @@ button {
   color: var(--warn);
 }
 
-.budget-status.status-unverified {
+.budget-status.status-unverified,
+.budget-status.status-over_limit {
   background: #fbe5e3;
   color: #9b2c22;
 }
