@@ -75,6 +75,19 @@ def test_the_search_adds_a_fitness_class_only_when_the_model_chose_one_of_that_k
     assert any("evt:2" in ids(option) for option in picked)
 
 
+def test_a_published_price_wins_a_tie_with_an_unknown_one():
+    unknown = candidate("evt:1", "fixed", 660, 720, category="music", title="Unknown show")
+    free = priced("evt:2", 0, 660, category="music", title="Free show")
+    chosen = best(day_options([unknown, free], [], {}, 1, 6000, context()))
+    assert ids(chosen) == ["evt:2"]
+
+
+def test_with_a_limit_an_unknown_price_can_still_be_planned():
+    unknown = candidate("evt:1", "fixed", 660, 720, category="market_food", title="Market")
+    options = day_options([unknown], ["evt:1"], {}, 1, 6000, context())
+    assert ids(best(options)) == ["evt:1"]
+
+
 def test_a_kept_day_wins_over_a_searched_plan_the_weights_prefer():
     pick = priced("evt:1", 0, 660, category="art")
     swapped_in = priced("evt:2", 0, 660, category="music")

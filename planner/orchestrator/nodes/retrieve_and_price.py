@@ -4,12 +4,12 @@ import time
 
 from langgraph.runtime import Runtime
 
-from planner.budget import is_unresolved, party_text
+from planner.budget import party_text
 from planner.config import SEARCH_LIMIT
 from planner.live.lookup import MIN_CANDIDATES
 from planner.models import SearchEventsRequest
 from planner.orchestrator.formatting import activity_key, date_label
-from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan, unverified_options
+from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
 from planner.orchestrator.plan_updates import day_on, selected_titles, with_day
 from planner.orchestrator.selection import (
     day_budget,
@@ -22,8 +22,6 @@ from planner.tools.search_events import search_events
 logger = logging.getLogger(__name__)
 RECHECK_SEARCH_LIMIT = 200
 
-
-MAX_UNVERIFIED_SHOWN = 5
 
 
 def titles_picked_elsewhere(plan, plan_date):
@@ -83,24 +81,10 @@ def priced(services, candidates, plan_date, constraints):
     return priced_candidates
 
 
-def split_by_price(candidates, strict):
-    """With a limit, only activities whose cost is known or bounded can be chosen. The rest are offered for checking."""
-    if not strict:
-        return candidates, []
-    usable = []
-    unresolved = []
-    for candidate in candidates:
-        if is_unresolved(candidate.price):
-            unresolved.append(candidate)
-        else:
-            usable.append(candidate)
-    return usable, unresolved
-
-
-def empty_day_plan(state, services, plan_date, candidates, filter_counts, unresolved=()):
+def empty_day_plan(state, services, plan_date, candidates, filter_counts):
     constraints = state["constraints"]
     relax = relax_suggestions(filter_counts)
-    day = draft_day(plan_date, constraints.windows[plan_date], [], [], "empty", relax, unverified_options(unresolved))
+    day = draft_day(plan_date, constraints.windows[plan_date], [], [], "empty", relax)
     context = PlanContext(constraints=constraints, candidates=candidates, travel=services.travel)
     services.log.add("retrieve_and_price", "code", "ok", "Nothing fit on " + date_label(plan_date), {"relax": len(relax)})
     return refresh_plan(with_day(state["plan"], day), context, state["plan"].version)
@@ -224,26 +208,18 @@ def retrieve_and_price(state, runtime: Runtime):
     if result is None and previous_day is not None:
         return unchanged_day(state, services, plan_date, previous_day)
     candidates = []
-    unresolved = []
     filter_counts = {}
     if result is not None:
         fresh = not_repeated(result.candidates, titles_picked_elsewhere(state["plan"], plan_date))
-        strict = cap is not None
-        usable, unresolved = split_by_price(priced(services, fresh, plan_date, constraints), strict)
-        if unresolved:
-            detail = {"date": plan_date.isoformat(), "set_aside": len(unresolved)}
-            services.log.add("retrieve_and_price", "code", "ok", "Set aside activities without a usable price, to offer for checking", detail)
+        usable = priced(services, fresh, plan_date, constraints)
         candidates = prompt_candidates(usable, cap)
         if previous_day is not None:
             candidates = with_day_options(candidates, usable, previous_day)
         filter_counts = result.filter_counts
     all_candidates = dict(state["candidates"])
     all_candidates[plan_date.isoformat()] = candidates
-    needs_verification = dict(state.get("needs_verification") or {})
-    needs_verification[plan_date.isoformat()] = unresolved[:MAX_UNVERIFIED_SHOWN]
     update = {
         "candidates": all_candidates,
-        "needs_verification": needs_verification,
         "filter_counts": filter_counts,
         "filter_counts_by_date": {**(state.get("filter_counts_by_date") or {}), plan_date.isoformat(): filter_counts},
         "day_cap": cap,
@@ -251,7 +227,7 @@ def retrieve_and_price(state, runtime: Runtime):
         "retrieved_count": len(candidates),
     }
     if not candidates:
-        update["plan"] = empty_day_plan(state, services, plan_date, all_candidates, filter_counts, unresolved[:MAX_UNVERIFIED_SHOWN])
+        update["plan"] = empty_day_plan(state, services, plan_date, all_candidates, filter_counts)
         update["date_index"] = state["date_index"] + 1
     return update
 

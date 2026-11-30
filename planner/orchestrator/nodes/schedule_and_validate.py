@@ -15,7 +15,6 @@ from planner.orchestrator.itinerary import (
     choose_alternatives,
     draft_day,
     refresh_plan,
-    unverified_options,
 )
 from planner.orchestrator.optimizer import (
     AUDIENCE_SPECIFIC_CATEGORIES,
@@ -326,8 +325,7 @@ def allocate_budget(state, runtime: Runtime):
         relax = []
         if status != "valid" or mostly_free(option.timeline, window):
             relax = relax_suggestions(state.get("filter_counts_by_date", {}).get(iso, {}))
-        unverified = unverified_options((state.get("needs_verification") or {}).get(iso, []))
-        plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax, unverified)), context, plan.version)
+        plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax)), context, plan.version)
         if entry["source"] == "model":
             notes.extend(substitution_notes(entry["picks"], option.candidate_ids, candidates))
         elif entry["source"] == "kept":
@@ -342,7 +340,7 @@ def allocate_budget(state, runtime: Runtime):
         for placed in option.timeline:
             pools.append(ranked_pool(placed.candidate.candidate_id, placed.candidate.category, entry["alternatives"], candidates))
         alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
-        rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax, day.needs_verification)
+        rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax)
         plan = refresh_plan(with_day(plan, rebuilt), context, plan.version)
     detail = {"cap_cents": cap, "spent_by_date": spent}
     label = "Split the budget across " + str(len(chosen)) + (" date" if len(chosen) == 1 else " dates")

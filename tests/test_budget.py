@@ -223,13 +223,14 @@ def test_a_total_exactly_at_the_limit_fits_and_one_cent_over_does_not():
     assert options[2].over_budget_cents == 1
 
 
-def test_with_a_limit_an_unknown_price_cannot_be_swapped_in():
+def test_with_a_limit_an_unknown_price_can_be_swapped_in_with_an_unknown_cost_change():
     current = paid("evt:1", 0)
     unknown = candidate("evt:2", "fixed", 840, 900)
     plan = plan_with(current, [unknown], budget_cents=100000)
     option = plan.days[0].slots[0].options[1]
-    assert option.swap_safe is False
-    assert option.blocked_by == "unverified_price"
+    assert option.swap_safe is True
+    assert option.blocked_by is None
+    assert option.delta.price_cents is None
     assert plan.budget.status == "verified"
 
 
@@ -247,7 +248,7 @@ def store(tmp_path, monkeypatch):
     connection.close()
 
 
-def test_a_strict_budget_sets_unknown_prices_aside_and_offers_them_for_checking(store):
+def test_with_a_limit_an_unknown_price_stays_in_the_plan_and_the_budget_is_unverified(store):
     connection, ids = store
     session_id = create_session(connection)
     pick_unknown = selection(ids)
@@ -255,12 +256,10 @@ def test_a_strict_budget_sets_unknown_prices_aside_and_offers_them_for_checking(
     result = run_turn(connection, session_id, "plan it", planning_model(ids, SelectionResult=pick_unknown), no_embedding)
     plan = result["plan"]
     picked = [slot.selected for day in plan.days for slot in day.slots]
-    offered = [option.candidate_id for day in plan.days for slot in day.slots for option in slot.options]
-    assert ids["poetry"] not in picked
-    assert ids["poetry"] not in offered
-    assert [option.title for option in plan.days[0].needs_verification] == ["Poetry Reading"]
-    assert plan.budget.status == "verified"
-    assert plan.budget.unknown_price_items == 0
+    assert ids["poetry"] in picked
+    assert plan.budget.status == "unverified"
+    assert plan.budget.unknown_price_items == 1
+    assert plan.budget.remaining_cents is None
     assert plan.budget.total_cents <= plan.budget.limit_cents
 
 

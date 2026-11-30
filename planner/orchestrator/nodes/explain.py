@@ -65,13 +65,6 @@ def status_sentence(budget):
     return "Every stop has a published price, and the plan fits your budget."
 
 
-def needs_checking(days):
-    for day in days:
-        if day.needs_verification:
-            return True
-    return False
-
-
 def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
     sentences = list(notes)
     days = changed_days(plan, changed_dates)
@@ -87,8 +80,6 @@ def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
         sentences.append(status_sentence(budget))
     elif first_plan and budget.unknown_price_items:
         sentences.append("Prices aren't published for these, so the total only counts transit fares.")
-    if needs_checking(days):
-        sentences.append("A few more activities fit your day but have no published price; they are listed for you to check.")
     if first_plan:
         sentences.append("Tap any choice in the panel to switch it.")
     return " ".join(sentences)
