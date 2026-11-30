@@ -13,6 +13,7 @@ from planner.tools.price_items import list_price, price_items
 from tests.planner_store import (
     PLAN_GUARD,
     SATURDAY,
+    SUNDAY,
     TODAY,
     FakeModel,
     add_event,
@@ -318,3 +319,39 @@ def test_a_plan_whose_counted_costs_pass_the_limit_is_never_verified():
     assert budget.total_cents == 3600
     assert budget.status == "over_limit"
     assert budget.status_reason == "The counted costs come to $36, $16 over the $20 limit."
+
+
+def follow_up(**values):
+    return patch(dates=None, window=None, start_location=None, **values)
+
+
+def test_a_new_amount_for_a_group_asks_again_whether_it_is_shared_or_per_person(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "me and my sister, $50 each", planning_model(ids, ConstraintsPatch=patch(budget_usd=50, party_size=2, budget_per_person=True)), no_embedding)
+    result = run_turn(connection, session_id, "actually make it $100 for the two of us", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=100)), no_embedding)
+    assert result["outcome"] == "clarify"
+    assert "whether the budget is shared by your whole group or is per person" in result["reply"]
+    answered = run_turn(connection, session_id, "shared", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=None, budget_per_person=False)), no_embedding)
+    assert answered["plan"].budget.limit_cents == 10000
+    assert "$100 shared by 2 people" in answered["plan"].budget.terms.text
+
+
+def test_a_new_amount_without_a_period_is_read_for_the_whole_plan(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    two_dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
+    run_turn(connection, session_id, "Saturday and Sunday, $30 a day", planning_model(ids, ConstraintsPatch=patch(dates=two_dates, budget_usd=30, budget_per_day=True)), no_embedding)
+    result = run_turn(connection, session_id, "make it $100", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=100)), no_embedding)
+    terms = result["plan"].budget.terms
+    assert terms.limit_cents == 10000
+    assert "$100 for the whole plan across 2 dates" in terms.text
+
+
+def test_restating_the_same_amount_keeps_how_it_was_read(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "me and my sister, $50 each", planning_model(ids, ConstraintsPatch=patch(budget_usd=50, party_size=2, budget_per_person=True)), no_embedding)
+    result = run_turn(connection, session_id, "still $50, and a relaxed pace", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=50, pace="relaxed")), no_embedding)
+    assert result["outcome"] in ("valid_plan", "partial_plan")
+    assert result["constraints"].budget_scope == "per_person"

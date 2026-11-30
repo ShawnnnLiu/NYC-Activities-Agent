@@ -293,8 +293,8 @@ The resolved constraints, stored on the session.
 | `budget_no_limit` | True only when the user said there is no limit |
 | `currency` | Always `USD`. A budget in another currency is not converted; the planner asks for dollars. |
 | `party_size` | 1 to 10 people, counting the user. Every ticket is counted. |
-| `budget_scope` | `group` (shared) or `per_person`. Null until stated; with two or more people and a budget, the planner asks. |
-| `budget_period` | `trip` (all dates together, the default) or `per_day` |
+| `budget_scope` | `group` (shared) or `per_person`. Null until stated; with two or more people and a budget, the planner asks. A new amount resets it unless the same message restates it, so "$50 each" followed by "$100 for the two of us" asks again. |
+| `budget_period` | `trip` (all dates together, the default) or `per_day`. A new amount goes back to `trip` unless the same message says per day. |
 | `meal_allowance_cents` | Optional food money per person per date, counted inside the limit only when the user asks |
 | `reserve_cents` | Money the user wants held back, kept out of what activities may use. When the meal allowance for every date plus the reserve is more than the limit, the planner asks for a bigger budget or smaller amounts before planning. |
 | `max_walk_min` | The longest walk the user accepts between stops |

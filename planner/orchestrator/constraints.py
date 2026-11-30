@@ -145,9 +145,20 @@ def resolve_amount(patch):
     return {"budget_cents": cents, "budget_no_limit": False}, notes
 
 
-def resolve_budget(patch):
+def amount_changed(constraints, amount_updates):
+    if "budget_cents" not in amount_updates:
+        return False
+    if amount_updates["budget_cents"] != constraints.budget_cents:
+        return True
+    return amount_updates["budget_no_limit"] != constraints.budget_no_limit
+
+
+def resolve_budget(patch, constraints):
     """The budget amount and how to read it: shared or per person, per date or for the whole plan, and what it covers."""
     updates, notes = resolve_amount(patch)
+    if amount_changed(constraints, updates):
+        updates["budget_scope"] = None
+        updates["budget_period"] = "trip"
     if patch.party_size is not None:
         if 1 <= patch.party_size <= MAX_PARTY_SIZE:
             updates["party_size"] = patch.party_size
@@ -215,7 +226,7 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         if start is None:
             notes.append("I couldn't place \"" + patch.start_location + "\" in Manhattan or Brooklyn.")
         updates["start"] = start
-    budget_updates, budget_notes = resolve_budget(patch)
+    budget_updates, budget_notes = resolve_budget(patch, constraints)
     updates.update(budget_updates)
     notes.extend(budget_notes)
     if patch.eligibility is not None:
