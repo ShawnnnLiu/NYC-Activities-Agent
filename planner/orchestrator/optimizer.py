@@ -28,7 +28,6 @@ TRAVEL_MINUTE_PENALTY = 0.01
 # A small preference for the cheaper of two equally good plans, never a reason to spend.
 DOLLAR_PENALTY = 0.004
 IMBALANCE_DOLLAR_PENALTY = 0.002
-# A day the user already has wins over every searched plan whenever it fits the caps.
 KEPT_DAY_BONUS = 100.0
 
 
