@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from planner.budget import budget_status, budget_terms, caps_for, is_estimate, is_unresolved, meals_cents
-from planner.models import Budget, Day, OptionDelta, Plan, Slot, SlotOption, TimeWindow, UnverifiedOption
+from planner.models import Budget, Day, OptionDelta, Plan, Slot, SlotOption, TimeWindow
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.scheduler import (
@@ -119,8 +119,6 @@ def evaluate_option(candidate, timeline, legs, index, totals, day_context, taken
         return current_option(current)
     if activity_key(candidate.title) in taken_keys:
         return option_from(candidate, None, None, False, "duplicate", None, None)
-    if (limit_cents is not None or day_limit_cents is not None) and is_unresolved(candidate.price):
-        return option_from(candidate, None, None, False, "unverified_price", None, None)
     previous, following = slot_neighbors(timeline, index)
     placed = fit_between(candidate, previous, following, day_context)
     if placed is None:
@@ -271,7 +269,6 @@ def refresh_plan(plan, context, version):
             relax=day.relax,
             slots=refreshed_slots(day, timeline, legs, totals, day_context, context, all_selected_keys),
             legs=legs,
-            needs_verification=day.needs_verification,
         ))
     status = "valid"
     for day in days:
@@ -280,31 +277,11 @@ def refresh_plan(plan, context, version):
     return Plan(plan_id=plan.plan_id, version=version, status=status, budget=budget, warnings=plan.warnings, days=days)
 
 
-def unverified_options(candidates):
-    options = []
-    for candidate in candidates:
-        start_min = None
-        end_min = None
-        if candidate.kind == "fixed":
-            start_min = candidate.available.start_min
-            end_min = candidate.available.end_min
-        options.append(UnverifiedOption(
-            candidate_id=candidate.candidate_id,
-            title=candidate.title,
-            neighborhood=candidate.neighborhood,
-            start_min=start_min,
-            end_min=end_min,
-            price=candidate.price,
-            source_url=candidate.source_url,
-        ))
-    return options
-
-
 def draft_option(candidate):
     return option_from(candidate, None, None, False, "schedule", None, None)
 
 
-def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax, needs_verification=()):
+def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax):
     slots = []
     for index, placed in enumerate(timeline):
         options = [current_option(placed)]
@@ -319,7 +296,6 @@ def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax, 
         ))
     return Day(
         date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, slots=slots, legs=[],
-        needs_verification=list(needs_verification),
     )
 
 

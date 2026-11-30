@@ -144,6 +144,7 @@ def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interes
         "- Judge from the title whether a candidate really fits the interests. Rows are sorted by a similarity score that cannot tell a real match from a near miss.",
         "- When too few candidates fit the interests, fill the rest of the day with the best general picks, such as sights, tours, and performances, instead of leaving it empty.",
         "- Skip items meant for a different audience, such as children's classes or fitness classes, unless the interests ask for them.",
+        "- A candidate with no published price can be picked. When two candidates suit the user equally well, prefer the one with a published price.",
         "- Fixed events happen only at their listed times, so do not pick two that overlap. Open items can happen any time inside their hours.",
         "- Leave room for travel between stops, roughly 15 to 30 minutes between neighborhoods.",
         "- Prefer variety: at most 2 picks from the same category.",

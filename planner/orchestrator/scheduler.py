@@ -181,8 +181,8 @@ def day_legs(timeline, day):
 
 
 def admission_cents(candidate):
-    """What this stop commits for the party. An unresolved price adds nothing here; it is counted separately and a plan
-    with a limit never contains one."""
+    """What this stop commits for the party. An unresolved price adds nothing here; it is counted separately as an
+    unknown, which keeps the budget from being called verified."""
     value = committed_cents(candidate.price)
     if value is None:
         return 0

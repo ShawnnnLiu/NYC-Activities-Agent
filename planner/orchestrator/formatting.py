@@ -126,8 +126,6 @@ def day_detail_lines(day):
         lines.append("  mostly free: activities fill " + hours_number(planned_minutes(day)) + " of " + hours_number(window_minutes(day)) + " free hours")
     for suggestion in day.relax:
         lines.append("  to get more options: " + suggestion.detail)
-    for option in day.needs_verification:
-        lines.append("  could add after checking its price: " + option.title)
     return lines
 
 

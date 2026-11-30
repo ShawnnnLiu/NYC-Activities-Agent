@@ -257,7 +257,7 @@ class SlotOption(Contract):
     end_min: int | None
     price: Price
     swap_safe: bool
-    blocked_by: Literal["schedule", "budget", "duplicate", "unverified_price"] | None
+    blocked_by: Literal["schedule", "budget", "duplicate"] | None
     over_budget_cents: int | None = None
     delta: OptionDelta | None
     image_url: str | None = None
@@ -276,18 +276,6 @@ class Relaxation(Contract):
     detail: str
 
 
-class UnverifiedOption(Contract):
-    """An activity that fits the day but whose price is not known well enough to count against a strict budget."""
-
-    candidate_id: str
-    title: str
-    neighborhood: str
-    start_min: int | None
-    end_min: int | None
-    price: Price
-    source_url: str
-
-
 class Day(Contract):
     date: datetime.date
     status: DayStatus
@@ -297,7 +285,6 @@ class Day(Contract):
     relax: list[Relaxation] = Field(default_factory=list)
     slots: list[Slot]
     legs: list[Leg]
-    needs_verification: list[UnverifiedOption] = Field(default_factory=list)
 
 
 BudgetStatus = Literal["verified", "estimated", "unverified", "no_limit"]
