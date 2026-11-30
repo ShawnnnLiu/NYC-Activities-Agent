@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -6,7 +8,15 @@ from google.genai import errors
 from planner import config, diagnostics, env, llm
 from planner.memory.session import create_session
 from planner.orchestrator.turn import run_turn
-from tests.planner_store import TODAY, FakeModel, no_embedding, seeded_store
+from tests.planner_store import (
+    PLAN_GUARD,
+    TODAY,
+    FakeModel,
+    no_embedding,
+    patch,
+    seeded_store,
+    selection,
+)
 
 
 def api_error(code, status, message, reason=None):
@@ -50,7 +60,10 @@ def test_a_missing_env_file_is_not_an_error(tmp_path):
         (api_error(504, "DEADLINE_EXCEEDED", "Deadline expired."), llm.OVERLOADED),
         (api_error(500, "INTERNAL", "Internal error."), llm.SERVICE),
         (httpx.ConnectError("no route"), llm.NETWORK),
-        (httpx.ReadTimeout("slow"), llm.NETWORK),
+        (httpx.ConnectTimeout("no connection in time"), llm.NETWORK),
+        (httpx.ReadTimeout("slow"), llm.TIMEOUT),
+        (httpx.WriteTimeout("slow"), llm.TIMEOUT),
+        (httpx.PoolTimeout("slow"), llm.TIMEOUT),
     ],
 )
 def test_failures_are_classified_with_advice(error, code):
@@ -125,6 +138,57 @@ def test_an_overloaded_model_is_not_retried_and_is_skipped_for_a_while():
     now[0] = now[0] + llm.OVERLOAD_REST_SECONDS + 1
     client.generate("later", diagnostics.Ping, "main")
     assert models.models_tried[3:] == [config.MODEL_MAIN, config.MODEL_LITE]
+
+
+class TimingOutModels:
+    """Answers each schema with a fixed reply, except that the slow models never answer within the client timeout."""
+
+    def __init__(self, replies, slow_models):
+        self.replies = replies
+        self.slow_models = slow_models
+        self.models_tried = []
+
+    def generate_content(self, model, contents, config):
+        self.models_tried.append(model)
+        if model in self.slow_models:
+            raise httpx.ReadTimeout("The read operation timed out")
+        return Response(text=json.dumps(self.replies[config.response_json_schema["title"]]))
+
+
+def planning_replies(ids):
+    return {
+        "GuardResult": PLAN_GUARD,
+        "ConstraintsPatch": patch(),
+        "SelectionResult": selection(ids),
+        "ReplyText": {"reply": "Here is your Saturday."},
+    }
+
+
+def test_a_main_model_that_times_out_lets_the_lite_tier_answer_the_turn(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, ids = seeded_store(tmp_path / "store.db")
+    session_id = create_session(connection)
+    models = TimingOutModels(planning_replies(ids), ["main-model"])
+    client = llm.GeminiClient(lite_model="lite-model", main_model="main-model", client=FakeSdk(models))
+    result = run_turn(connection, session_id, "Saturday from Midtown, $40", client, no_embedding)
+    connection.close()
+    assert result["outcome"] == "valid_plan"
+    # The main model is waited on once, then rests while lite answers the rest of the turn.
+    assert models.models_tried.count("main-model") == 1
+    assert client.resting("main-model")
+
+
+def test_a_turn_where_both_tiers_time_out_says_the_model_was_too_slow(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, ids = seeded_store(tmp_path / "store.db")
+    session_id = create_session(connection)
+    models = TimingOutModels(planning_replies(ids), ["main-model", "lite-model"])
+    client = llm.GeminiClient(lite_model="lite-model", main_model="main-model", client=FakeSdk(models))
+    result = run_turn(connection, session_id, "Saturday from Midtown, $40", client, no_embedding)
+    connection.close()
+    assert result["outcome"] == "error"
+    assert llm.ADVICE[llm.TIMEOUT] in result["reply"]
+    assert models.models_tried == ["lite-model", "main-model"]
 
 
 def test_a_turn_without_a_key_tells_the_owner_how_to_set_it_up(tmp_path, monkeypatch):
