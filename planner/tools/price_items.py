@@ -10,7 +10,13 @@ import json
 
 from planner import config
 from planner.budget import money
-from planner.models import MINUTES_IN_TWO_DAYS, AppliedRule, PotentialRule, Price, TimedPrice
+from planner.models import (
+    MINUTES_IN_TWO_DAYS,
+    AppliedRule,
+    PotentialRule,
+    Price,
+    TimedPrice,
+)
 
 WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 EVIDENCE_NOTES = {

@@ -6,7 +6,7 @@ from planner import config, db
 from planner.budget import NotAnAmount, budget_terms, caps_for, usd_to_cents
 from planner.ingest import load
 from planner.memory.session import create_session
-from planner.models import Constraints, ConstraintsPatch, StartPlace, TimeWindow
+from planner.models import Constraints, ConstraintsPatch, StartPlace
 from planner.orchestrator.constraints import merge_patch, missing_fields
 from planner.orchestrator.turn import run_turn
 from planner.tools.price_items import list_price, price_items
@@ -277,13 +277,22 @@ def test_without_a_limit_unknown_prices_can_be_planned_but_are_labelled(store):
     assert budget.remaining_cents is None
 
 
+def option_in(plan, candidate_id):
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id == candidate_id:
+                    return option
+    return None
+
+
 def test_a_group_plan_counts_every_ticket(store):
     connection, ids = store
     session_id = create_session(connection)
     model = planning_model(ids, ConstraintsPatch=patch(party_size=2, budget_per_person=False))
     result = run_turn(connection, session_id, "plan it for two, $100 total", model, no_embedding)
     budget = result["plan"].budget
-    comedy = [option for day in result["plan"].days for slot in day.slots for option in slot.options if option.candidate_id == ids["evening_comedy"]][0]
+    comedy = option_in(result["plan"], ids["evening_comedy"])
     assert comedy.price.quantity == 2
     assert comedy.price.planning_cents == 3000
     assert "shared by 2 people" in budget.terms.text

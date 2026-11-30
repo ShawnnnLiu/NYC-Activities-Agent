@@ -1,7 +1,12 @@
 import datetime
 import re
 
-from planner.budget import NotAnAmount, budget_terms, set_aside_exceeds_limit, usd_to_cents
+from planner.budget import (
+    NotAnAmount,
+    budget_terms,
+    set_aside_exceeds_limit,
+    usd_to_cents,
+)
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
 from planner.orchestrator.formatting import date_label
