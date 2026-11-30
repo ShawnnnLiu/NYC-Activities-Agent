@@ -218,7 +218,7 @@ Steps:
 5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
 6. Save the list to `candidates[date]`.
 
-Excluded ids are places the profile marks as visited or disliked, and items already picked on other dates of this plan.
+Excluded ids are places the profile marks as visited or disliked, and items already picked on other dates of this plan, including the model's picks for dates planned earlier in the same turn.
 
 If no candidates remain, the date is marked empty.
 The node then computes what to relax from the filter counts that `search_events` returns, and the loop moves to the next date.
@@ -236,7 +236,7 @@ evt:812 | Jazz at the Example Room | music | West Village | fixed 19:30-21:30 | 
 evt:901 | Rooftop DJ Night | nightlife | Williamsburg | fixed 22:00-02:00 | 240 min | price unknown
 ```
 
-The prompt also carries the free window, the soft budget target for the day, the interests, the pace, and the titles already picked on other dates.
+The prompt also carries the free window, the soft budget target for the day, the interests, the pace, and the titles already picked on other dates, including earlier dates of the same turn.
 For a revision it carries the current picks and the user's instruction, with a rule to change as little as possible.
 
 Code check after the call:

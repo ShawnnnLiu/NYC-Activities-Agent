@@ -5,6 +5,7 @@ import pytest
 from planner.memory.session import create_session, load_session
 from planner.orchestrator import optimizer
 from planner.orchestrator.optimizer import allocate, day_options
+from planner.orchestrator.nodes.schedule_and_validate import DayChoice, substitution_notes
 from planner.orchestrator.scheduler import DayContext, schedule
 from planner.orchestrator.swap import SwapRejected, apply_swap
 from planner.orchestrator.turn import run_turn
@@ -332,7 +333,7 @@ def test_a_favourite_offered_on_both_dates_never_leaves_the_plan_without_days(st
     assert museum_days == 1
 
 
-def shared_museum_day(prefix):
+def shared_museum_candidates(prefix):
     free = list_price(0, False, "https://example.org", AS_OF, None)
     candidates = [candidate("ven:1", "open", 600, 900, duration_min=240, price=free, category="museum", title="Free Museum")]
     by_name = {}
@@ -346,6 +347,11 @@ def shared_museum_day(prefix):
         by_name["B1"]: [by_name["B2"], by_name["D1"]],
         by_name["C1"]: [by_name["C2"], by_name["D2"], by_name["E1"]],
     }
+    return candidates, picks, alternatives
+
+
+def shared_museum_day(prefix):
+    candidates, picks, alternatives = shared_museum_candidates(prefix)
     return day_options(candidates, picks, alternatives, 4, None, context(fare_cents=0, minutes=0))
 
 
@@ -452,16 +458,20 @@ def test_a_pick_replaced_to_fit_the_limit_says_it_was_the_budget(store):
     assert "I chose Free Improv Night instead of Broadway Musical to stay inside the budget." in result["reply"]
 
 
-def test_a_pick_replaced_because_another_date_has_it_says_so(store):
-    connection, store_ids = store
-    add_museum_and_talks(connection, SATURDAY)
-    add_museum_and_talks(connection, SUNDAY)
-    connection.commit()
-    dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
-    model = model_for(store_ids, ConstraintsPatch=patch(dates=dates, budget_usd=None, budget_no_limit=True), SelectionResult=museum_then_talks, ReplyText="fail")
-    reply = run_turn(connection, create_session(connection), "Saturday and Sunday, no limit", model, no_embedding, live=None)["reply"]
-    assert "budget" not in reply
-    assert "Free Museum, which is already planned on" in reply or "Free Museum is already planned on" in reply
+def test_a_pick_moved_to_another_date_says_so_and_not_the_budget():
+    options = {"2026-12-05": shared_museum_day("s"), "2026-12-06": shared_museum_day("u")}
+    chosen = allocate(options, None)
+    checked = 0
+    for iso, prefix in (("2026-12-05", "s"), ("2026-12-06", "u")):
+        if "ven:1" in chosen[iso].candidate_ids:
+            continue
+        candidates, picks, _alternatives = shared_museum_candidates(prefix)
+        day = DayChoice(iso, chosen[iso], picks, candidates, context(fare_cents=0, minutes=0), None)
+        notes = " ".join(substitution_notes(day, chosen))
+        assert "instead of Free Museum, which is already planned on" in notes
+        assert "budget" not in notes
+        checked = checked + 1
+    assert checked == 1
 
 
 def test_a_pick_that_clashes_with_another_says_it_was_the_schedule(store):
@@ -473,3 +483,19 @@ def test_a_pick_that_clashes_with_another_says_it_was_the_schedule(store):
     model = model_for(store_ids, ConstraintsPatch=patch(budget_usd=None, budget_no_limit=True), SelectionResult={"reason": "Music.", "slots": slots}, ReplyText="fail")
     reply = run_turn(connection, create_session(connection), "music on Saturday, no limit", model, no_embedding, live=None)["reply"]
     assert "I chose Open Sketching instead of Late Jazz Set, which did not fit the schedule with your other stops." in reply
+
+
+def test_a_later_date_sees_and_skips_what_an_earlier_date_picked_in_the_same_turn(store):
+    connection, store_ids = store
+    add_museum_and_talks(connection, SATURDAY)
+    add_museum_and_talks(connection, SUNDAY)
+    connection.commit()
+    dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
+    model = model_for(store_ids, ConstraintsPatch=patch(dates=dates, budget_usd=None, budget_no_limit=True), SelectionResult=museum_then_talks, ReplyText="fail")
+    result = run_turn(connection, create_session(connection), "Saturday and Sunday, no limit", model, no_embedding, live=None)
+    sunday_prompt = model.last_prompt("SelectionResult")
+    assert "Already planned on other dates, so do not repeat them: Free Museum; Talk 05 A1; Talk 05 B1; Talk 05 C1" in sunday_prompt
+    for candidate in result["candidates"][SUNDAY]:
+        assert candidate.title != "Free Museum"
+    assert "Free Museum" in selected_titles_on(result["plan"].days[0])
+    assert "instead of Free Museum" not in result["reply"]
