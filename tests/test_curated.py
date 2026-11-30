@@ -1,4 +1,5 @@
 import datetime
+import json
 
 import pytest
 
@@ -70,7 +71,7 @@ def test_curated_venues_load_with_sources_rules_and_no_vectors_yet(loaded):
         assert row["price_check_text"]
         assert not any(row["embedding"])
     rules = loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0]
-    assert rules == 15
+    assert rules == 18
 
 
 def test_date_exceptions_and_seasonal_hours_decide_who_is_open(loaded):
@@ -90,6 +91,84 @@ def test_date_exceptions_and_seasonal_hours_decide_who_is_open(loaded):
 
 def test_reloading_keeps_one_set_of_hours_and_rules(loaded, tmp_path):
     load.load_store(loaded, tmp_path / "staging", config.CURATED_DIR)
-    assert loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0] == 15
-    assert loaded.execute("SELECT COUNT(*) FROM venue_hour_exceptions").fetchone()[0] == 11
+    assert loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0] == 18
+    assert loaded.execute("SELECT COUNT(*) FROM venue_hour_exceptions").fetchone()[0] == 17
     assert loaded.execute("SELECT COUNT(*) FROM venues WHERE source = 'curated'").fetchone()[0] == 7
+
+
+def rules_on(connection, slug, plan_date):
+    rows = connection.execute(
+        "SELECT discount_rules.* FROM discount_rules JOIN venues ON venues.id = discount_rules.venue_id "
+        "WHERE venues.source_id = ? ORDER BY discount_rules.id",
+        (slug,),
+    ).fetchall()
+    day = plan_date.isoformat()
+    applying = []
+    for rule in rows:
+        if rule["valid_from"] and day < rule["valid_from"]:
+            continue
+        if rule["valid_to"] and day > rule["valid_to"]:
+            continue
+        if rule["weekdays"] and plan_date.weekday() not in json.loads(rule["weekdays"]):
+            continue
+        applying.append(rule)
+    return applying
+
+
+def program_names(rules):
+    names = []
+    for rule in rules:
+        names.append(rule["program"])
+    return names
+
+
+def rule_named(rules, program):
+    for rule in rules:
+        if rule["program"] == program:
+            return rule
+    return None
+
+
+def test_the_met_is_open_on_thursdays_and_closed_on_new_years_day(loaded):
+    assert open_slugs(loaded, datetime.date(2026, 12, 3))["met-fifth-avenue"] == (600, 1020)
+    assert "met-fifth-avenue" not in open_slugs(loaded, datetime.date(2027, 1, 1))
+    assert "met-fifth-avenue" not in open_slugs(loaded, datetime.date(2026, 12, 2))
+
+
+def test_the_guggenheim_holiday_week_has_longer_hours_and_later_pay_what_you_wish(loaded):
+    assert open_slugs(loaded, datetime.date(2026, 12, 28))["guggenheim"] == (570, 1110)
+    assert open_slugs(loaded, datetime.date(2026, 12, 31))["guggenheim"] == (630, 1050)
+    sundays = [(datetime.date(2026, 12, 20), (960, 1050)), (datetime.date(2026, 12, 27), (1020, 1110)), (datetime.date(2027, 1, 3), (960, 1050))]
+    for plan_date, window in sundays:
+        windows = []
+        for rule in rules_on(loaded, "guggenheim", plan_date):
+            if rule["price_type"] == "pay_what_you_wish":
+                windows.append((rule["start_min"], rule["end_min"]))
+        assert windows == [window], plan_date
+
+
+def test_brooklyn_botanic_garden_daytime_admission_is_pay_what_you_wish_through_january_15(loaded):
+    lightscape = rule_named(rules_on(loaded, "brooklyn-botanic-garden", datetime.date(2026, 12, 5)), "lightscape_daytime")
+    assert lightscape is not None
+    assert lightscape["price_type"] == "pay_what_you_wish"
+    assert lightscape["value"] is None
+    assert lightscape["requires_flag"] is None
+    assert lightscape["valid_to"] == "2027-01-15"
+    assert "lightscape_daytime" not in program_names(rules_on(loaded, "brooklyn-botanic-garden", datetime.date(2027, 1, 16)))
+    venue = loaded.execute("SELECT admission_cents, price_basis FROM venues WHERE source_id = 'brooklyn-botanic-garden'").fetchone()
+    assert venue["admission_cents"] == 2200
+    assert "pay what you wish through 2027-01-15" in venue["price_basis"]
+
+
+def test_whitney_free_friday_nights_needs_a_free_ticket(loaded):
+    free_nights = rule_named(rules_on(loaded, "whitney", datetime.date(2026, 12, 4)), "free_friday_nights")
+    assert free_nights["needs_advance_step"] == 1
+    assert "tickets are required" in free_nights["advance_step"]
+    assert free_nights["notes"] is None
+
+
+def test_every_curated_row_was_rechecked_on_2026_11_30(loaded):
+    for row in loaded.execute("SELECT source_id, verified_at FROM venues WHERE source = 'curated'"):
+        assert row["verified_at"] == "2026-11-30", row["source_id"]
+    for row in loaded.execute("SELECT program, verified_at FROM discount_rules"):
+        assert row["verified_at"] == "2026-11-30", row["program"]
