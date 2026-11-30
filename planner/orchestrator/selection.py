@@ -44,10 +44,19 @@ def day_budget(constraints, plan, dates_to_plan, date_index):
     return cap, target
 
 
+def lowest_committed_cents(candidate):
+    lowest = committed_cents(candidate.price)
+    for timed in candidate.prices_by_start:
+        committed = committed_cents(timed.price)
+        if committed is not None and (lowest is None or committed < lowest):
+            lowest = committed
+    return lowest
+
+
 def within_cap(candidate, cap):
     if cap is None:
         return True
-    committed = committed_cents(candidate.price)
+    committed = lowest_committed_cents(candidate)
     if committed is None:
         return True
     return committed <= cap
