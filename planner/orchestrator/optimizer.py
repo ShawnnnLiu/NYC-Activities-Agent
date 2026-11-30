@@ -9,6 +9,7 @@ cheaper suitable substitute fits.
 
 from dataclasses import dataclass, field
 
+from planner.budget import is_unresolved
 from planner.config import MAX_PICKS_PER_CATEGORY
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.scheduler import admission_cents, day_cost_cents, day_legs, insert
@@ -28,6 +29,7 @@ TRAVEL_MINUTE_PENALTY = 0.01
 # A small preference for the cheaper of two equally good plans, never a reason to spend.
 DOLLAR_PENALTY = 0.004
 IMBALANCE_DOLLAR_PENALTY = 0.002
+UNKNOWN_PRICE_PENALTY = 0.05
 KEPT_DAY_BONUS = 100.0
 
 
@@ -90,15 +92,19 @@ def plan_value(timeline, legs, weights, cost_cents):
     value = 0.0
     categories = set()
     useful_min = 0
+    unknown_prices = 0
     for placed in timeline:
         value = value + weights[placed.candidate.candidate_id]
         categories.add(placed.candidate.category)
         useful_min = useful_min + placed.end_min - placed.start_min
+        if is_unresolved(placed.candidate.price):
+            unknown_prices = unknown_prices + 1
     travel_min = 0
     for leg in legs:
         travel_min = travel_min + leg.minutes
     value = value + VARIETY_BONUS * len(categories) + USEFUL_HOUR_BONUS * useful_min / 60
     value = value - TRAVEL_MINUTE_PENALTY * travel_min - DOLLAR_PENALTY * cost_cents / 100
+    value = value - UNKNOWN_PRICE_PENALTY * unknown_prices
     return value, travel_min
 
 

@@ -584,18 +584,17 @@ How the example adds up:
 | `box` | The time range a swap in this slot must fit inside |
 | `options` | The pick and its alternatives. `selected` names the pick. |
 | `swap_safe` | True when the option fits the schedule and choosing it keeps the plan within the budget. Only a swap-safe option can be chosen. |
-| `blocked_by` | Null when swap-safe, otherwise `schedule`, `budget`, `duplicate`, or `unverified_price`. `duplicate` means another slot already holds the same activity, such as another showing of the same show. `unverified_price` means the price is unknown and the plan has a limit. |
+| `blocked_by` | Null when swap-safe, otherwise `schedule`, `budget`, or `duplicate`. `duplicate` means another slot already holds the same activity, such as another showing of the same show. An option with an unknown price can be chosen; its price change in `delta` is null. |
 | `delta` | Difference against the current pick: admission price, fares, and total travel minutes for the two legs around the slot |
 | `legs` | One more than the number of slots: the first from `start`, the last back to `start` |
 | `potential_savings_cents` | Sum over picks of final minus potential final, outside the committed total |
-| `unknown_price_items` | Picks with an unknown price. With a limit there are none, because such activities go to `needs_verification`. |
+| `unknown_price_items` | Picks with an unknown price. They stay in the plan with or without a limit, and with a limit they make the budget `unverified`. |
 | `budget.known_cents`, `budget.estimated_cents` | Verified admissions plus fares, and admissions counted from an estimate or the top of a range |
 | `budget.meals_cents`, `budget.reserve_cents` | The meal allowance for the party and the dates, and the held-back amount |
 | `budget.total_cents` | The planning total: known, estimated, meals, and reserve |
 | `budget.remaining_cents` | Limit minus planning total. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
 | `budget.status` | `verified`, `estimated`, `unverified`, or `no_limit`, with `status_reason`. It is separate from the plan's `status`, which is about the schedule. |
 | `budget.terms` | The `BudgetTerms` above |
-| `needs_verification` on a day | Activities that fit the day but have no usable price, offered for the user to check instead of being counted as free |
 
 ### 3.7 Violations and warnings
 
