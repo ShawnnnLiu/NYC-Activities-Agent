@@ -246,6 +246,8 @@ button {
 
 .budget-row.wide {
   grid-column: span 2;
+  justify-content: flex-start;
+  gap: 12px;
 }
 
 .budget-amount {
