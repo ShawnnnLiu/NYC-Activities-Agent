@@ -1,7 +1,12 @@
 import datetime
 import re
 
-from planner.budget import NotAnAmount, usd_to_cents
+from planner.budget import (
+    NotAnAmount,
+    budget_terms,
+    set_aside_exceeds_limit,
+    usd_to_cents,
+)
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
 from planner.orchestrator.formatting import date_label
@@ -145,9 +150,20 @@ def resolve_amount(patch):
     return {"budget_cents": cents, "budget_no_limit": False}, notes
 
 
-def resolve_budget(patch):
+def amount_changed(constraints, amount_updates):
+    if "budget_cents" not in amount_updates:
+        return False
+    if amount_updates["budget_cents"] != constraints.budget_cents:
+        return True
+    return amount_updates["budget_no_limit"] != constraints.budget_no_limit
+
+
+def resolve_budget(patch, constraints):
     """The budget amount and how to read it: shared or per person, per date or for the whole plan, and what it covers."""
     updates, notes = resolve_amount(patch)
+    if amount_changed(constraints, updates):
+        updates["budget_scope"] = None
+        updates["budget_period"] = "trip"
     if patch.party_size is not None:
         if 1 <= patch.party_size <= MAX_PARTY_SIZE:
             updates["party_size"] = patch.party_size
@@ -221,7 +237,7 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         if start is None:
             notes.append("I couldn't place \"" + patch.start_location + "\" in Manhattan or Brooklyn.")
         updates["start"] = start
-    budget_updates, budget_notes = resolve_budget(patch)
+    budget_updates, budget_notes = resolve_budget(patch, constraints)
     updates.update(budget_updates)
     updates.update(resolve_must_do(patch, constraints))
     notes.extend(budget_notes)
@@ -252,6 +268,8 @@ def missing_fields(constraints):
         missing.append("budget")
     elif constraints.budget_cents and constraints.party_size > 1 and constraints.budget_scope is None:
         missing.append("budget_scope")
+    elif set_aside_exceeds_limit(budget_terms(constraints)):
+        missing.append("budget_room")
     return missing
 
 

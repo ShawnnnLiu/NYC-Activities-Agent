@@ -212,9 +212,9 @@ Steps:
 2. If fewer than 12 candidates come back, let `live_search` fetch once more for that date and search again.
    Then confirm on their own pages the prices of curated venues whose evidence is older than 14 days.
 3. Call `price_items` for the candidates, for the party size, the date, and the user's flags.
-   A time-bound deal applies only when the visit's start time is known, so before scheduling it is listed as a condition.
-4. With a limit, set aside candidates with no usable price and keep them as "needs verification" for the day.
-   Drop candidates whose committed price, the party total or the top of a range, is above the cap.
+   Venues with a time-bound deal also get their price for each range of start times (`prices_by_start`), and each stop takes the price for its scheduled start.
+4. Drop candidates whose committed price, the party total or the top of a range, is above the cap.
+   Candidates with no published price stay selectable and count as unknown, never as $0.
 5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
 6. Save the list to `candidates[date]`.
 

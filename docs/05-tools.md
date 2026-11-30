@@ -123,7 +123,7 @@ Returns the three price numbers for each item, for this user, on this date.
 1. Read the list price from the event or the venue.
    If it is unknown, return a price with every amount null and stop.
 2. Collect the discount rules for the venue that match the date: weekday, date range, and time window.
-   When `start_min` is null, rules with a time window are skipped here and handled as separate candidates, as described below.
+   When `start_min` is null, rules with a time window are skipped here and handled by the prices for each start time, as described below.
 3. Keep the rules the user qualifies for: `requires_flag` is null or in `eligibility`.
 4. Among those with `needs_advance_step` set to 0, the one with the lowest resulting price is the **applied** discount.
    Discounts do not stack.
@@ -135,9 +135,12 @@ Returns the three price numbers for each item, for this user, on this date.
 
 A rule with a time window, such as free entry on one evening a week, changes the price only at certain hours.
 Before scheduling, the visit time is not known.
-`retrieve_and_price` therefore adds one extra candidate per such rule, with the id `ven:<id>@<rule id>`, the deal's window as its available time, and the deal's price.
-The scheduler treats it like any open-window item with a narrower window.
-`check_plan` later reprices every pick at its scheduled start time, so a deal price can never survive outside its window.
+
+**Built on 2026-11-30:** `prices_by_start` splits the day at every deal window's edges and prices the venue once for a visit starting in each range.
+`retrieve_and_price` stores the ranges on the candidate as `prices_by_start`, and `price` stays the price for an unknown start, which leaves every time-bound deal as a condition.
+Whenever a stop is placed at a time (scheduling, an alternative's evaluation, a swap, or rebuilding the plan), it takes the price for its start, so a deal applies only inside its window and never survives outside it.
+A deal that needs a ticket in advance becomes a potential saving, and one that does not lowers the counted cost.
+The planned extra candidates with ids `ven:<id>@<rule id>` were not built, so the scheduler does not move a visit into a deal's window.
 
 **Output:** one price object from [04](04-data-model.md#34-price) per item.
 

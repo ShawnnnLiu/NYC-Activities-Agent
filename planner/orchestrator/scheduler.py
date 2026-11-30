@@ -69,6 +69,19 @@ def reaches_next(candidate, end_min, following, day):
     return ready_min <= following.start_min
 
 
+def priced_at(candidate, start_min):
+    for timed in candidate.prices_by_start:
+        if timed.start_min <= start_min < timed.end_min:
+            if timed.price == candidate.price:
+                return candidate
+            return candidate.model_copy(update={"price": timed.price})
+    return candidate
+
+
+def placed_at(candidate, start_min, end_min):
+    return Placed(priced_at(candidate, start_min), start_min, end_min)
+
+
 def fit_between(candidate, previous, following, day):
     times = visit_times(candidate, arrival_after(previous, candidate, day))
     if times is None:
@@ -76,7 +89,7 @@ def fit_between(candidate, previous, following, day):
     start_min, end_min = times
     if not reaches_next(candidate, end_min, following, day):
         return None
-    return Placed(candidate, start_min, end_min)
+    return placed_at(candidate, start_min, end_min)
 
 
 def neighbors(timeline, index):
