@@ -244,6 +244,10 @@ button {
   gap: 8px;
 }
 
+.budget-row.wide {
+  grid-column: span 2;
+}
+
 .budget-amount {
   font-variant-numeric: tabular-nums;
   font-weight: 600;

@@ -231,8 +231,8 @@ function renderIntro() {
   messagesElement.appendChild(intro);
 }
 
-function budgetRow(list, label, value) {
-  const row = element("div", "budget-row");
+function budgetRow(list, label, value, className) {
+  const row = element("div", className ? "budget-row " + className : "budget-row");
   row.appendChild(element("span", null, label));
   row.appendChild(element("span", "budget-amount", value));
   list.appendChild(row);
@@ -281,7 +281,7 @@ function renderBudget(plan) {
   if (budget.remaining_cents !== null) {
     budgetRow(rows, "Unallocated", money(budget.remaining_cents));
   } else if (budget.limit_cents !== null) {
-    budgetRow(rows, "Left for unpublished prices", money(Math.max(0, budget.limit_cents - budget.total_cents)));
+    budgetRow(rows, "Left for unpublished prices", money(Math.max(0, budget.limit_cents - budget.total_cents)), "wide");
   }
   budgetElement.appendChild(rows);
   const warnings = [];
