@@ -120,14 +120,14 @@ def test_a_zero_budget_plans_free_stops_reached_on_foot():
         "mn-03": {"lat": 40.7243, "lon": -73.9845},
         "mn-05": {"lat": 40.7523, "lon": -73.9841},
     }
-    walkable = Travel(EmptyTable(), neighborhoods, max_walk_min=40)
+    walkable = Travel(EmptyTable(), neighborhoods, max_walk_min=40, walk_to_save_fares=True)
     day = DayContext(window=WINDOW, start_neighborhood_id="mn-02", travel=walkable)
     free_nearby = priced("evt:1", 0, 660, neighborhood_id="mn-03")
     paid_nearby = priced("evt:2", 500, 840, neighborhood_id="mn-03", category="art")
     chosen = best(day_options([free_nearby, paid_nearby], ["evt:1", "evt:2"], {}, 2, 0, day))
     assert ids(chosen) == ["evt:1"]
     assert chosen.cost_cents == 0
-    short_walks = DayContext(window=WINDOW, start_neighborhood_id="mn-02", travel=walkable.with_walk_limit(5))
+    short_walks = DayContext(window=WINDOW, start_neighborhood_id="mn-02", travel=walkable.with_walk_limit(5, walk_to_save_fares=True))
     assert best(day_options([free_nearby], ["evt:1"], {}, 1, 0, short_walks)).timeline == []
 
 
@@ -499,3 +499,23 @@ def test_a_later_date_sees_and_skips_what_an_earlier_date_picked_in_the_same_tur
         assert candidate.title != "Free Museum"
     assert "Free Museum" in selected_titles_on(result["plan"].days[0])
     assert "instead of Free Museum" not in result["reply"]
+
+
+def first_leg(store, extracted, pick_name):
+    connection, store_ids = store
+    slots = [{"pick": store_ids[pick_name], "alternatives": []}]
+    model = model_for(store_ids, ConstraintsPatch=extracted, SelectionResult={"reason": "One stop.", "slots": slots}, ReplyText="fail")
+    plan = run_turn(connection, create_session(connection), "plan it", model, no_embedding, live=None)["plan"]
+    return plan.days[0].legs[0]
+
+
+def test_a_higher_walking_limit_does_not_turn_a_short_subway_ride_into_a_long_walk(store):
+    leg = first_leg(store, patch(budget_usd=None, budget_no_limit=True, max_walk_min=60), "jazz_brunch")
+    assert leg.mode == "transit"
+    assert leg.minutes < 30
+
+
+def test_with_no_money_for_fares_the_walking_limit_is_used_to_walk(store):
+    leg = first_leg(store, patch(budget_usd=0, max_walk_min=60), "jazz_brunch")
+    assert leg.mode == "walk"
+    assert leg.fare_cents == 0

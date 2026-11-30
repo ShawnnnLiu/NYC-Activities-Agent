@@ -14,6 +14,15 @@ from planner.orchestrator.scheduler import (
     leg_out_of,
     placed_at,
 )
+from planner.tools.get_travel import BASE_FARE_CENTS
+
+
+def fares_out_of_reach(constraints):
+    trip_cap, day_cap = caps_for(constraints, len(constraints.dates))
+    round_trip = 2 * BASE_FARE_CENTS * constraints.party_size
+    if day_cap is not None and day_cap < round_trip:
+        return True
+    return trip_cap is not None and trip_cap < round_trip * max(1, len(constraints.dates))
 
 
 @dataclass
@@ -31,7 +40,7 @@ class PlanContext:
     def day_context(self, plan_date):
         travel = self.travel
         if hasattr(travel, "with_walk_limit"):
-            travel = travel.with_walk_limit(self.constraints.max_walk_min)
+            travel = travel.with_walk_limit(self.constraints.max_walk_min, fares_out_of_reach(self.constraints))
         return DayContext(
             window=self.constraints.windows[plan_date],
             start_neighborhood_id=self.constraints.start.neighborhood_id,

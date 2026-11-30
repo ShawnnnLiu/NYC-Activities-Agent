@@ -297,7 +297,7 @@ The resolved constraints, stored on the session.
 | `budget_period` | `trip` (all dates together, the default) or `per_day`. A new amount goes back to `trip` unless the same message says per day. |
 | `meal_allowance_cents` | Optional food money per person per date, counted inside the limit only when the user asks |
 | `reserve_cents` | Money the user wants held back, kept out of what activities may use. When the meal allowance for every date plus the reserve is more than the limit, the planner asks for a bigger budget or smaller amounts before planning. |
-| `max_walk_min` | The longest walk the user accepts between stops |
+| `max_walk_min` | The longest walk the user accepts between stops. A longer limit allows longer walks but never forces one over faster transit, unless the budget cannot pay the fares. |
 | `eligibility` | Flags from 2.11. They are the user's own; in a group a personal discount covers one ticket. |
 | `pace` | `relaxed`, `normal`, or `packed` |
 
