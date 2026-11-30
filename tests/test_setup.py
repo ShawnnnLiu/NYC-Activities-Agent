@@ -239,6 +239,25 @@ def test_health_endpoint_works_without_a_key_and_never_returns_one(tmp_path, mon
     assert "problem" in report["database"]
 
 
+def test_a_cross_origin_page_cannot_make_the_server_call_gemini_for_a_connectivity_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "planner.db")
+    checks_run = []
+
+    def record_check(client=None):
+        checks_run.append(client)
+        return {"ok": True, "checks": []}
+
+    monkeypatch.setattr(diagnostics, "connectivity_check", record_check)
+    from planner.server import app
+
+    # The request a page on another site sends with fetch(url, {method: "POST", mode: "no-cors"}).
+    headers = {"Origin": "https://evil.example", "Content-Type": "text/plain"}
+    with TestClient(app) as client:
+        response = client.post("/api/diagnostics/connectivity", headers=headers, content=b"")
+    assert response.status_code >= 400
+    assert checks_run == []
+
+
 def test_health_reports_where_a_key_came_from_without_echoing_it(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret-value-123")
     status = diagnostics.gemini_status()
