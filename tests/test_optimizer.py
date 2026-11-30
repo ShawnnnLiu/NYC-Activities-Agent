@@ -259,6 +259,23 @@ def test_an_unaffordable_swap_is_blocked_and_the_limit_is_never_relaxed(store):
     assert saved.days[0].slots[0].selected == first_slot.selected
 
 
+def test_with_a_limit_an_unpriced_option_can_be_swapped_in_and_marks_the_budget_unverified(store):
+    connection, store_ids = store
+    session_id = create_session(connection)
+    plan = run_turn(connection, session_id, "plan it, $100", model_for(store_ids), no_embedding)["plan"]
+    target = None
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id == store_ids["poetry"] and option.swap_safe:
+                    target = (day.date, slot.slot_id, option)
+    assert target is not None
+    swapped = apply_swap(connection, session_id, target[0], target[1], target[2].candidate_id, plan.version)
+    assert swapped.budget.status == "unverified"
+    assert swapped.budget.unknown_price_items == 1
+    assert swapped.budget.total_cents <= 10000
+
+
 def test_a_must_do_activity_is_kept_when_it_fits(store):
     connection, store_ids = store
     session_id = create_session(connection)

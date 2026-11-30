@@ -77,8 +77,6 @@ def apply_swap(connection, session_id, plan_date, slot_id, candidate_id, plan_ve
     for day in swapped.days:
         if day.limit_cents is not None and day.subtotal_cents > day.limit_cents:
             raise SwapRejected(422, "That option would put " + date_label(day.date) + " over its daily budget.")
-    if limit_cents is not None and swapped.budget.unknown_price_items:
-        raise SwapRejected(422, "That option has no published price, so it can't be counted against your budget.")
     log = EventLog(new_id("w"))
     event = log.add(
         "swap",
