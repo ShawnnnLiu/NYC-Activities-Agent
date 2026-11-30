@@ -24,7 +24,14 @@ from planner.orchestrator.optimizer import (
     substitutions,
 )
 from planner.orchestrator.plan_updates import day_on, with_day
-from planner.orchestrator.scheduler import day_cost_cents, day_legs, insert, placed_at, schedule, timeline_still_fits
+from planner.orchestrator.scheduler import (
+    day_cost_cents,
+    day_legs,
+    insert,
+    placed_at,
+    schedule,
+    timeline_still_fits,
+)
 from planner.orchestrator.selection import relax_suggestions
 
 

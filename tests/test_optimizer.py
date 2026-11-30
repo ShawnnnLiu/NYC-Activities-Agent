@@ -454,7 +454,7 @@ def test_with_no_limit_an_expensive_pick_is_never_swapped_for_a_free_one(store):
 
 def test_a_pick_replaced_to_fit_the_limit_says_it_was_the_budget(store):
     connection, store_ids = store
-    result, show = broadway_night(connection, store_ids, {"budget_usd": 100, "budget_per_person": False}, ticket_cents=4500)
+    result, _show = broadway_night(connection, store_ids, {"budget_usd": 100, "budget_per_person": False}, ticket_cents=4500)
     assert "I chose Free Improv Night instead of Broadway Musical to stay inside the budget." in result["reply"]
 
 
@@ -495,8 +495,8 @@ def test_a_later_date_sees_and_skips_what_an_earlier_date_picked_in_the_same_tur
     result = run_turn(connection, create_session(connection), "Saturday and Sunday, no limit", model, no_embedding, live=None)
     sunday_prompt = model.last_prompt("SelectionResult")
     assert "Already planned on other dates, so do not repeat them: Free Museum; Talk 05 A1; Talk 05 B1; Talk 05 C1" in sunday_prompt
-    for candidate in result["candidates"][SUNDAY]:
-        assert candidate.title != "Free Museum"
+    for sunday_candidate in result["candidates"][SUNDAY]:
+        assert sunday_candidate.title != "Free Museum"
     assert "Free Museum" in selected_titles_on(result["plan"].days[0])
     assert "instead of Free Museum" not in result["reply"]
 

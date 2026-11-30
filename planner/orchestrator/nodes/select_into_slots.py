@@ -4,7 +4,11 @@ from planner.config import SLOTS_BY_PACE
 from planner.models import SelectionResult
 from planner.orchestrator.formatting import candidate_row, date_label
 from planner.orchestrator.itinerary import PlanContext
-from planner.orchestrator.plan_updates import chosen_on_other_dates, day_on, selected_titles
+from planner.orchestrator.plan_updates import (
+    chosen_on_other_dates,
+    day_on,
+    selected_titles,
+)
 from planner.orchestrator.prompts import select_prompt
 from planner.orchestrator.selection import check_selection, greedy_selection
 from planner.orchestrator.state import call_model
