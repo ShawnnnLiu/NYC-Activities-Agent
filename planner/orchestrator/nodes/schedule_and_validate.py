@@ -1,4 +1,5 @@
 import datetime
+from dataclasses import dataclass
 
 from langgraph.runtime import Runtime
 
@@ -23,7 +24,7 @@ from planner.orchestrator.optimizer import (
     substitutions,
 )
 from planner.orchestrator.plan_updates import day_on, with_day
-from planner.orchestrator.scheduler import insert, placed_at, schedule, timeline_still_fits
+from planner.orchestrator.scheduler import day_cost_cents, day_legs, insert, placed_at, schedule, timeline_still_fits
 from planner.orchestrator.selection import relax_suggestions
 
 
@@ -285,17 +286,104 @@ def kept_spending(plan, replanned):
     return total
 
 
-def substitution_notes(picks, chosen_ids, candidates):
+@dataclass
+class DayChoice:
+    iso: str
+    option: object
+    picks: list
+    candidates: list
+    day_context: object
+    money_left: int | None
+
+
+def date_with_activity(candidate, iso, chosen):
+    key = activity_key(candidate.title)
+    for other_iso, option in chosen.items():
+        if other_iso != iso and key in option.keys:
+            return option_date(other_iso)
+    return None
+
+
+def scheduled_cost(candidates, day_context):
+    timeline, _unplaced = schedule(candidates, day_context)
+    return day_cost_cents(timeline, day_legs(timeline, day_context)), timeline
+
+
+def placed_ids(timeline):
+    ids = set()
+    for placed in timeline:
+        ids.add(placed.candidate.candidate_id)
+    return ids
+
+
+def drop_reason(pick, day, by_id):
+    kept_picks = []
+    for placed in day.option.timeline:
+        if placed.candidate.candidate_id in day.picks:
+            kept_picks.append(placed.candidate)
+    cost, timeline = scheduled_cost(kept_picks + [pick], day.day_context)
+    if pick.candidate_id not in placed_ids(timeline):
+        return "schedule"
+    if day.money_left is None:
+        return "fit"
+    all_picks = []
+    for candidate_id in day.picks:
+        if candidate_id in by_id:
+            all_picks.append(by_id[candidate_id])
+    all_picks_cost, _timeline = scheduled_cost(all_picks, day.day_context)
+    if cost > day.money_left or all_picks_cost > day.money_left:
+        return "budget"
+    return "fit"
+
+
+SWAP_REASONS = {
+    "schedule": "I chose {new} instead of {old}, which did not fit the schedule with your other stops.",
+    "budget": "I chose {new} instead of {old} to stay inside the budget.",
+    "fit": "I chose {new} instead of {old}, which fits better with the rest of the day.",
+}
+DROP_REASONS = {
+    "schedule": "{old} did not fit the schedule with your other stops.",
+    "budget": "{old} did not fit the budget with the rest of the day.",
+    "fit": "I left out {old} because the day works better without it.",
+}
+
+
+def substitution_note(old, new, day, chosen, by_id):
+    other_date = date_with_activity(old, day.iso, chosen)
+    if other_date is not None and new is not None:
+        return "I chose " + new.title + " instead of " + old.title + ", which is already planned on " + date_label(other_date) + "."
+    if other_date is not None:
+        return old.title + " is already planned on " + date_label(other_date) + ", so I left it out here."
+    reason = drop_reason(old, day, by_id)
+    if new is None:
+        return DROP_REASONS[reason].format(old=old.title)
+    return SWAP_REASONS[reason].format(old=old.title, new=new.title)
+
+
+def substitution_notes(day, chosen):
     by_id = {}
-    for candidate in candidates:
+    for candidate in day.candidates:
         by_id[candidate.candidate_id] = candidate
-    swapped, dropped, _added = substitutions(picks, chosen_ids, by_id)
+    swapped, dropped, _added = substitutions(day.picks, day.option.candidate_ids, by_id)
     notes = []
     for old, new in swapped:
-        notes.append("I chose " + new.title + " instead of " + old.title + " to stay inside the budget and the schedule.")
+        notes.append(substitution_note(old, new, day, chosen, by_id))
     for old_id in dropped:
-        notes.append(by_id[old_id].title + " did not fit the budget or the schedule with the rest of the day.")
+        notes.append(substitution_note(by_id[old_id], None, day, chosen, by_id))
     return notes
+
+
+def money_left_for(iso, chosen, trip_cap, day_cap):
+    if trip_cap is None:
+        return day_cap
+    spent_elsewhere = 0
+    for other_iso, option in chosen.items():
+        if other_iso != iso:
+            spent_elsewhere = spent_elsewhere + option.cost_cents
+    left = max(0, trip_cap - spent_elsewhere)
+    if day_cap is None:
+        return left
+    return min(left, day_cap)
 
 
 def allocate_budget(state, runtime: Runtime):
@@ -307,7 +395,7 @@ def allocate_budget(state, runtime: Runtime):
     replanned = set()
     for iso in entries:
         replanned.add(option_date(iso))
-    trip_cap, _day_cap = context.caps(len(constraints.dates))
+    trip_cap, day_cap = context.caps(len(constraints.dates))
     cap = None if trip_cap is None else max(0, trip_cap - kept_spending(state["plan"], replanned))
     options_by_date = {}
     for iso, entry in entries.items():
@@ -327,7 +415,9 @@ def allocate_budget(state, runtime: Runtime):
             relax = relax_suggestions(state.get("filter_counts_by_date", {}).get(iso, {}))
         plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax)), context, plan.version)
         if entry["source"] == "model":
-            notes.extend(substitution_notes(entry["picks"], option.candidate_ids, candidates))
+            money_left = money_left_for(iso, chosen, cap, day_cap)
+            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left)
+            notes.extend(substitution_notes(day, chosen))
         elif entry["source"] == "kept":
             notes.extend(recheck_notes(day_on(state["previous_plan"], plan_date), option.timeline, entry["gone"], plan_date))
         spent[iso] = option.cost_cents

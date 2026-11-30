@@ -26,10 +26,8 @@ SCORE_WEIGHT = 1.0
 VARIETY_BONUS = 0.4
 USEFUL_HOUR_BONUS = 0.15
 TRAVEL_MINUTE_PENALTY = 0.01
-# A small preference for the cheaper of two equally good plans, never a reason to spend.
-DOLLAR_PENALTY = 0.004
-IMBALANCE_DOLLAR_PENALTY = 0.002
 UNKNOWN_PRICE_PENALTY = 0.05
+SAME_VALUE = 1e-9
 KEPT_DAY_BONUS = 100.0
 
 
@@ -88,7 +86,7 @@ def shortlist(candidates, weights, size=POOL_SIZE):
     return ordered[:size]
 
 
-def plan_value(timeline, legs, weights, cost_cents):
+def plan_value(timeline, legs, weights):
     value = 0.0
     categories = set()
     useful_min = 0
@@ -103,7 +101,7 @@ def plan_value(timeline, legs, weights, cost_cents):
     for leg in legs:
         travel_min = travel_min + leg.minutes
     value = value + VARIETY_BONUS * len(categories) + USEFUL_HOUR_BONUS * useful_min / 60
-    value = value - TRAVEL_MINUTE_PENALTY * travel_min - DOLLAR_PENALTY * cost_cents / 100
+    value = value - TRAVEL_MINUTE_PENALTY * travel_min
     value = value - UNKNOWN_PRICE_PENALTY * unknown_prices
     return value, travel_min
 
@@ -140,13 +138,14 @@ class DaySearch:
         cost = day_cost_cents(timeline, legs)
         if self.cap is not None and cost > self.cap:
             return
-        value, travel_min = plan_value(timeline, legs, self.weights, cost)
+        value, travel_min = plan_value(timeline, legs, self.weights)
         # The best plan for each set of activities, so the allocation can trade an activity to another date.
         keys = frozenset(activity_key(placed.candidate.title) for placed in timeline)
+        ids = [placed.candidate.candidate_id for placed in timeline]
+        option = DayOption(timeline, cost, value, travel_min, ids, keys)
         best = self.best_by_keys.get(keys)
-        if best is None or value > best.value:
-            ids = [placed.candidate.candidate_id for placed in timeline]
-            self.best_by_keys[keys] = DayOption(timeline, cost, value, travel_min, ids, keys)
+        if best is None or better(option, best):
+            self.best_by_keys[keys] = option
 
     def visit(self, start, timeline, keys):
         self.nodes = self.nodes + 1
@@ -180,12 +179,20 @@ def cost_order(option):
     return (option.cost_cents, -option.value)
 
 
+def better(option, other):
+    if option.value > other.value + SAME_VALUE:
+        return True
+    if option.value < other.value - SAME_VALUE:
+        return False
+    return option.cost_cents < other.cost_cents
+
+
 def best_without(options, key):
     found = None
     for option in options:
         if key in option.keys:
             continue
-        if found is None or option.value > found.value:
+        if found is None or better(option, found):
             found = option
     return found
 
@@ -196,7 +203,7 @@ def pareto(options):
     ordered = sorted(options, key=cost_order)
     frontier = []
     for option in ordered:
-        if not frontier or option.value > frontier[-1].value + 1e-9:
+        if not frontier or option.value > frontier[-1].value + SAME_VALUE:
             frontier.append(option)
     if len(frontier) > MAX_DAY_OPTIONS:
         # Keep the cheapest, the best, and an even spread between them.
@@ -224,7 +231,7 @@ def kept_option(timeline, weights, cap_cents, day_context):
     cost = day_cost_cents(timeline, legs)
     if cap_cents is not None and cost > cap_cents:
         return None
-    value, travel_min = plan_value(timeline, legs, weights, cost)
+    value, travel_min = plan_value(timeline, legs, weights)
     ids = []
     keys = set()
     for placed in timeline:
@@ -252,31 +259,42 @@ def insertion_order(candidate):
     return (candidate.kind != "fixed", candidate.available.start_min, candidate.candidate_id)
 
 
-def imbalance_penalty(costs):
+def cost_gap(chosen):
+    costs = []
+    for option in chosen:
+        costs.append(option.cost_cents)
     if len(costs) < 2:
-        return 0.0
-    return IMBALANCE_DOLLAR_PENALTY * (max(costs) - min(costs)) / 100
+        return 0
+    return max(costs) - min(costs)
+
+
+def better_combination(value, gap, spent, best):
+    if best["value"] is None or value > best["value"] + SAME_VALUE:
+        return True
+    if value < best["value"] - SAME_VALUE:
+        return False
+    if gap != best["gap"]:
+        return gap < best["gap"]
+    return spent < best["cost"]
 
 
 def allocate(options_by_date, trip_cap_cents):
     """One option per date with the highest total value whose spending fits the shared cap.
 
     The search compares every combination, so money goes where it buys the most across the dates, not to whichever
-    date was planned first. Returns {date: DayOption}.
+    date was planned first. Among equally good combinations, the more even split and then the cheaper one wins.
+    Returns {date: DayOption}.
     """
     dates = sorted(options_by_date)
-    best = {"value": None, "choice": None, "cost": None}
+    best = {"value": None, "choice": None, "cost": None, "gap": None}
 
     def visit(index, chosen, spent, value, used_keys):
         if trip_cap_cents is not None and spent > trip_cap_cents:
             return
         if index == len(dates):
-            costs = [option.cost_cents for option in chosen]
-            score = value - imbalance_penalty(costs)
-            better = best["value"] is None or score > best["value"] + 1e-9
-            tie = best["value"] is not None and abs(score - best["value"]) <= 1e-9 and spent < best["cost"]
-            if better or tie:
-                best.update({"value": score, "choice": list(chosen), "cost": spent})
+            gap = cost_gap(chosen)
+            if better_combination(value, gap, spent, best):
+                best.update({"value": value, "choice": list(chosen), "cost": spent, "gap": gap})
             return
         for option in options_by_date[dates[index]]:
             # The same activity is never planned on two dates.

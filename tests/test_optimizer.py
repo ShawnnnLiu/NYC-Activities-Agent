@@ -420,3 +420,56 @@ def test_when_the_picks_fit_together_a_day_with_many_options_keeps_them(store):
     for slot in plan.days[0].slots:
         chosen.append(slot.selected)
     assert sorted(chosen) == sorted(picks)
+
+
+def broadway_night(connection, store_ids, budget_values, ticket_cents=30000):
+    show = add_event(connection, "Broadway Musical", "theater", "mn-05", 1140, 1290, price_cents=ticket_cents)
+    improv = add_event(connection, "Free Improv Night", "theater", "mn-05", 1140, 1230)
+    connection.commit()
+    slots = [{"pick": store_ids["late_jazz"], "alternatives": []}, {"pick": store_ids["gallery_talk"], "alternatives": []}]
+    slots.append({"pick": show, "alternatives": [improv]})
+    picks = {"reason": "A big night out.", "slots": slots}
+    extracted = patch(window={"start": "10:00", "end": "23:00"}, party_size=2, **budget_values)
+    model = model_for(store_ids, ConstraintsPatch=extracted, SelectionResult=picks, ReplyText="fail")
+    result = run_turn(connection, create_session(connection), "Saturday for two, we want a Broadway musical", model, no_embedding, live=None)
+    return result, show
+
+
+def test_with_no_limit_an_expensive_pick_is_never_swapped_for_a_free_one(store):
+    connection, store_ids = store
+    result, show = broadway_night(connection, store_ids, {"budget_usd": None, "budget_no_limit": True})
+    chosen = []
+    for slot in result["plan"].days[0].slots:
+        chosen.append(slot.selected)
+    assert show in chosen
+    assert "instead of" not in result["reply"]
+    assert "budget" not in result["reply"]
+
+
+def test_a_pick_replaced_to_fit_the_limit_says_it_was_the_budget(store):
+    connection, store_ids = store
+    result, show = broadway_night(connection, store_ids, {"budget_usd": 100, "budget_per_person": False}, ticket_cents=4500)
+    assert "I chose Free Improv Night instead of Broadway Musical to stay inside the budget." in result["reply"]
+
+
+def test_a_pick_replaced_because_another_date_has_it_says_so(store):
+    connection, store_ids = store
+    add_museum_and_talks(connection, SATURDAY)
+    add_museum_and_talks(connection, SUNDAY)
+    connection.commit()
+    dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
+    model = model_for(store_ids, ConstraintsPatch=patch(dates=dates, budget_usd=None, budget_no_limit=True), SelectionResult=museum_then_talks, ReplyText="fail")
+    reply = run_turn(connection, create_session(connection), "Saturday and Sunday, no limit", model, no_embedding, live=None)["reply"]
+    assert "budget" not in reply
+    assert "Free Museum, which is already planned on" in reply or "Free Museum is already planned on" in reply
+
+
+def test_a_pick_that_clashes_with_another_says_it_was_the_schedule(store):
+    connection, store_ids = store
+    slots = [
+        {"pick": store_ids["jazz_brunch"], "alternatives": []},
+        {"pick": store_ids["late_jazz"], "alternatives": [store_ids["sketching"]]},
+    ]
+    model = model_for(store_ids, ConstraintsPatch=patch(budget_usd=None, budget_no_limit=True), SelectionResult={"reason": "Music.", "slots": slots}, ReplyText="fail")
+    reply = run_turn(connection, create_session(connection), "music on Saturday, no limit", model, no_embedding, live=None)["reply"]
+    assert "I chose Open Sketching instead of Late Jazz Set, which did not fit the schedule with your other stops." in reply
