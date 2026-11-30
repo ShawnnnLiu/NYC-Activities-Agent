@@ -207,6 +207,8 @@ class LiveLookup:
 
     def payload_for(self, source, result):
         data = json.loads(result.body)
+        if not isinstance(data, list):
+            raise ValueError("the feed answered with " + type(data).__name__ + " instead of a list of events")
         if source == nyc_parks.SOURCE:
             return {"events": data}
         return {"rows": data}

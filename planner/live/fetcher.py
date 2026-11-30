@@ -2,6 +2,7 @@
 
 Rules: HTTPS only, hosts from a fixed allowlist, every resolved address public (no loopback, private, link-local,
 or cloud metadata ranges), redirects re-checked hop by hop, a timeout, a size cap, one retry, and a request budget.
+Every network error, including a connection dropped partway through a response, ends as FetchFailed.
 No caller passes a URL that came from the model or from a user message.
 """
 
@@ -149,10 +150,10 @@ class SafeFetcher:
         except FetchFailed as error:
             if error.http_status not in RETRY_STATUS_CODES:
                 raise
-        except (requests.ConnectionError, requests.Timeout):
+        except requests.RequestException:
             pass
         self.sleep(RETRY_WAIT_SECONDS)
         try:
             return self.get_once(url, params)
-        except (requests.ConnectionError, requests.Timeout) as error:
+        except requests.RequestException as error:
             raise FetchFailed(type(error).__name__) from error

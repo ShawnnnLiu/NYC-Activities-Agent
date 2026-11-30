@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 import time
 
@@ -16,6 +17,8 @@ from planner.orchestrator.selection import (
 )
 from planner.tools.price_items import price_items
 from planner.tools.search_events import search_events
+
+logger = logging.getLogger(__name__)
 
 
 def titles_picked_elsewhere(plan, plan_date):
@@ -94,17 +97,41 @@ def venue_ids(candidates):
     return ids
 
 
+def live_lookup_failed(services, label, error):
+    logger.exception(label)
+    services.log.add("retrieve_and_price", "tool", "failed", label, {"error": type(error).__name__}, tool="live_search")
+
+
+def live_listings(services, plan_date, refresh=False, too_few=False):
+    """The sources that answered, or None when the live lookup itself failed."""
+    try:
+        return services.live.prepare_listings(plan_date, refresh=refresh, too_few=too_few)
+    except Exception as error:
+        live_lookup_failed(services, "Live listings failed, using the stored ones", error)
+        return None
+
+
+def live_prices(services, candidates, refresh):
+    try:
+        services.live.verify_prices(venue_ids(candidates), refresh=refresh)
+    except Exception as error:
+        live_lookup_failed(services, "Live price checks failed, using the stored prices", error)
+
+
 def search_with_live_lookup(services, request, refresh):
-    """Search the store, fetching live listings first when they are stale or missing, and again when too few match."""
+    """Search the store, fetching live listings first when they are stale or missing, and again when too few match.
+
+    The live lookup only adds evidence: when any part of it fails, the plan uses the stored data.
+    """
     if services.live is None:
         return search(services, request)
-    services.live.prepare_listings(request.date, refresh=refresh)
+    first_answer = live_listings(services, request.date, refresh=refresh)
     result = search(services, request)
-    if result is not None and len(result.candidates) < MIN_CANDIDATES:
-        if services.live.prepare_listings(request.date, too_few=True):
+    if first_answer is not None and result is not None and len(result.candidates) < MIN_CANDIDATES:
+        if live_listings(services, request.date, too_few=True):
             result = search(services, request)
     if result is not None:
-        services.live.verify_prices(venue_ids(result.candidates), refresh=refresh)
+        live_prices(services, result.candidates, refresh)
     return result
 
 

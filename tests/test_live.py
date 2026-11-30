@@ -12,7 +12,7 @@ from planner.memory.session import create_session
 from planner.orchestrator.state import EventLog
 from planner.orchestrator.turn import run_turn
 from planner.tools.price_items import price_items
-from tests.planner_store import SATURDAY, TODAY, FakeModel, PLAN_GUARD, add_neighborhoods, no_embedding, patch, unit_vector
+from tests.planner_store import SATURDAY, TODAY, FakeModel, PLAN_GUARD, add_neighborhoods, no_embedding, patch, seeded_store, unit_vector
 from planner.embeddings import vector_to_blob
 
 PUBLIC = ["151.101.1.1"]
@@ -119,6 +119,22 @@ def test_one_retry_on_a_server_error_or_timeout_and_none_on_a_refusal():
         fetcher.get("https://www.nycgovparks.org/feed")
     assert failed.value.http_status == 403
     assert len(fetcher.session.urls) == 1
+
+
+class DroppedBody(FakeResponse):
+    def iter_content(self, chunk_size):
+        yield self.body[:1]
+        raise requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead(1 bytes read, 500000 more expected)")
+
+
+def test_a_connection_dropped_mid_body_is_retried_once_and_then_fails_as_a_fetch_failure():
+    fetcher = make_fetcher([DroppedBody(200, b"[]"), FakeResponse(200, b"[]")])
+    assert fetcher.get("https://www.nycgovparks.org/feed").body == b"[]"
+    fetcher = make_fetcher([DroppedBody(200, b"[]"), DroppedBody(200, b"[]")])
+    with pytest.raises(FetchFailed) as failed:
+        fetcher.get("https://www.nycgovparks.org/feed")
+    assert "ChunkedEncodingError" in str(failed.value)
+    assert len(fetcher.session.urls) == 2
 
 
 def test_the_request_budget_is_enforced():
@@ -352,3 +368,82 @@ def test_a_turn_fetches_live_listings_and_logs_the_sources(store):
     titles = [option.title for day in result["plan"].days for slot in day.slots for option in slot.options]
     assert "Free Ranger Tour" in titles
     assert config.LIVE_LOOKUP is False
+
+
+@pytest.fixture
+def stale_store(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANNER_TODAY", TODAY)
+    connection, _ids = seeded_store(tmp_path / "seeded.db")
+    connection.execute("UPDATE events SET fetched_at = '2026-11-20T01:00:00-05:00'")
+    connection.commit()
+    yield connection
+    connection.close()
+
+
+def saturday_turn(connection, live):
+    session_id = create_session(connection)
+    model = FakeModel({
+        "GuardResult": PLAN_GUARD,
+        "ConstraintsPatch": patch(),
+        "SelectionResult": "fail",
+        "ReplyText": {"reply": "Here is your Saturday."},
+    })
+    return run_turn(connection, session_id, "Saturday 10 to 9 from Times Square, $100", model, no_embedding, live=live)
+
+
+def failed_live_events(result):
+    failed = []
+    for event in result["events"]:
+        if event.tool == "live_search" and event.status == "failed":
+            failed.append(event)
+    return failed
+
+
+def stop_count_on(result, plan_date):
+    for day in result["plan"].days:
+        if day.date.isoformat() == plan_date:
+            return len(day.slots)
+    return 0
+
+
+def test_a_feed_that_drops_the_connection_falls_back_to_the_stored_listings(stale_store):
+    fetcher = make_fetcher([DroppedBody(200, b"[]"), DroppedBody(200, b"[]"), FakeResponse(200, b"[]")], hosts=(PARKS_HOST, "data.cityofnewyork.us"))
+    result = saturday_turn(stale_store, lambda connection, log: LiveLookup(connection, log, fetcher))
+    assert result["outcome"] == "valid_plan"
+    assert stop_count_on(result, SATURDAY) > 0
+    failed = failed_live_events(result)
+    assert len(failed) == 1
+    assert "ChunkedEncodingError" in failed[0].detail["error"]
+    row = stale_store.execute("SELECT status, error FROM live_fetches WHERE source = 'nyc_parks'").fetchone()
+    assert row["status"] == "failed"
+
+
+def test_a_feed_that_answers_with_an_error_object_is_a_failed_fetch(stale_store):
+    error_object = b'{"error": true, "message": "Too many requests"}'
+    fetcher = make_fetcher([FakeResponse(200, error_object), FakeResponse(200, error_object)], hosts=(PARKS_HOST, "data.cityofnewyork.us"))
+    result = saturday_turn(stale_store, lambda connection, log: LiveLookup(connection, log, fetcher))
+    assert result["outcome"] == "valid_plan"
+    assert stop_count_on(result, SATURDAY) > 0
+    statuses = []
+    for row in stale_store.execute("SELECT status FROM live_fetches ORDER BY id"):
+        statuses.append(row["status"])
+    assert statuses == ["failed", "failed"]
+
+
+class BrokenLookup:
+    def prepare_listings(self, plan_date, refresh=False, too_few=False):
+        raise RuntimeError("an unexpected bug in the live listings")
+
+    def verify_prices(self, venue_ids, refresh=False):
+        raise RuntimeError("an unexpected bug in the price check")
+
+
+def test_any_live_lookup_error_falls_back_to_the_stored_data(stale_store):
+    result = saturday_turn(stale_store, lambda connection, log: BrokenLookup())
+    assert result["outcome"] == "valid_plan"
+    assert stop_count_on(result, SATURDAY) > 0
+    labels = []
+    for event in failed_live_events(result):
+        labels.append(event.label)
+        assert event.detail["error"] == "RuntimeError"
+    assert labels == ["Live listings failed, using the stored ones", "Live price checks failed, using the stored prices"]
