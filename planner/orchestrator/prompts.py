@@ -196,6 +196,9 @@ def explain_prompt(context, problems):
         "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
         "- Never say anything is booked, reserved, or purchased.",
         "- A stop with no published price is not free. Never call it free or $0.",
+        "- Pass on the notes in your own words, but never claim more than they and \"What changed this turn\" say. Do not say you removed, added, or rearranged anything they do not mention.",
+        "- If nothing in the plan changed this turn, say so in a few words instead of describing the plan again.",
+        "- Say a stop fits what the user likes only when its title or kind clearly does. If no stop fits one of their interests, say plainly that few listings matched it.",
         "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
         "- If a day is empty or mostly free, say plainly that few listings fit that day. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
     ]
@@ -213,6 +216,7 @@ def explain_prompt(context, problems):
         "",
         "What the user asked: " + context["request"],
         "What changed this turn: " + context["changed"],
+        "What the user likes: " + context["interests"],
         "Your previous reply: " + context["previous_reply"],
         "",
         "Plan:",

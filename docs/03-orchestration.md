@@ -245,7 +245,7 @@ Code check after the call:
 
 - Drop ids that are not in the candidate list.
 - Drop duplicates.
-- Trim to the slot limit for the pace: 3 for relaxed, 4 for normal, 6 for packed.
+- Trim to the stop limit: one stop per 150, 100, or 75 minutes of free window for a relaxed, normal, or packed pace, never fewer than 3, 4, or 6 and never more than 8.
 - If no valid pick is left, retry once with the problem stated.
 - If the retry also fails, use the greedy fallback.
 
@@ -261,7 +261,7 @@ The fallback means a model outage degrades the plan's quality but not its validi
 
 1. Weight each candidate: the model's picks highest, then their alternatives, then the rest by interest score, and a must-do activity above all.
 2. Search combinations of the 14 best-weighted candidates, at most as many stops as the model picked, with at most 2 per category and no repeated activity.
-   When the best of those plans leaves the day mostly free, search again with up to the pace's number of stops, so a thin pick list does not leave hours empty.
+   When the best of those plans leaves the day mostly free, or leaves two or more hours free in one stretch, insert more stops around it up to the stop limit, keeping every stop it has, so a thin pick list does not leave hours empty.
    A kind the user asked for more of adds to a candidate's weight, and each stop without a published price costs a little, so a priced stop wins a tie.
    The search is depth-first, stops after 20,000 combinations, and skips any combination whose admissions alone pass the cap.
 3. Schedule each combination with the rules in 4.8, add the legs it needs with the user's walking limit, and keep it only if admissions plus fares fit the cap.
@@ -386,8 +386,10 @@ The itinerary view carries the details, so the reply stays short: 1 to 3 sentenc
 The model call `explain_plan` on the lite tier receives the rewritten request, which dates changed this turn, its own previous reply, and the validated plan in compact form, with full detail only for the changed dates.
 
 The voice rules follow Grice's cooperative principle as Google's [conversation design guidance](https://developers.google.com/assistant/conversation-design/learn-about-conversation) applies it: answer what this turn asked, say only what is new, and keep turns short.
-The note about unpublished prices and the tip about switching choices appear only in the first plan of a conversation.
-A day whose stops fill less than a third of its free window is marked mostly free, and its "what to relax" suggestions are passed on.
+The tip about switching choices appears only in the first plan of a conversation.
+The budget reading appears on the first plan and when the budget changes, and the budget status whenever it is not verified or when it changed.
+A day whose stops fill less than a third of its free window is marked mostly free, and its note and "what to relax" suggestions are passed on.
+The call also receives what the user likes, and is told to say plainly when no stop fits an interest, to say so when nothing changed, and never to claim a change that the notes and the changed dates do not show.
 
 Code check after the call:
 
@@ -548,7 +550,7 @@ All of these are starting values in `planner/config.py`.
 | Minimum candidates before `live_search` | 12 |
 | Candidates in the selection prompt | 30 |
 | Candidates per category in the prompt | 8 |
-| Slots per day | 3, 4, or 6 by pace |
+| Stops per day | One per 150, 100, or 75 free minutes by pace, at least 3, 4, or 6, at most 8 |
 | Alternatives per slot | 2, so three options with the pick |
 | Repair attempts per date | 2 |
 | Model calls per turn | 10 |

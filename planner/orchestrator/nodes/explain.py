@@ -128,6 +128,7 @@ def explain(state, runtime: Runtime):
         "budget_status": news["status"],
         "request": state["request"],
         "changed": changed_text(plan, changed_dates),
+        "interests": ", ".join(state["constraints"].interests) or "nothing in particular",
         "previous_reply": earlier_reply or "(none, this is your first reply)",
         "plan_text": plan_text,
     }

@@ -89,7 +89,7 @@ def test_a_preference_change_is_confirmed_once_and_shown_in_the_panel():
     start = Constraints(avoid_categories=["fitness"])
     notes = preference_notes(start, ["fitness", "museum"], ["market_food"])
     assert notes == ["I'll leave out museums from now on.", "I'll favour markets and food from now on."]
-    assert preference_notes(start, [], []) == ["Fitness classes can come back into the plan."]
+    assert preference_notes(start, [], []) == ["I'll stop leaving out fitness classes. Ask me to rework a day if you want them added."]
     assert preference_notes(start, ["fitness"], []) == []
     remembered = Constraints(avoid_categories=["museum", "fitness"], prefer_categories=["market_food"])
     assert preference_lines(remembered) == ["Leaving out museums and fitness classes", "Favouring markets and food"]
@@ -162,3 +162,14 @@ def test_a_mostly_free_day_never_suggests_longer_hours_and_says_what_was_left_ou
     assert [suggestion.constraint for suggestion in relax] == ["hours", "area"]
     assert note is None
     assert day_hints("valid", False, counts, constraints) == ([], None)
+
+
+def test_the_reply_is_told_what_the_user_likes_and_not_to_claim_changes_that_did_not_happen(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = model_for(ids, patch())
+    run_turn(connection, session_id, "plan Saturday", model, no_embedding)
+    prompt = model.last_prompt("ReplyText")
+    assert "What the user likes: nothing in particular" in prompt
+    assert "If nothing in the plan changed this turn, say so" in prompt
+    assert "never claim more than they" in prompt

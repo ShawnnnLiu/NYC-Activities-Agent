@@ -240,7 +240,7 @@ def preference_notes(constraints, avoid, prefer):
     if newly_avoided:
         notes.append("I'll leave out " + category_list(newly_avoided) + " from now on.")
     if allowed_again:
-        notes.append(category_list(allowed_again, capitalized=True) + " can come back into the plan.")
+        notes.append("I'll stop leaving out " + category_list(allowed_again) + ". Ask me to rework a day if you want them added.")
     if newly_preferred:
         notes.append("I'll favour " + category_list(newly_preferred) + " from now on.")
     return notes
