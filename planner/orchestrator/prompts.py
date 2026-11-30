@@ -196,7 +196,7 @@ def explain_prompt(context, problems):
         "- If a day is empty or mostly free, say plainly that few listings fit that day. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
     ]
     if context["first_plan"]:
-        sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if prices are not published and there is no budget limit, that the total only counts transit fares.")
+        sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if some stops have no published price and there is no budget limit, that the total leaves those stops out.")
     else:
         sections.append("- Do not mention switching choices in the panel again. The user already knows.")
     if context["budget_reading"]:

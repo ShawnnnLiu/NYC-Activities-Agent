@@ -65,6 +65,12 @@ def status_sentence(budget):
     return "Every stop has a published price, and the plan fits your budget."
 
 
+def unpublished_sentence(count):
+    if count == 1:
+        return "One stop has no published price, so the total leaves it out."
+    return str(count) + " stops have no published price, so the total leaves them out."
+
+
 def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
     sentences = list(notes)
     days = changed_days(plan, changed_dates)
@@ -79,7 +85,7 @@ def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
     if news["status"]:
         sentences.append(status_sentence(budget))
     elif first_plan and budget.unknown_price_items:
-        sentences.append("Prices aren't published for these, so the total only counts transit fares.")
+        sentences.append(unpublished_sentence(budget.unknown_price_items))
     if first_plan:
         sentences.append("Tap any choice in the panel to switch it.")
     return " ".join(sentences)
