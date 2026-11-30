@@ -278,7 +278,6 @@ The resolved constraints, stored on the session.
   "eligibility": ["student"],
   "age_band": "unknown",
   "interests": ["jazz", "modern art"],
-  "avoid": [],
   "include_nightlife": false,
   "pace": "normal"
 }
@@ -298,6 +297,7 @@ The resolved constraints, stored on the session.
 | `meal_allowance_cents` | Optional food money per person per date, counted inside the limit only when the user asks |
 | `reserve_cents` | Money the user wants held back, kept out of what activities may use |
 | `max_walk_min` | The longest walk the user accepts between stops |
+| `must_do` | Up to 5 activities or places the user insists on, in their words |
 | `eligibility` | Flags from 2.11. They are the user's own; in a group a personal discount covers one ticket. |
 | `pace` | `relaxed`, `normal`, or `packed` |
 
@@ -333,9 +333,13 @@ Every field is null when the message did not mention it.
 | Field | Notes |
 |---|---|
 | `dates[].weekday` | The weekday the user named, or null. Code checks it against `iso`. |
+| `dates[].phrase` | The user's words for the date. When they name no year, code may correct a past year in `iso`, see [03](03-orchestration.md#44-fill_constraints). |
 | `window` | Applies to every date unless `window_overrides` lists a date |
 | `change` | For a revision: `{"dates": [...], "instruction": "..."}` |
 | `profile_facts` | Standing facts to save, as opposed to one-off constraints |
+
+**Built as of 2026-11-30:** `ConstraintsPatch` in `planner/models.py` has no `window_overrides`, `avoid`, or `profile_facts`.
+It adds `party_size`, `budget_per_person`, `budget_per_day`, `budget_currency`, `meal_allowance_usd`, `reserve_usd`, `max_walk_min`, `must_do`, and `refresh`, the dates to refresh when the user asks for the latest listings or prices.
 
 ### 3.3 Candidate
 
@@ -400,7 +404,7 @@ One row of the candidate list for a date.
 | `final_cents` | List minus applied. This is what the budget counts. |
 | `potential_discount_cents` | Amount off the list price if the user takes the advance step. Null when there is no potential discount better than the final price. |
 | `potential_final_cents` | What the item would cost with the potential discount |
-| `is_from_price` | True when the list price is the low end of a ticket range, shown as "from $X" |
+| `is_from_price` | True when the list price is the low end of a ticket range. The page never shows that low end as the charge, see `status` `range`. |
 | `status` | `verified`: an applicable sourced price confirmed within 14 days, or a listing that says it is free. `estimated`: sourced but stale, or not found on the latest page check. `range`: only a low and high price, no applicable ticket. `unknown`: no usable amount, never treated as free. |
 | `quantity` | Tickets for the party |
 | `total_cents` | What the party pays at the applied prices, including mandatory fees. Null for a range or unknown. |
@@ -408,7 +412,8 @@ One row of the candidate list for a date.
 | `fees_cents`, `max_cents` | A mandatory per-ticket fee, and the top of a range |
 | `basis`, `ticket_type` | What the price is for, such as "Adult, bought at the box office", and the ticket counted |
 | `verified_at`, `found_at` | When the price was last confirmed, and when the listing was found. They differ for venues. |
-| `conditions` | Deals the user may get but that are not counted: a card they did not mention, a pay-what-you-wish with no minimum, a time-bound deal outside the visit |
+| `counted_notes` | Notes on the price that is counted, such as the applied discount's own note or "The students price is counted for your ticket only; the others pay $30" |
+| `conditions` | Only deals the user may get but that are not counted: a card they did not mention, a pay-what-you-wish with no minimum, a time-bound deal outside the visit. The page marks each one "(not counted)". |
 
 `final_cents` stays one ticket for the user, including fees, so the front end can show "$30 for you".
 A potential discount, one that needs a reservation or sign-up, is never in `total_cents` or `planning_cents`.
@@ -581,11 +586,13 @@ How the example adds up:
 | `status` on the plan | `valid` when every day is valid, otherwise `partial` |
 | `status` on a day | `valid`, `partial`, or `empty` |
 | `relax` on a day | Suggestions such as `{"constraint": "budget", "detail": "14 more options if the budget is $40 higher"}` |
+| `limit_cents` on a day | The day's limit for a per-day budget, otherwise null. The page shows "Day total $X of $Y". |
 | `box` | The time range a swap in this slot must fit inside |
 | `options` | The pick and its alternatives. `selected` names the pick. |
 | `swap_safe` | True when the option fits the schedule and choosing it keeps the plan within the budget. Only a swap-safe option can be chosen. |
 | `blocked_by` | Null when swap-safe, otherwise `schedule`, `budget`, or `duplicate`. `duplicate` means another slot already holds the same activity, such as another showing of the same show. An option with an unknown price can be chosen; its price change in `delta` is null. |
-| `delta` | Difference against the current pick: admission price, fares, and total travel minutes for the two legs around the slot |
+| `over_budget_cents` | For an option blocked by the budget, how far over the limit it would put the plan |
+| `delta` | Difference against the current pick: admission price, fares, and total travel minutes for the two legs around the slot. Null for an option blocked by the schedule or a duplicate. |
 | `legs` | One more than the number of slots: the first from `start`, the last back to `start` |
 | `potential_savings_cents` | Sum over picks of final minus potential final, outside the committed total |
 | `unknown_price_items` | Picks with an unknown price. They stay in the plan with or without a limit, and with a limit they make the budget `unverified`. |
@@ -594,6 +601,7 @@ How the example adds up:
 | `budget.total_cents` | The planning total: known, estimated, meals, and reserve |
 | `budget.remaining_cents` | Limit minus planning total. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
 | `budget.status` | `verified`, `estimated`, `unverified`, or `no_limit`, with `status_reason`. It is separate from the plan's `status`, which is about the schedule. |
+| `budget.verified_as_of` | The oldest price confirmation date among the picks, or null |
 | `budget.terms` | The `BudgetTerms` above |
 
 ### 3.7 Violations and warnings

@@ -18,7 +18,9 @@ Until the travel table exists, every leg is an estimate from the distance betwee
 - The budget is read as an amount in US dollars, shared or per person, for the whole plan or per date, covering admissions and transit fares, with an optional meal allowance and an amount to hold back. The plan shows that reading in one sentence and lists what it does not cover, such as food.
 - When it matters and the request does not say, such as "$100 for two people", the agent asks one short question.
 - Every price has a status: verified (sourced and recently confirmed, or the listing says it is free), estimated (sourced but stale), a range (counted at its top price), or unknown (never counted as free).
-- With a limit, only activities with a known or bounded cost go into the plan. The rest are listed under the day to check. The budget status, verified, estimated, or not confirmed, is kept separate from whether the schedule works.
+- An activity without a published price can still go into the plan, and it is never counted as free.
+  With a limit, such a stop makes the budget "not confirmed", because the plan can't be shown to fit.
+  The budget status, verified, estimated, or not confirmed, is kept separate from whether the schedule works.
 - Discounts apply only on their dates and only when the user said they qualify. A deal that needs a reservation, or a pay-what-you-wish with no minimum, is shown but not counted.
 - The agent compares complete feasible day plans, including the fares their routes need, tries a cheaper suitable stop before dropping one, and compares the dates together so the first date does not use up the money. It never rewards spending.
 - Every swap, budget change, and party-size change recalculates the whole plan. A change that would break the limit is refused; the limit is never relaxed by the agent.
