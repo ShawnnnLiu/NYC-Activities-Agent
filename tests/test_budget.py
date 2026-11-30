@@ -153,7 +153,8 @@ def test_a_resident_pay_what_you_wish_uses_its_published_minimum(curated):
     connection, ids = curated
     price = one_price(connection, ids["met-fifth-avenue"], datetime.date(2026, 12, 8), eligibility=["nyc_resident"])
     assert price.final_cents == 1
-    assert any("residency" in condition for condition in price.conditions)
+    assert any("residency" in note for note in price.counted_notes)
+    assert not any("residency" in condition for condition in price.conditions)
 
 
 def test_a_reservation_only_deal_stays_a_potential_saving_outside_the_total(curated):
@@ -184,7 +185,20 @@ def test_a_party_pays_for_every_ticket_and_a_personal_discount_covers_one(curate
     assert price.final_cents == 2400
     assert price.total_cents == 2400 + 3000 + 3000
     assert price.quantity == 3
-    assert any("your ticket only" in condition for condition in price.conditions)
+    assert any("your ticket only" in note for note in price.counted_notes)
+
+
+def test_notes_on_the_counted_price_are_kept_apart_from_the_uncounted_conditions(curated):
+    connection, ids = curated
+    price = one_price(connection, ids["met-fifth-avenue"], datetime.date(2026, 12, 8), eligibility=["student"], party_size=2)
+    assert price.applied_rule.label == "Students"
+    assert price.total_cents == 1700 + 3000
+    assert len(price.counted_notes) == 2
+    assert price.counted_notes[0].startswith("Students: ")
+    assert price.counted_notes[1] == "The students price is counted for your ticket only; the others pay $30"
+    assert len(price.conditions) == 2
+    assert price.conditions[0].startswith("Seniors 65 and over")
+    assert price.conditions[1].startswith("Pay what you wish for New York State residents")
 
 
 def test_a_price_range_is_never_a_confirmed_low_price(tmp_path, monkeypatch):

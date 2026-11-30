@@ -97,6 +97,7 @@ class Price(Contract):
     ticket_type: str | None = None
     verified_at: str | None = None
     found_at: str | None = None
+    counted_notes: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)
 
 

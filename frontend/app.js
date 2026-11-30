@@ -429,6 +429,22 @@ function sourceLink(url) {
   return link;
 }
 
+function priceNotesElement(price) {
+  const countedNotes = price.counted_notes || [];
+  const uncountedConditions = price.conditions || [];
+  if (!countedNotes.length && !uncountedConditions.length) {
+    return null;
+  }
+  const list = element("ul", "slot-conditions");
+  for (const note of countedNotes) {
+    list.appendChild(element("li", null, note));
+  }
+  for (const condition of uncountedConditions) {
+    list.appendChild(element("li", null, condition + " (not counted)"));
+  }
+  return list;
+}
+
 function slotElement(day, slot) {
   const card = element("div", "slot");
   let chosen = null;
@@ -450,12 +466,9 @@ function slotElement(day, slot) {
   if (details) {
     card.appendChild(element("div", "slot-basis", details));
   }
-  if (chosen.price.conditions && chosen.price.conditions.length) {
-    const list = element("ul", "slot-conditions");
-    for (const condition of chosen.price.conditions) {
-      list.appendChild(element("li", null, condition + " (not counted)"));
-    }
-    card.appendChild(list);
+  const priceNotes = priceNotesElement(chosen.price);
+  if (priceNotes) {
+    card.appendChild(priceNotes);
   }
   const source = element("div", "slot-source", "Source: ");
   source.appendChild(sourceLink(chosen.source_url));
