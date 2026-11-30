@@ -327,9 +327,24 @@ def substitution_notes(picks, chosen_ids, candidates, plan_date):
     return notes
 
 
+def same_stops(previous_day, timeline):
+    """Whether a day came back with the stops and times it had, so notes about how it was built would only repeat."""
+    if previous_day is None:
+        return False
+    before = []
+    for slot in previous_day.slots:
+        for option in slot.options:
+            if option.candidate_id == slot.selected:
+                before.append((option.candidate_id, option.start_min, option.end_min))
+    after = []
+    for placed in timeline:
+        after.append((placed.candidate.candidate_id, placed.start_min, placed.end_min))
+    return before == after
+
+
 def day_hints(status, idle, filter_counts, constraints):
-    """Suggestions that would add options, and a note on why the day is thin. Longer hours cannot fill a day that is
-    already mostly free, and a kind the user left out is never suggested back."""
+    """Suggestions that would add options, and a note on why the day is thin. Longer hours cannot fill a day that
+    already has hours free, and a kind the user left out is never suggested back."""
     if status == "valid" and not idle:
         return [], None
     skip = set()
@@ -370,9 +385,9 @@ def allocate_budget(state, runtime: Runtime):
         window = constraints.windows[plan_date]
         status = day_status(option.timeline, entry["picks"] + entry["gone"])
         counts = state.get("filter_counts_by_date", {}).get(iso, {})
-        relax, note = day_hints(status, mostly_free(option.timeline, window), counts, constraints)
+        relax, note = day_hints(status, leaves_time_free(option.timeline, window), counts, constraints)
         plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax, note)), context, plan.version)
-        if entry["source"] == "model":
+        if entry["source"] == "model" and not same_stops(day_on(state.get("previous_plan"), plan_date), option.timeline):
             notes.extend(substitution_notes(entry["picks"], option.candidate_ids, candidates, plan_date))
         elif entry["source"] == "kept":
             notes.extend(recheck_notes(day_on(state["previous_plan"], plan_date), option.timeline, entry["gone"], plan_date))

@@ -337,4 +337,4 @@ def test_a_reply_that_opens_like_the_last_one_is_redrafted(store):
     result = run_turn(connection, session_id, "budget is $80 now", model, no_embedding)
     assert model.count("ReplyText") == 2
     assert ("explain", "retry") in event_labels(result)
-    assert "Sat, Dec 5 starts with" in result["reply"]
+    assert result["reply"].startswith("Nothing in your plan changed.")

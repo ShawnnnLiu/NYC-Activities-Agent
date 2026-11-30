@@ -173,3 +173,28 @@ def test_the_reply_is_told_what_the_user_likes_and_not_to_claim_changes_that_did
     assert "What the user likes: nothing in particular" in prompt
     assert "If nothing in the plan changed this turn, say so" in prompt
     assert "never claim more than they" in prompt
+
+
+def test_a_day_with_a_free_evening_gets_a_note_instead_of_longer_hours(store):
+    from planner.orchestrator.nodes.schedule_and_validate import leaves_time_free
+    from planner.models import TimeWindow
+    from planner.orchestrator.scheduler import Placed
+    from tests.test_scheduler import candidate
+
+    window = TimeWindow(start_min=600, end_min=1200)
+    morning = [Placed(candidate("evt:1", "fixed", 600, 780), 600, 780), Placed(candidate("evt:2", "fixed", 800, 1040), 800, 1040)]
+    assert leaves_time_free(morning, window) is True
+    full = morning + [Placed(candidate("evt:3", "fixed", 1060, 1190), 1060, 1190)]
+    assert leaves_time_free(full, window) is False
+
+
+def test_replanning_a_date_that_comes_back_the_same_is_reported_as_no_change(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "plan Saturday", model_for(ids, patch()), no_embedding)
+    same_again = follow_up(change={"dates": [SATURDAY], "instruction": "no fitness classes"}, avoid_categories=["fitness"])
+    model = model_for(ids, same_again)
+    run_turn(connection, session_id, "no fitness classes", model, no_embedding)
+    prompt = model.last_prompt("ReplyText")
+    assert "What changed this turn: nothing, the plan stayed as it was" in prompt
+    assert "I'll leave out fitness classes from now on." in notes_passed_on(prompt)

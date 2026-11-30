@@ -91,6 +91,27 @@ def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
     return " ".join(sentences)
 
 
+def stops_of(day):
+    stops = []
+    for option in selected_options(day):
+        stops.append((option.candidate_id, option.start_min, option.end_min))
+    return stops
+
+
+def dates_that_changed(plan, previous_plan, replanned_dates):
+    """The replanned dates whose stops or times differ from before. Planning a date again can give back the same day."""
+    if previous_plan is None:
+        return list(replanned_dates)
+    before = {}
+    for day in previous_plan.days:
+        before[day.date] = stops_of(day)
+    changed = []
+    for day in plan.days:
+        if day.date in replanned_dates and before.get(day.date) != stops_of(day):
+            changed.append(day.date)
+    return changed
+
+
 def changed_text(plan, changed_dates):
     if not changed_dates:
         return "nothing, the plan stayed as it was"
@@ -113,7 +134,7 @@ def explain(state, runtime: Runtime):
     outcome = "valid_plan"
     if plan.status != "valid":
         outcome = "partial_plan"
-    changed_dates = state.get("dates_to_plan", [])
+    changed_dates = dates_that_changed(plan, state.get("previous_plan"), state.get("dates_to_plan", []))
     notes = state.get("notes", [])
     first_plan = not state["had_plan"]
     previous_plan = state.get("previous_plan")
