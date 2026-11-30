@@ -357,6 +357,12 @@ button {
   color: var(--muted);
 }
 
+.day-note {
+  color: var(--muted);
+  font-size: 13px;
+  margin: -4px 0 10px;
+}
+
 .empty-state {
   color: var(--muted);
   padding: 32px 0;

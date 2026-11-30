@@ -351,9 +351,9 @@ function imagePlaceholder(option) {
   return element("span", "option-image placeholder", CATEGORY_LABELS[option.category] || "Activity");
 }
 
-function imageElement(option, slotHasImages) {
+function imageElement(option, othersHaveImages) {
   if (!option.image_url) {
-    if (slotHasImages) {
+    if (othersHaveImages) {
       return imagePlaceholder(option);
     }
     return null;
@@ -365,14 +365,18 @@ function imageElement(option, slotHasImages) {
   image.decoding = "async";
   image.referrerPolicy = "no-referrer";
   image.addEventListener("error", function () {
-    image.replaceWith(imagePlaceholder(option));
+    if (othersHaveImages) {
+      image.replaceWith(imagePlaceholder(option));
+    } else {
+      image.remove();
+    }
   });
   return image;
 }
 
-function hasImages(slot) {
-  for (const option of slot.options) {
-    if (option.image_url) {
+function othersHaveImages(slot, option) {
+  for (const other of slot.options) {
+    if (other.candidate_id !== option.candidate_id && other.image_url) {
       return true;
     }
   }
@@ -388,7 +392,7 @@ function optionElement(day, slot, option) {
     button.setAttribute("aria-pressed", "true");
   }
   button.disabled = selected || !option.swap_safe || view.busy;
-  const image = imageElement(option, hasImages(slot));
+  const image = imageElement(option, othersHaveImages(slot, option));
   if (image) {
     button.appendChild(image);
   }
@@ -492,6 +496,13 @@ function renderDay(day) {
     heading.appendChild(element("span", "day-total", dayTotal));
   }
   dayElement.appendChild(heading);
+  if (day.slots.length && day.relax.length) {
+    const details = [];
+    for (const suggestion of day.relax) {
+      details.push(suggestion.detail);
+    }
+    dayElement.appendChild(element("div", "day-note", "Few listings fit this day: " + details.join("; ") + "."));
+  }
   if (!day.slots.length) {
     const empty = element("div", "empty-state", "Nothing fit on this day within your hours and budget.");
     if (day.relax.length) {

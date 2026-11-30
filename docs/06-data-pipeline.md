@@ -229,7 +229,7 @@ No web search provider is used, so nothing beyond the Gemini key is needed, and 
 |---|---|---|---|
 | NYC Parks events feed, `www.nycgovparks.org` | Events for about two weeks ahead | 12 hours | Stored listings are older than that, the date has no Parks events and is within 14 days, the date has fewer than 12 candidates, or the user asks for the latest listings |
 | NYC Open Data permitted events, `data.cityofnewyork.us`, queried for the one date | Markets, plaza events, parades | 24 hours | Same rules |
-| Each curated venue's own admission page | Confirms that the recorded price, such as "$30", is still on the page | 14 days | The last confirmation is older than 14 days, the last check could not find the price, or the user asks |
+| Each curated venue's own admission page | Confirms that the page still shows the recorded price after its label, such as "Adults $30" | 14 days | The last confirmation is older than 14 days, the last check could not find the price, or the user asks |
 
 How the evidence is kept:
 
@@ -259,7 +259,9 @@ Safety limits, in `planner/live/fetcher.py`:
 
 What happened on the first live run, 2026-11-26: both feeds answered.
 Brooklyn Botanic Garden, the Whitney, and the High Line pages confirmed their prices.
-The Met answered HTTP 429, MoMA and the Smithsonian HTTP 403, and the Guggenheim page builds its prices with JavaScript, so those four keep their hand-checked date of 2026-11-26 and turn stale after 14 days.
+The Met answered HTTP 429, MoMA and the Smithsonian HTTP 403, and the Guggenheim page builds its prices with JavaScript, so those four keep their hand-checked date and turn stale 14 days after it.
+All seven curated rows and their discount rules were rechecked by hand on the official pages on 2026-11-30, so that date is now their `verified_at`.
+A live check of all seven on 2026-11-30 gave the same split: Brooklyn Botanic Garden, the Whitney, and the High Line confirmed, and the other four could not be read.
 Set `PLANNER_LIVE_LOOKUP=0` to plan from the store only, for example in a demo without internet.
 
 ## 9. Open points for the data owner

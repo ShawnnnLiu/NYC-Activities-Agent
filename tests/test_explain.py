@@ -1,0 +1,54 @@
+from planner.models import BudgetTerms
+from planner.orchestrator.nodes.explain import budget_news, template_reply
+from tests.test_scheduler import candidate, plan_with
+
+
+def terms(text, limit_cents):
+    return BudgetTerms(amount_cents=limit_cents, limit_cents=limit_cents, text=text)
+
+
+def with_budget(**values):
+    plan = plan_with(candidate("evt:1", "fixed", 660, 720), [], budget_cents=6000)
+    return plan.model_copy(update={"budget": plan.budget.model_copy(update=values)})
+
+
+def test_the_first_plan_gives_the_budget_reading_and_status():
+    plan = with_budget(limit_cents=6000, terms=terms("$60 for you", 6000), status="verified")
+    assert budget_news(plan, None) == {"reading": True, "status": True}
+
+
+def test_a_later_plan_with_the_same_verified_budget_says_nothing_about_it():
+    plan = with_budget(limit_cents=6000, terms=terms("$60 for you", 6000), status="verified")
+    assert budget_news(plan, plan) == {"reading": False, "status": False}
+
+
+def test_an_unverified_budget_is_flagged_on_every_plan():
+    plan = with_budget(limit_cents=6000, terms=terms("$60 for you", 6000), status="unverified", unknown_price_items=2)
+    assert budget_news(plan, plan) == {"reading": False, "status": True}
+
+
+def test_a_changed_budget_is_read_back_with_its_new_status():
+    previous = with_budget(limit_cents=6000, terms=terms("$60 for you", 6000), status="unverified", unknown_price_items=1)
+    plan = with_budget(limit_cents=10000, terms=terms("$100 for you", 10000), status="verified")
+    assert budget_news(plan, previous) == {"reading": True, "status": True}
+
+
+def test_a_plan_without_a_limit_has_no_budget_news():
+    plan = with_budget(limit_cents=None, terms=None, status="no_limit")
+    assert budget_news(plan, None) == {"reading": False, "status": False}
+
+
+def test_the_template_reply_says_an_unverified_plan_cannot_be_confirmed_without_repeating_the_panel_hint():
+    plan = with_budget(limit_cents=6000, terms=terms("$60 for you", 6000), status="unverified", unknown_price_items=1)
+    reply = template_reply(plan, plan, [plan.days[0].date], [], False)
+    assert "One stop has no published price, so I can't confirm the plan fits your budget." in reply
+    assert "I read your budget" not in reply
+    assert "panel" not in reply
+
+
+def test_the_first_template_reply_reads_the_budget_back_and_points_to_the_panel():
+    plan = with_budget(limit_cents=6000, terms=terms("$60 for you", 6000), status="verified")
+    reply = template_reply(plan, None, [plan.days[0].date], [], True)
+    assert "I read your budget as $60 for you." in reply
+    assert "Every stop has a published price, and the plan fits your budget." in reply
+    assert "Tap any choice in the panel to switch it." in reply

@@ -5,7 +5,7 @@ It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 
 **Status on 2026-11-26:** ingest, retrieval, live lookup, budget-driven planning, and a basic front end are in.
 `planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, together with 7 curated venues whose prices and hours were checked on their own pages.
-`planner/orchestrator` runs one turn as a LangGraph graph: input check, constraint extraction, and for each date live lookup, retrieval, pricing, selection, and a search over feasible day plans, then a step that splits the budget across the dates, followed by the explanation.
+`planner/orchestrator` runs one turn as a LangGraph graph: input check, a rewrite of short follow-ups into self-contained requests, constraint extraction, and for each date live lookup, retrieval, pricing, selection, and a search over feasible day plans, then a step that splits the budget across the dates, followed by the reply.
 While planning, the agent fetches current NYC Parks and permitted-event listings and confirms curated venue prices on the venues' own pages, with the source URL and retrieval time shown for each, as described in [docs/06](docs/06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26).
 The front end is a chat beside the plan, with three choices per time slot that switch without a model call, and a budget panel that says how sure the totals are.
 [data/README.md](data/README.md) describes the data and how thin it still is: only 13 events say they are free and 7 venues have sourced prices, so most event prices are unknown.

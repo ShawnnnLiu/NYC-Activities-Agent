@@ -9,11 +9,11 @@ from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.scheduler import day_cost_cents, day_legs, insert
 
 RELAX_TEXT = {
-    "hours": "{count} more options with longer free hours",
-    "area": "{count} more options farther from your starting point",
-    "price": "{count} more options with a higher budget",
-    "age": "{count} more options if you tell me your age",
-    "nightlife": "{count} more options if you include nightlife",
+    "hours": "{count} more {events} would fit if your free hours were longer",
+    "area": "{count} more {events} would fit if you went farther from your starting point",
+    "price": "{count} more {events} would fit with a higher budget",
+    "age": "{count} more {events} would fit if you told me your age",
+    "nightlife": "{count} more {events} would fit if you included nightlife",
 }
 MAX_RELAX_SUGGESTIONS = 2
 
@@ -75,7 +75,10 @@ def relax_suggestions(filter_counts):
     ranked.sort(reverse=True)
     suggestions = []
     for count, name in ranked[:MAX_RELAX_SUGGESTIONS]:
-        suggestions.append(Relaxation(constraint=name, detail=RELAX_TEXT[name].format(count=count)))
+        events = "events"
+        if count == 1:
+            events = "event"
+        suggestions.append(Relaxation(constraint=name, detail=RELAX_TEXT[name].format(count=count, events=events)))
     return suggestions
 
 

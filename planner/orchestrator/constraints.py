@@ -301,6 +301,18 @@ def named_dates(change):
     return named
 
 
+def refresh_dates(refresh, constraints):
+    """The planned dates a refresh applies to: the ones it names, or every planned date when it names none of them."""
+    named = named_dates(refresh)
+    chosen = []
+    for plan_date in constraints.dates:
+        if plan_date in named:
+            chosen.append(plan_date)
+    if chosen:
+        return chosen
+    return list(constraints.dates)
+
+
 def dates_to_plan(previous_constraints, constraints, plan, change):
     all_dates = list(constraints.dates)
     if plan is None:

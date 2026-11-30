@@ -197,7 +197,8 @@ def test_a_model_outage_after_extraction_still_produces_a_valid_plan(store):
     assert result["outcome"] == "valid_plan"
     assert ("select_into_slots", "fallback") in event_labels(result)
     assert ("explain", "fallback") in event_labels(result)
-    assert "Sat, Dec 5 has" in result["reply"]
+    assert result["reply"].startswith("Sat, Dec 5 starts with")
+    assert "Tap any choice in the panel" in result["reply"]
     assert len(result["plan"].days[0].slots) >= 2
 
 
@@ -268,3 +269,64 @@ def test_a_swap_changes_one_slot_and_bumps_the_version(store):
     with pytest.raises(SwapRejected) as unknown:
         apply_swap(connection, session_id, SATURDAY_DATE, slot.slot_id, ids["park_tour"], swapped.version)
     assert unknown.value.status_code == 422
+
+
+def test_the_first_message_is_not_rewritten(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = planning_model(ids)
+    result = run_turn(connection, session_id, "plan Saturday", model, no_embedding)
+    assert model.count("RewrittenRequest") == 0
+    assert ("rewrite_request", "skipped") in event_labels(result)
+
+
+def test_a_short_follow_up_is_rewritten_before_extraction(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "plan Saturday", planning_model(ids), no_embedding)
+    rewritten = "Also plan Sunday, Dec 6, keeping Saturday, Dec 5."
+    model = planning_model(
+        ids,
+        RewrittenRequest={"request": rewritten},
+        ConstraintsPatch=both_dates_patch((SATURDAY, "saturday"), (SUNDAY, "sunday")),
+        ReplyText={"reply": "Sunday's thin, nothing fits your hours."},
+    )
+    result = run_turn(connection, session_id, "add sunday", model, no_embedding)
+    assert rewritten in model.last_prompt("ConstraintsPatch")
+    assert "add sunday" in model.last_prompt("ConstraintsPatch")
+    assert "Read it as: " + rewritten in labels_of(result)
+    explain_prompt = model.last_prompt("ReplyText")
+    assert "What the user asked: " + rewritten in explain_prompt
+    assert "What changed this turn: planned Sun, Dec 6; left Sat, Dec 5 as they were" in explain_prompt
+    assert "Do not mention switching choices in the panel again" in explain_prompt
+    assert "Do not mention the budget status or unpublished prices again" in explain_prompt
+    assert result["reply"] == "Sunday's thin, nothing fits your hours."
+
+
+def labels_of(result):
+    labels = []
+    for event in result["events"]:
+        labels.append(event.label)
+    return labels
+
+
+def test_a_failed_rewrite_falls_back_to_the_message_as_written(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "plan Saturday", planning_model(ids), no_embedding)
+    model = planning_model(ids, RewrittenRequest="fail", ConstraintsPatch=patch(budget_usd=80))
+    result = run_turn(connection, session_id, "make the budget $80", model, no_embedding)
+    assert ("rewrite_request", "fallback") in event_labels(result)
+    assert result["outcome"] == "valid_plan"
+    assert "make the budget $80" in model.last_prompt("ConstraintsPatch")
+
+
+def test_a_reply_that_opens_like_the_last_one_is_redrafted(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "plan Saturday", planning_model(ids), no_embedding)
+    model = planning_model(ids, RewrittenRequest={"request": "Plan Saturday again with an $80 budget."}, ConstraintsPatch=patch(budget_usd=80))
+    result = run_turn(connection, session_id, "budget is $80 now", model, no_embedding)
+    assert model.count("ReplyText") == 2
+    assert ("explain", "retry") in event_labels(result)
+    assert result["reply"].startswith("Sat, Dec 5 starts with")
