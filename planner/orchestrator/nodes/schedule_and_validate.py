@@ -13,7 +13,6 @@ from planner.orchestrator.itinerary import (
     choose_alternatives,
     draft_day,
     refresh_plan,
-    unverified_options,
 )
 from planner.orchestrator.plan_updates import day_on, with_day
 from planner.orchestrator.scheduler import (
@@ -255,13 +254,12 @@ def schedule_and_validate(state, runtime: Runtime):
     relax = []
     if status != "valid" or mostly_free(timeline, window):
         relax = relax_suggestions(state["filter_counts"])
-    unverified = unverified_options((state.get("needs_verification") or {}).get(plan_date.isoformat(), []))
-    plan = refresh_plan(with_day(state["plan"], draft_day(plan_date, window, timeline, [], status, relax, unverified)), context, state["plan"].version)
+    plan = refresh_plan(with_day(state["plan"], draft_day(plan_date, window, timeline, [], status, relax)), context, state["plan"].version)
     pools = []
     for placed in timeline:
         pools.append(ranked_pool(placed.candidate.candidate_id, placed.candidate.category, selection["alternatives"], candidates))
     alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
-    plan = refresh_plan(with_day(plan, draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax, unverified)), context, plan.version)
+    plan = refresh_plan(with_day(plan, draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax)), context, plan.version)
     day = day_on(plan, plan_date)
     detail = {"date": plan_date.isoformat(), "stops": len(day.slots), "status": status, "picked_by": selection["source"]}
     services.log.add("schedule_and_validate", "code", "ok", "Scheduled " + stop_count(len(day.slots)) + " for " + date_label(plan_date), detail)

@@ -45,7 +45,9 @@ def within_cap(candidate, cap):
     if cap is None:
         return True
     committed = committed_cents(candidate.price)
-    return committed is not None and committed <= cap
+    if committed is None:
+        return True
+    return committed <= cap
 
 
 def prompt_candidates(candidates, cap):
