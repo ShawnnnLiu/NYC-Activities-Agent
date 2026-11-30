@@ -109,7 +109,7 @@ The same FastAPI app serves the built front end at `/`.
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Built. Cheap local checks: Python, the store and its listings coverage and age, whether a Gemini key is set and where it came from, and the live lookup log. Makes no external call. |
-| `POST /api/diagnostics/connectivity` | Built. Real calls: a tiny generation with each model, one embedding, and a live source request, each reported with a failure code and advice |
+| `POST /api/diagnostics/connectivity` | Removed, because any web page could call it with a cross-origin POST and spend the Gemini quota. `python -m planner.doctor --online` makes the same real calls from the terminal |
 | `GET /api/profiles` | List profiles for the picker |
 | `POST /api/profiles` | Create a profile |
 | `GET /api/profiles/{id}` | Read a profile |
