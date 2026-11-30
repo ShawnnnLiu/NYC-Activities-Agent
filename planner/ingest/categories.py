@@ -77,7 +77,17 @@ WIKIVOYAGE_CATEGORIES = {
     "Sightseeing": "tour_talk",
 }
 
+# Curated rows already use the fixed category list.
+CURATED_CATEGORIES = {
+    category: category
+    for category in [
+        "museum", "art", "music", "theater", "comedy", "film", "outdoors", "tour_talk",
+        "market_food", "family", "fitness", "sports", "festival", "nightlife", "other",
+    ]
+}
+
 CATEGORIES_BY_SOURCE = {
+    "curated": CURATED_CATEGORIES,
     "nyc_parks": NYC_PARKS_CATEGORIES,
     "nyc_permitted_events": NYC_PERMITTED_EVENTS_CATEGORIES,
     "wikivoyage": WIKIVOYAGE_CATEGORIES,

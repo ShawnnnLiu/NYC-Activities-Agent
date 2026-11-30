@@ -9,7 +9,8 @@ It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 The front end is a chat beside the plan, with three choices per time slot that switch without a model call.
 [data/README.md](data/README.md) describes the data and how thin it still is.
 
-Not built yet: `check_plan`, `live_search`, discount rules in `price_items`, profiles, the model-based repair attempt, and the streamed step log.
+Not built yet: `check_plan`, `live_search`, discount rules in `price_items`, the `save_profile` tool (its storage is in `planner/memory/profiles.py`), the model-based repair attempt, and the streamed step log.
+The curated venues, opening hours, and discount rules are in `data/curated/`. Stage them with `python -m planner.ingest.run --source curated`, which needs `GEMINI_API_KEY`, before loading.
 Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
 
 ## Running the agent

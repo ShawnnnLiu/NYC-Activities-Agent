@@ -9,6 +9,7 @@ import numpy as np
 
 from planner import config, db
 from planner.embeddings import vector_to_blob
+from planner.ingest import curated
 from planner.ingest.categories import map_category
 from planner.ingest.districts import district_at, district_centroids, district_code
 from planner.ingest.normalize import slugify
@@ -32,6 +33,14 @@ VENUE_COLUMNS = [
     "source", "source_id", "name", "summary", "address", "lat", "lon", "neighborhood_id", "category",
     "visitable", "visit_min", "admission_cents", "min_age", "url", "image_url", "source_url", "fetched_at",
     "verified_at", "embedding",
+]
+HOURS_COLUMNS = ["venue_id", "weekday", "open_min", "close_min"]
+DISCOUNT_COLUMNS = [
+    "venue_id", "program", "label", "requires_flag", "price_type", "value", "weekdays", "start_min", "end_min",
+    "valid_from", "valid_to", "needs_advance_step", "advance_step", "source_url", "verified_at", "notes",
+]
+TRAVEL_COLUMNS = [
+    "origin_id", "dest_id", "period", "walk_min", "transit_min", "transit_fare_cents", "source", "computed_at",
 ]
 EVENT_COLUMNS = [
     "source", "source_event_id", "title", "summary", "category", "tags", "location_text", "lat", "lon",
@@ -204,7 +213,7 @@ def event_row(record, vector, neighborhood_by_district):
 def venue_row(record, vector, neighborhood_by_district):
     neighborhood_id = locate(record, neighborhood_by_district)
     category = map_category(record)
-    return {
+    row = {
         "source": record.source,
         "source_id": record.source_id,
         "name": truncate(record.title, TITLE_LIMIT),
@@ -225,6 +234,16 @@ def venue_row(record, vector, neighborhood_by_district):
         "verified_at": None,
         "embedding": vector_to_blob(vector),
     }
+    if record.source == curated.SOURCE:
+        # Only a curated row, with admission and hours checked by a person, can be planned as a visit.
+        details = record.details
+        row["visitable"] = 1
+        row["visit_min"] = details["visit_min"]
+        row["admission_cents"] = details["admission_cents"]
+        row["verified_at"] = details["verified_at"]
+        if details["min_age"] is not None:
+            row["min_age"] = details["min_age"]
+    return row
 
 
 def read_staged_source(directory):
@@ -399,6 +418,49 @@ def record_run(connection, stats, started_at, error=None):
     )
 
 
+def curated_venue_ids(connection):
+    venue_ids = {}
+    for row in connection.execute("SELECT id, source_id FROM venues WHERE source = ?", (curated.SOURCE,)):
+        venue_ids[row["source_id"]] = row["id"]
+    return venue_ids
+
+
+def check_curated_staging(staging_dir, curated_dir, stats_by_source):
+    """Return True when the curated venues are staged and match venues.csv."""
+    if not (curated_dir / curated.VENUES_FILE).exists():
+        return False
+    venues = curated.read_venues(curated_dir)
+    if curated.SOURCE not in stats_by_source:
+        print(
+            "warning: data/curated/venues.csv is not staged, so curated venues, hours, and discount rules "
+            "are not loaded. Run: python -m planner.ingest.run --source curated"
+        )
+        return False
+    staged_records = read_records(staging_dir / curated.SOURCE / "records.jsonl")
+    curated.check_staging_is_current(venues, staged_records)
+    return True
+
+
+def load_curated_extras(connection, curated_dir, stats):
+    venue_ids = curated_venue_ids(connection)
+    hours = curated.read_hours(curated_dir, venue_ids)
+    rules = curated.read_discounts(curated_dir, venue_ids)
+    replace_all(connection, "venue_hours", HOURS_COLUMNS, hours)
+    replace_all(connection, "discount_rules", DISCOUNT_COLUMNS, rules)
+    stats["hours_loaded"] = len(hours)
+    stats["discount_rules_loaded"] = len(rules)
+
+
+def load_travel_times(connection, curated_dir, neighborhoods):
+    neighborhood_ids = set()
+    for row in neighborhoods:
+        neighborhood_ids.add(row["id"])
+    rows = curated.read_travel_times(curated_dir, neighborhood_ids)
+    if rows:
+        replace_all(connection, "travel_times", TRAVEL_COLUMNS, rows)
+    return len(rows)
+
+
 def load_store(connection, staging_dir=None, curated_dir=None):
     if staging_dir is None:
         staging_dir = config.STAGING_DIR
@@ -412,15 +474,24 @@ def load_store(connection, staging_dir=None, curated_dir=None):
     for row in neighborhoods:
         neighborhood_by_district[row["district"]] = row["id"]
     event_rows_by_source, venue_rows_by_source, stats_by_source = build_rows(staging_dir, neighborhood_by_district)
+    curated_staged = check_curated_staging(staging_dir, curated_dir, stats_by_source)
     try:
         with connection:
             upsert_all(connection, "neighborhoods", NEIGHBORHOOD_COLUMNS, neighborhoods)
             replace_all(connection, "place_aliases", ALIAS_COLUMNS, aliases)
+            # Hours and rules point at venues, so they go first and are rebuilt after the venues sync.
+            connection.execute("DELETE FROM discount_rules")
+            connection.execute("DELETE FROM venue_hours")
             for source, stats in stats_by_source.items():
                 venue_rows = venue_rows_by_source.get(source, [])
                 event_rows = event_rows_by_source.get(source, [])
                 sync_source(connection, "venues", "source_id", VENUE_COLUMNS, source, venue_rows, stats)
                 sync_source(connection, "events", "source_event_id", EVENT_COLUMNS, source, event_rows, stats)
+            if curated_staged:
+                load_curated_extras(connection, curated_dir, stats_by_source[curated.SOURCE])
+            travel_count = load_travel_times(connection, curated_dir, neighborhoods)
+            for stats in stats_by_source.values():
+                stats["travel_times_loaded"] = travel_count
                 record_run(connection, stats, started_at)
     except Exception as error:
         with connection:
@@ -435,10 +506,13 @@ def describe(stats):
     for reason, count in sorted(stats["skipped_reasons"].items()):
         reasons.append(f"{reason} {count}")
     skipped = ", ".join(reasons) if reasons else "none"
-    return (
+    text = (
         f"{stats['source']}: {stats['staged']} staged, {stats['inserted']} inserted, "
         f"{stats['updated']} updated, {stats['deleted']} deleted, skipped: {skipped}"
     )
+    if "hours_loaded" in stats:
+        text = text + f", {stats['hours_loaded']} opening-hours rows, {stats['discount_rules_loaded']} discount rules"
+    return text
 
 
 def parse_arguments():
@@ -450,8 +524,11 @@ def parse_arguments():
 def main():
     arguments = parse_arguments()
     connection = db.connect(arguments.db)
-    for stats in load_store(connection):
+    all_stats = load_store(connection)
+    for stats in all_stats:
         print(describe(stats))
+    if all_stats:
+        print(f"travel_times: {all_stats[0]['travel_times_loaded']} rows")
     connection.close()
 
 

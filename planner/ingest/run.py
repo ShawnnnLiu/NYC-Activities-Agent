@@ -7,11 +7,12 @@ import numpy as np
 
 from planner import config
 from planner.embeddings import DOCUMENT_FORMAT
-from planner.ingest import nyc_parks, nyc_permitted_events, wikivoyage
+from planner.ingest import curated, nyc_parks, nyc_permitted_events, wikivoyage
 from planner.ingest.embed import embed_records, load_previous_vectors
 from planner.ingest.records import write_records
 
 SOURCES = {
+    curated.SOURCE: curated,
     wikivoyage.SOURCE: wikivoyage,
     nyc_parks.SOURCE: nyc_parks,
     nyc_permitted_events.SOURCE: nyc_permitted_events,

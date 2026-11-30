@@ -1,0 +1,53 @@
+venue_source_id,program,label,requires_flag,price_type,value,weekdays,start,end,valid_from,valid_to,needs_advance_step,advance_step,source_url,verified_at,notes
+met-fifth-avenue,resident_pwyw,New York State residents pay what they wish,nyc_resident,pay_what_you_wish,100,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,Open to all NY State residents; $0.01 minimum. Budgeted at $1. Online purchase needs a NY State billing address.
+met-fifth-avenue,student,Students,student,fixed,1700,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,"NY, NJ, and CT students may pay what they wish instead."
+met-fifth-avenue,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,
+met-cloisters,resident_pwyw,New York State residents pay what they wish,nyc_resident,pay_what_you_wish,100,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,Open to all NY State residents; $0.01 minimum. Budgeted at $1. Online purchase needs a NY State billing address.
+met-cloisters,student,Students,student,fixed,1700,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,"NY, NJ, and CT students may pay what they wish instead."
+met-cloisters,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,
+moma,free_hours,UNIQLO Friday Nights: free for New York State residents,nyc_resident,free,,4,17:30,20:30,,,1,Reserve a free ticket online in advance.,https://www.moma.org/visit/,2026-11-30,
+moma,student,Full-time students with ID,student,fixed,1700,,,,,,0,,https://www.moma.org/visit/,2026-11-30,
+moma,senior,Seniors 65 and over with ID,senior,fixed,2200,,,,,,0,,https://www.moma.org/visit/,2026-11-30,
+whitney,free_hours,Free Friday Nights,,free,,4,17:00,22:00,,,1,Reserve a free timed ticket online; tickets are required and capacity is limited.,https://whitney.org/free-days-and-nights,2026-11-30,
+whitney,free_day,Free Second Sunday,,free,,6,,,2026-12-13,2026-12-13,1,Reserve a free ticket online; tickets are required.,https://whitney.org/free-days-and-nights,2026-11-30,Second Sunday of the month.
+whitney,free_day,Free Second Sunday,,free,,6,,,2027-01-10,2027-01-10,1,Reserve a free ticket online; tickets are required.,https://whitney.org/free-days-and-nights,2026-11-30,Second Sunday of the month.
+whitney,student,Students,student,fixed,2400,,,,,,0,,https://whitney.org/visit,2026-11-30,
+whitney,senior,Seniors,senior,fixed,2400,,,,,,0,,https://whitney.org/visit,2026-11-30,
+amnh,resident_pwyw,New York State residents pay what they wish for General Admission,nyc_resident,pay_what_you_wish,100,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Requires ID. Applies to General Admission only. Budgeted at $1.
+amnh,idnyc,IDNYC members get complimentary General Admission,idnyc,free,,,,,,,1,Reserve a timed-entry ticket online with the IDNYC option before the visit.,https://www.amnh.org/plan-your-visit,2026-11-30,
+amnh,student,Students,student,fixed,3000,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Standard price for visitors from outside NY State.
+amnh,senior,Seniors,senior,fixed,3000,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Standard price for visitors from outside NY State.
+frick,pay_what_you_wish,Pay-what-you-wish Wednesday afternoons,,pay_what_you_wish,500,2,13:30,17:30,,,0,,https://www.frick.org/tickets/discounted_free,2026-11-30,Online reservations need a $5 minimum and guarantee entry; onsite tickets are not guaranteed.
+frick,student,Students with ID,student,fixed,1700,,,,,,0,,https://frick.org/tickets,2026-11-30,
+frick,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://frick.org/tickets,2026-11-30,
+morgan,free_hours,Free Fridays,,free,,4,17:00,20:00,,,1,Reserve a free ticket online; tickets are released one week in advance.,https://www.themorgan.org/visit,2026-11-30,
+morgan,student,Students with current ID,student,fixed,1300,,,,,,0,,https://www.themorgan.org/visit,2026-11-30,
+morgan,senior,Seniors 65 and over,senior,fixed,1700,,,,,,0,,https://www.themorgan.org/visit,2026-11-30,
+cooper-hewitt,pay_what_you_wish,"Pay what you wish, daily",,pay_what_you_wish,100,,17:00,18:00,,,0,,https://cooperhewitt.org/visit/hours-admission,2026-11-30,Budgeted at $1. Admission is currently reduced; the page gives no end date.
+cooper-hewitt,student,Students with ID,student,fixed,600,,,,,,0,,https://cooperhewitt.org/visit/hours-admission,2026-11-30,Reduced pricing during an exhibition changeover.
+cooper-hewitt,senior,Seniors 62 and over,senior,fixed,1200,,,,,,0,,https://cooperhewitt.org/visit/hours-admission,2026-11-30,Reduced pricing during an exhibition changeover.
+neue-galerie,student,Students and educators,student,fixed,1500,,,,,,0,,https://neuegalerie.org/VISIT,2026-11-30,
+neue-galerie,senior,Seniors,senior,fixed,1800,,,,,,0,,https://neuegalerie.org/VISIT,2026-11-30,
+intrepid,resident,NYC residents get 50% off general admission,nyc_resident,percent_off,50,,,,,,0,,https://intrepidmuseum.org/ticket-information,2026-11-30,Show a government-issued photo ID with a five-borough address.
+intrepid,culture_pass,Free with a library Culture Pass,library_card,free,,,,,,,1,Reserve an Intrepid pass at culturepass.nyc with your NYC library card before the visit.,https://intrepidmuseum.org/ticket-information,2026-11-30,Bring the Culture Pass and a photo ID.
+intrepid,student,College students with valid ID,student,fixed,3600,,,,,,0,,https://intrepidmuseum.org/ticket-information,2026-11-30,
+intrepid,senior,Seniors 65 and over,senior,fixed,3600,,,,,,0,,https://intrepidmuseum.org/ticket-information,2026-11-30,
+911-museum,free_hours,Free Admission Mondays,,free,,0,17:30,19:00,,,1,"Get a free ticket on the museum website; they are released each Monday at 7 a.m. ET, first come, first served.",https://m.911memorial.org/visit-museum-1,2026-11-30,Last entry is 5:30 p.m.
+mcny,free_day,Free Wednesdays for everyone,,free,,2,,,,,0,,https://www.mcny.org/visit,2026-11-30,Free Wednesday tickets are only available at the ticket counter.
+mcny,resident_pwyw,NYC residents pay what they can,nyc_resident,pay_what_you_wish,100,,,,,,0,,https://www.mcny.org/visit,2026-11-30,Budgeted at $1.
+mcny,student,Students 19 and over with ID,student,fixed,1400,,,,,,0,,https://www.mcny.org/visit,2026-11-30,
+mcny,senior,Seniors 65 and over with ID,senior,fixed,1800,,,,,,0,,https://www.mcny.org/visit,2026-11-30,
+jewish-museum,free_day,Free Saturdays,,free,,5,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
+jewish-museum,free_hours,Free Third Thursday evening,,free,,3,17:00,20:00,2026-12-17,2026-12-17,0,,https://thejewishmuseum.org/visit,2026-11-30,Third Thursday of the month.
+jewish-museum,free_hours,Free Third Thursday evening,,free,,3,17:00,20:00,2027-01-21,2027-01-21,0,,https://thejewishmuseum.org/visit,2026-11-30,Third Thursday of the month.
+jewish-museum,student,Students,student,fixed,1000,,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
+jewish-museum,senior,Seniors 65 and over,senior,fixed,1400,,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
+brooklyn-museum,pay_what_you_can,Pay what you can at the Admissions Desk,,pay_what_you_wish,100,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,The listed price is suggested. Online and kiosk tickets charge the full suggested amount. Budgeted at $1.
+brooklyn-museum,student,Students 20 and over with ID,student,fixed,1400,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,
+brooklyn-museum,senior,Adults 65 and over,senior,fixed,1400,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,
+brooklyn-botanic-garden,pay_what_you_wish,Daytime pay what you wish while Lightscape is installed,,pay_what_you_wish,100,,,,,2027-01-15,0,,https://bbg.org/visit/hours,2026-11-30,Budgeted at $1.
+brooklyn-botanic-garden,winter_weekdays,Winter Weekdays: pay what you wish,,pay_what_you_wish,100,"1,2,3,4",,,,2027-02-28,0,,https://bbg.org/visit/hours,2026-11-30,"Tuesday to Friday, November through February. Budgeted at $1."
+brooklyn-botanic-garden,culture_pass,Free with a library Culture Pass,library_card,free,,,,,,,1,Reserve a Brooklyn Botanic Garden pass at culturepass.nyc with your NYC library card before the visit.,https://bbg.org/visit/hours,2026-11-30,
+brooklyn-botanic-garden,student,Students 12 and over with ID,student,fixed,1600,,,,,,0,,https://bbg.org/visit/hours,2026-11-30,Box office price; online is $17.47.
+brooklyn-botanic-garden,senior,Seniors 65 and over,senior,fixed,1600,,,,,,0,,https://bbg.org/visit/hours,2026-11-30,Box office price; online is $17.47.
+transit-museum,senior,Seniors 62 and over,senior,fixed,500,,,,,,0,,https://www.nytransitmuseum.org/visit,2026-11-30,

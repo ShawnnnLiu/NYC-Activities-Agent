@@ -217,6 +217,6 @@ The fare is read from the official fare page, stored in the table with its date,
 2. Read the terms for the Parks feed.
 3. Decide whether "Special Event" is worth a hand filter. The other permitted-event types were settled on 2026-11-24, see 2.2.
 4. Decide how events from sources with no price field are priced: unknown, or a cited source-wide rule.
-5. Write the venue list and the discount rules, with a source and a verified date on every row.
-6. Choose the travel time method and measure its error.
+5. Write the venue list and the discount rules, with a source and a verified date on every row. First batch done on 2026-11-30: 18 venues and 52 rules, see data/README.md.
+6. Choose the travel time method and measure its error. The calibrated estimate is built in `planner/ingest/travel_table.py`. It needs at least 10 routes checked by hand in `data/curated/travel_checks.csv`.
 7. Decide which niche sources, if any, are in.

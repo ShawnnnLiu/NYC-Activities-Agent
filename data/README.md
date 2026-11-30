@@ -13,6 +13,11 @@ The store's tables are described in [docs/04](../docs/04-data-model.md).
 | `staging/<source>/manifest.json` | The snapshot used, the record count, and the embedding model, size, and text format |
 | `curated/neighborhoods.csv` | The 33 community districts in Manhattan and Brooklyn that serve as neighborhoods, with display names |
 | `curated/place_aliases.csv` | Neighborhood names and landmarks that users type, each mapped to a neighborhood |
+| `curated/venues.csv` | Visitable venues whose admission was checked on the venue's own page, see "Curated venues and discounts" below |
+| `curated/venue_hours.csv` | One row per venue per open weekday, `HH:MM` times, 0 is Monday |
+| `curated/discount_rules.csv` | Ways to pay less at a curated venue, with the program's eligibility flag, days, times, and any advance step |
+| `curated/travel_checks.csv` | Hand-checked transit times for sample neighborhood pairs, used to calibrate `travel_times.csv` |
+| `curated/travel_times.csv` | Built by `python -m planner.ingest.travel_table` once the checks exist. Not written yet. |
 | `reference/community_districts.geojson` | NYC community district boundaries with water areas included, from NYC Open Data dataset `6ak9-vek3`, plus each district's land centroid from dataset `5crt-au7u`. Used to place records by coordinates and to find their borough. |
 | `planner.db` | The store, built from `staging/` and `curated/`. It is not committed, because it can be rebuilt in under a second with no API key. |
 
@@ -29,12 +34,14 @@ Fetched on 2026-11-24, New York time.
 ## Rebuilding
 
 ```bash
+python -m planner.ingest.run --source curated
 python -m planner.ingest.run --source all
 python -m planner.ingest.run --source nyc_parks --snapshot data/snapshots/nyc_parks/2026-11-24.json.gz
 python -m planner.ingest.load
 ```
 
-The first command fetches every source again and writes new snapshots.
+The first command stages `curated/venues.csv` and embeds its venues. Run it after every edit to that file: the load refuses a `venues.csv` that differs from its staging.
+The next command fetches every source again and writes new snapshots.
 The second rebuilds one source from a saved snapshot without fetching.
 The third loads every staged source and the curated files into `planner.db`.
 Embedding new text needs `GEMINI_API_KEY`, and loading does not.
@@ -73,9 +80,22 @@ The 2026-11-24 build holds 259 events and 313 venues.
 | 67 | Permitted events, placed by their community board |
 | 64 | Events longer than 3 hours, loaded as drop-in events, mostly farmers markets |
 | 313 | Wikivoyage venues, all with `visitable` set to 0. 22 have no coordinates and are skipped. |
-| 0 | Visitable venues. These come only from the curated venue file, which is not written yet. |
+| 18 | Visitable curated venues, with 111 opening-hours rows and 52 discount rules, once `curated` is staged |
 
-Until curated venues exist, `search_events` returns events only.
+## Curated venues and discounts
+
+Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row's `source_url`.
+
+- 18 venues: 15 in Manhattan (the Met and the Cloisters, MoMA, Whitney, AMNH, Frick, Morgan, Cooper Hewitt, Neue Galerie, Intrepid, 9/11 Museum, NMAI, MCNY, Jewish Museum, Central Park Zoo) and 3 in Brooklyn (Brooklyn Museum, Brooklyn Botanic Garden, Transit Museum).
+- `admission_cents` is the general adult price. The 9/11 Museum's page gives only a range, $24 to $36, so its admission is unknown.
+- Hours are the current season's. Several venues change hours in spring, so recheck them before using the store after March 2027.
+- Programs in the rules: student and senior prices, free hours and free days, pay-what-you-wish, NYC or NY State resident deals (flag `nyc_resident`), IDNYC (AMNH), and library Culture Pass (Intrepid, Brooklyn Botanic Garden).
+- A pay-what-you-wish rule stores the amount to budget, $1, and its note says so.
+- Monthly programs such as Second Sundays and Third Thursdays have one row per date, with `valid_from` and `valid_to` set to that date, because the schema has no "nth weekday of the month". Rows exist for December 2026 and January 2027.
+- Resident programs open to all NY State residents use the `nyc_resident` flag, which covers the agent's NYC residents but not other New York State residents.
+- Not modeled: discounts for students of named schools (MoMA and the Frick are free for Columbia, CUNY, or NYU students, among others), because the flags have no school.
+
+Not done yet: observation decks (their prices change by date and time), the Guggenheim (its visit page could not be read), and more venues to reach the 40 to 60 that docs/06 aims for.
 With a 10:00 to 21:00 window from Midtown, most dates from Nov 24 to Dec 8 have 9 to 16 candidates, about half of them fitness classes, and Saturday Dec 5 has 29.
 After Dec 8 the Parks feed has not published yet, so those dates have almost nothing.
 
@@ -97,7 +117,7 @@ After Dec 8 the Parks feed has not published yet, so those dates have almost not
 - Permitted events have no description and no coordinates, and their titles are often terse.
   The "Special Event" type has 1,434 rows in Manhattan and Brooklyn, mostly private park permits, and is left out until someone filters it by hand.
 - 4 Parks events have neither a park id nor coordinates, so their borough is null and the load skips them.
-- No source gives a price, so every event's price is unknown.
+- No event source gives a price, so every event's price is unknown. Venue prices come only from the curated files.
 - A recurring event has one record per date, so the same title can fill a raw similarity ranking.
   Retrieval filters by date first, which removes most of this.
 
