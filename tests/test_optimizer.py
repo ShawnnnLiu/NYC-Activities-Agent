@@ -10,7 +10,7 @@ from planner.orchestrator.swap import SwapRejected, apply_swap
 from planner.orchestrator.turn import run_turn
 from planner.tools.get_travel import Travel
 from planner.tools.price_items import list_price
-from tests.planner_store import PLAN_GUARD, SATURDAY, TODAY, FakeModel, no_embedding, patch, seeded_store, selection
+from tests.planner_store import PLAN_GUARD, SATURDAY, SUNDAY, TODAY, FakeModel, add_event, no_embedding, patch, seeded_store, selection
 from tests.test_scheduler import WINDOW, FlatTravel, candidate
 
 AS_OF = datetime.date(2026, 11, 24)
@@ -273,3 +273,150 @@ def test_a_must_do_activity_is_kept_when_it_fits(store):
     titles = [option.title for day in plan.days for slot in day.slots for option in slot.options if option.candidate_id == slot.selected]
     assert "Park Tour" in titles
     assert SATURDAY == plan.days[0].date.isoformat()
+
+
+SHARED_DAY_TALKS = [("A1", 900), ("B1", 970), ("C1", 1040), ("A2", 900), ("A3", 900), ("B2", 970), ("C2", 1040), ("D1", 1110), ("D2", 1110), ("E1", 1180)]
+TALK_CATEGORIES = ["art", "music", "theater", "comedy", "film", "outdoors", "tour_talk", "market_food", "festival", "other"]
+
+
+def add_museum_and_talks(connection, plan_date):
+    museum = add_event(connection, "Free Museum", "museum", "mn-05", 600, 900, drop_in=True, date=plan_date)
+    connection.execute("UPDATE events SET visit_min = 240 WHERE id = ?", (int(museum.split(":")[1]),))
+    for index, (name, start_min) in enumerate(SHARED_DAY_TALKS):
+        add_event(connection, "Talk " + plan_date[-2:] + " " + name, TALK_CATEGORIES[index], "mn-05", start_min, start_min + 60, date=plan_date)
+
+
+def museum_then_talks(prompt):
+    by_name = {}
+    for line in prompt.splitlines():
+        parts = line.split(" | ")
+        if len(parts) > 2 and parts[0].startswith("evt:"):
+            by_name[parts[1].split(" ")[-1]] = parts[0]
+    alternatives = []
+    for name in ["A2", "A3", "B2", "C2", "D1", "D2", "E1"]:
+        if name in by_name:
+            alternatives.append(by_name[name])
+    slots = []
+    if "Museum" in by_name:
+        slots.append({"pick": by_name["Museum"], "alternatives": []})
+    slots.append({"pick": by_name["A1"], "alternatives": alternatives[0:2]})
+    slots.append({"pick": by_name["B1"], "alternatives": alternatives[2:3] + alternatives[4:5]})
+    slots.append({"pick": by_name["C1"], "alternatives": alternatives[3:4] + alternatives[5:7]})
+    return {"reason": "A museum morning and talks after.", "slots": slots}
+
+
+def selected_titles_on(day):
+    titles = []
+    for slot in day.slots:
+        for option in slot.options:
+            if option.candidate_id == slot.selected:
+                titles.append(option.title)
+    return titles
+
+
+def test_a_favourite_offered_on_both_dates_never_leaves_the_plan_without_days(store):
+    connection, store_ids = store
+    add_museum_and_talks(connection, SATURDAY)
+    add_museum_and_talks(connection, SUNDAY)
+    connection.commit()
+    dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
+    model = model_for(store_ids, ConstraintsPatch=patch(dates=dates, budget_usd=None, budget_no_limit=True), SelectionResult=museum_then_talks)
+    result = run_turn(connection, create_session(connection), "Saturday and Sunday, no limit", model, no_embedding, live=None)
+    plan = result["plan"]
+    assert [day.date.isoformat() for day in plan.days] == [SATURDAY, SUNDAY]
+    museum_days = 0
+    for day in plan.days:
+        assert day.slots
+        if "Free Museum" in selected_titles_on(day):
+            museum_days = museum_days + 1
+    assert museum_days == 1
+
+
+def shared_museum_day(prefix):
+    free = list_price(0, False, "https://example.org", AS_OF, None)
+    candidates = [candidate("ven:1", "open", 600, 900, duration_min=240, price=free, category="museum", title="Free Museum")]
+    by_name = {}
+    for index, (name, start_min) in enumerate(SHARED_DAY_TALKS):
+        talk = priced("evt:" + prefix + name, 0, start_min, category=TALK_CATEGORIES[index], title="Talk " + prefix + name)
+        candidates.append(talk)
+        by_name[name] = talk.candidate_id
+    picks = ["ven:1", by_name["A1"], by_name["B1"], by_name["C1"]]
+    alternatives = {
+        by_name["A1"]: [by_name["A2"], by_name["A3"]],
+        by_name["B1"]: [by_name["B2"], by_name["D1"]],
+        by_name["C1"]: [by_name["C2"], by_name["D2"], by_name["E1"]],
+    }
+    return day_options(candidates, picks, alternatives, 4, None, context(fare_cents=0, minutes=0))
+
+
+def test_every_date_is_planned_even_when_every_option_shares_one_activity():
+    options = {"2026-12-05": shared_museum_day("s"), "2026-12-06": shared_museum_day("u")}
+    chosen = allocate(options, None)
+    assert sorted(chosen) == ["2026-12-05", "2026-12-06"]
+    museum_days = 0
+    for option in chosen.values():
+        assert option.timeline
+        if "ven:1" in option.candidate_ids:
+            museum_days = museum_days + 1
+    assert museum_days == 1
+
+
+def test_allocation_falls_back_to_empty_days_rather_than_no_days():
+    clash = optimizer.DayOption([], 500, 1.0, 0, ["evt:1"], frozenset({"same show"}))
+    chosen = allocate({"2026-12-05": [clash], "2026-12-06": [clash]}, None)
+    assert sorted(chosen) == ["2026-12-05", "2026-12-06"]
+    assert chosen["2026-12-05"].keys.isdisjoint(chosen["2026-12-06"].keys)
+
+
+def test_thinning_the_options_keeps_the_best_plan_and_the_empty_one():
+    options = [optimizer.DayOption([], 0, 0.0, 0, [], frozenset())]
+    for index in range(1, 30):
+        options.append(optimizer.DayOption([], 100 * index, float(index), 0, ["evt:" + str(index)], frozenset({"step " + str(index)})))
+    for index in range(5):
+        options.append(optimizer.DayOption([], 10000 + index, 1.0, 0, ["evt:x" + str(index)], frozenset({"pricey " + str(index)})))
+    kept = optimizer.pareto(options)
+    values = []
+    kept_keys = []
+    for option in kept:
+        values.append(option.value)
+        kept_keys.append(option.keys)
+    assert max(values) == 29.0
+    assert frozenset() in kept_keys
+
+
+MANY_OPTIONS_DAY = [
+    ("Show 0", "art", "mn-02", 720, 780, False, 1500), ("Place 1", "music", "mn-07", 600, 1080, True, 1500),
+    ("Show 2", "theater", "mn-04", 990, 1050, False, 6000), ("Place 3", "comedy", "mn-07", 600, 1080, True, 1000),
+    ("Show 4", "film", "mn-07", 870, 930, False, 0), ("Place 5", "outdoors", "mn-02", 600, 1080, True, 0),
+    ("Show 6", "tour_talk", "mn-02", 1050, 1110, False, 4500), ("Place 7", "market_food", "mn-05", 600, 1080, True, 6000),
+    ("Show 8", "festival", "mn-02", 840, 900, False, 0), ("Place 9", "other", "mn-04", 600, 1080, True, 2500),
+    ("Show 10", "art", "mn-05", 990, 1050, False, 2500), ("Place 11", "music", "mn-07", 600, 1080, True, 2500),
+    ("Show 12", "theater", "mn-07", 1110, 1170, False, 500), ("Place 13", "comedy", "mn-04", 600, 1080, True, 500),
+    ("Show 14", "film", "mn-04", 960, 1020, False, 6000), ("Place 15", "outdoors", "mn-02", 600, 1080, True, 0),
+    ("Show 16", "tour_talk", "mn-05", 690, 750, False, 3000), ("Place 17", "market_food", "mn-02", 600, 1080, True, 1500),
+    ("Show 18", "festival", "mn-05", 930, 990, False, 2500), ("Place 19", "other", "mn-04", 600, 1080, True, 4500),
+    ("Show 20", "art", "mn-02", 780, 840, False, 1500), ("Place 21", "music", "mn-04", 600, 1080, True, 0),
+    ("Show 22", "theater", "mn-04", 1170, 1230, False, 2500), ("Place 23", "comedy", "mn-04", 600, 1080, True, 0),
+    ("Show 24", "film", "mn-02", 690, 750, False, 4500), ("Place 25", "outdoors", "mn-02", 600, 1080, True, 3000),
+    ("Show 26", "tour_talk", "mn-02", 870, 930, False, 500), ("Place 27", "market_food", "mn-07", 600, 1080, True, 1000),
+    ("Show 28", "festival", "mn-02", 990, 1050, False, 0), ("Place 29", "other", "mn-04", 600, 1080, True, 3000),
+]
+
+
+def test_when_the_picks_fit_together_a_day_with_many_options_keeps_them(store):
+    connection, store_ids = store
+    connection.execute("DELETE FROM events")
+    made = []
+    for title, category, neighborhood_id, start_min, end_min, drop_in, cents in MANY_OPTIONS_DAY:
+        made.append(add_event(connection, title, category, neighborhood_id, start_min, end_min, drop_in=drop_in, price_cents=cents))
+    connection.commit()
+    picks = made[:4]
+    slots = []
+    for candidate_id in picks:
+        slots.append({"pick": candidate_id, "alternatives": []})
+    model = model_for(store_ids, ConstraintsPatch=patch(budget_usd=None, budget_no_limit=True), SelectionResult={"reason": "These four.", "slots": slots})
+    plan = run_turn(connection, create_session(connection), "plan Saturday, no limit", model, no_embedding, live=None)["plan"]
+    chosen = []
+    for slot in plan.days[0].slots:
+        chosen.append(slot.selected)
+    assert sorted(chosen) == sorted(picks)

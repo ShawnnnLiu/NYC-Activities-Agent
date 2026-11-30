@@ -172,30 +172,50 @@ class DaySearch:
         return pareto(list(self.best_by_keys.values()))
 
 
+def empty_option():
+    return DayOption([], 0, 0.0, 0, [], frozenset())
+
+
+def cost_order(option):
+    return (option.cost_cents, -option.value)
+
+
+def best_without(options, key):
+    found = None
+    for option in options:
+        if key in option.keys:
+            continue
+        if found is None or option.value > found.value:
+            found = option
+    return found
+
+
 def pareto(options):
-    """Plans where spending more buys more value, cheapest first, plus the best plan for each set of activities, so
-    the allocation can swap an activity out when another date needs it. The empty plan is always kept."""
-    ordered = sorted(options, key=lambda option: (option.cost_cents, -option.value))
+    """Plans where spending more buys more value, cheapest first. For every activity in them, the best plan without
+    it is kept too, so the allocation can move an activity to another date, and the empty plan is always kept."""
+    ordered = sorted(options, key=cost_order)
     frontier = []
     for option in ordered:
         if not frontier or option.value > frontier[-1].value + 1e-9:
             frontier.append(option)
-    frontier_keys = {option.keys for option in frontier}
-    best_by_keys = {}
-    for option in options:
-        if option.keys in frontier_keys:
-            continue
-        held = best_by_keys.get(option.keys)
-        if held is None or option.value > held.value:
-            best_by_keys[option.keys] = option
-    extras = sorted(best_by_keys.values(), key=lambda option: -option.value)[:MAX_DAY_OPTIONS]
-    frontier = sorted(frontier + extras, key=lambda option: (option.cost_cents, -option.value))
-    if len(frontier) > 2 * MAX_DAY_OPTIONS:
+    if len(frontier) > MAX_DAY_OPTIONS:
         # Keep the cheapest, the best, and an even spread between them.
-        limit = 2 * MAX_DAY_OPTIONS
-        step = (len(frontier) - 1) / (limit - 1)
-        frontier = [frontier[round(position * step)] for position in range(limit)]
-    return frontier
+        step = (len(frontier) - 1) / (MAX_DAY_OPTIONS - 1)
+        frontier = [frontier[round(position * step)] for position in range(MAX_DAY_OPTIONS)]
+    kept = list(frontier)
+    kept_keys = set()
+    activity_keys = set()
+    for option in kept:
+        kept_keys.add(option.keys)
+        activity_keys.update(option.keys)
+    for key in sorted(activity_keys):
+        option = best_without(options, key)
+        if option is not None and option.keys not in kept_keys:
+            kept.append(option)
+            kept_keys.add(option.keys)
+    if frozenset() not in kept_keys:
+        kept.append(empty_option())
+    return sorted(kept, key=cost_order)
 
 
 def kept_option(timeline, weights, cap_cents, day_context):
@@ -266,7 +286,10 @@ def allocate(options_by_date, trip_cap_cents):
 
     visit(0, [], 0, 0.0, frozenset())
     if best["choice"] is None:
-        return {}
+        empty_days = {}
+        for plan_date in dates:
+            empty_days[plan_date] = empty_option()
+        return empty_days
     return dict(zip(dates, best["choice"], strict=True))
 
 

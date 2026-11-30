@@ -263,12 +263,15 @@ The fallback means a model outage degrades the plan's quality but not its validi
 3. Schedule each combination with the rules in 4.8, add the legs it needs with the user's walking limit, and keep it only if admissions plus fares fit the cap.
 4. Score it: the weights of its stops, plus variety and useful time, minus travel minutes and a very small amount per dollar so the cheaper of two equal plans wins.
    Spending more never raises the score.
-5. Keep the best plan for each set of activities. From those, keep the plans where spending more buys more value, plus the best plans with other activities, at most 24, so the allocation can move an activity to another date.
+5. Keep the best plan for each set of activities.
+   From those, keep the plans where spending more buys more value, thinned to at most 12 that always include the cheapest and the best.
+   For every activity in them, also keep the best plan without it, so the allocation can move an activity to another date, and always keep the empty plan.
 
 `allocate_budget` runs once all dates have their options:
 
 1. Compare every combination of one option per date and keep the one with the highest total score whose spending fits the shared cap, net of any dates kept from the previous plan.
    A combination that repeats an activity on two dates is skipped.
+   Every date always gets an option, so a turn never ends with fewer days than it planned; with no combination at all, each date is left empty.
    A small penalty on the gap between the most and least expensive day breaks ties toward an even split.
 2. Build each day, attach alternatives with the rules in 4.9, and recompute the whole plan with `refresh_plan`.
 3. Note each pick that was replaced or dropped, in plain words, for the reply.
