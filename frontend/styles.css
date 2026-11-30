@@ -276,24 +276,6 @@ button {
   font-size: 12px;
 }
 
-.needs-verification {
-  margin-top: 16px;
-  padding: 10px 12px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius);
-  font-size: 13px;
-}
-
-.needs-verification-title {
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-
-.needs-verification ul {
-  margin: 0;
-  padding-left: 18px;
-}
-
 .budget-total {
   font-size: 15px;
   font-weight: 600;

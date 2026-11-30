@@ -213,7 +213,7 @@ Steps:
    Then confirm on their own pages the prices of curated venues whose evidence is older than 14 days.
 3. Call `price_items` for the candidates, for the party size, the date, and the user's flags.
    A time-bound deal applies only when the visit's start time is known, so before scheduling it is listed as a condition.
-4. With a limit, set aside candidates with no usable price and keep them as "needs verification" for the day.
+4. Keep candidates with no usable price, with or without a limit: they count as unknown, never as $0, and make the budget `unverified` (decided on 2026-11-30).
    Drop candidates whose committed price, the party total or the top of a range, is above the cap.
 5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
 6. Save the list to `candidates[date]`.

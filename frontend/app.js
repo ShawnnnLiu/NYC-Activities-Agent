@@ -146,9 +146,6 @@ function deltaText(option) {
   if (option.blocked_by === "budget") {
     return "Would go " + money(option.over_budget_cents) + " over your limit";
   }
-  if (option.blocked_by === "unverified_price") {
-    return "No published price, so it can't be counted against your limit";
-  }
   const parts = [];
   const delta = option.delta;
   if (delta.travel_min > 0) {
@@ -241,6 +238,15 @@ function budgetRow(list, label, value) {
   list.appendChild(row);
 }
 
+function unpublishedWarning(budget) {
+  const count = budget.unknown_price_items;
+  const subject = count === 1 ? "1 stop has" : count + " stops have";
+  if (budget.limit_cents === null) {
+    return subject + " no published price, so the total counts only what is published.";
+  }
+  return subject + " no published price, so I can't confirm the plan fits your " + money(budget.limit_cents) + " limit.";
+}
+
 function renderBudget(plan) {
   budgetElement.replaceChildren();
   if (!plan) {
@@ -275,15 +281,14 @@ function renderBudget(plan) {
   if (budget.remaining_cents !== null) {
     budgetRow(rows, "Unallocated", money(budget.remaining_cents));
   } else if (budget.limit_cents !== null) {
-    budgetRow(rows, "Unallocated", "unknown until prices are confirmed");
+    budgetRow(rows, "Left for unpublished prices", money(Math.max(0, budget.limit_cents - budget.total_cents)));
   }
   budgetElement.appendChild(rows);
   const warnings = [];
   if (budget.unknown_price_items > 0) {
-    const noun = budget.unknown_price_items === 1 ? "stop has" : "stops have";
-    warnings.push(budget.unknown_price_items + " " + noun + " no published price and could cost more.");
+    warnings.push(unpublishedWarning(budget));
   }
-  if (budget.status_reason && budget.status !== "verified" && budget.status !== "no_limit") {
+  if (budget.status_reason && budget.status === "estimated") {
     warnings.push(budget.status_reason);
   }
   for (const text of warnings) {
@@ -424,24 +429,6 @@ function sourceLink(url) {
   return link;
 }
 
-function verificationElement(day) {
-  const box = element("div", "needs-verification");
-  box.appendChild(element("div", "needs-verification-title", "These also fit your day, but their prices aren't published, so they aren't in the plan:"));
-  const list = element("ul");
-  for (const option of day.needs_verification) {
-    const item = element("li");
-    let text = option.title + ", " + option.neighborhood;
-    if (option.start_min !== null) {
-      text = text + ", " + clockLabel(option.start_min) + " to " + clockLabel(option.end_min);
-    }
-    item.appendChild(document.createTextNode(text + " · check the price at "));
-    item.appendChild(sourceLink(option.source_url));
-    list.appendChild(item);
-  }
-  box.appendChild(list);
-  return box;
-}
-
 function slotElement(day, slot) {
   const card = element("div", "slot");
   let chosen = null;
@@ -513,9 +500,6 @@ function renderDay(day) {
       empty.appendChild(list);
     }
     dayElement.appendChild(empty);
-    if (day.needs_verification && day.needs_verification.length) {
-      dayElement.appendChild(verificationElement(day));
-    }
     return;
   }
   for (let index = 0; index < day.slots.length; index++) {
@@ -524,9 +508,6 @@ function renderDay(day) {
   }
   const lastLeg = day.legs[day.legs.length - 1];
   dayElement.appendChild(element("div", "leg", legText(lastLeg, false, true)));
-  if (day.needs_verification && day.needs_verification.length) {
-    dayElement.appendChild(verificationElement(day));
-  }
 }
 
 function renderPlan() {

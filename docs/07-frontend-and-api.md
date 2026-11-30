@@ -64,7 +64,8 @@ This doc is the contract between whoever builds it and the orchestrator.
 Every price links to its source and shows the date it was fetched or verified.
 
 **Built on 2026-11-26:** each stop also shows its price basis, such as "Adult, bought at the box office", any mandatory fee, the conditions that are not counted (student or senior prices the user did not claim, pay-what-you-wish without a minimum), and "price checked" with the date of the last confirmation.
-Each alternative shows how much it changes the trip total, including fares, or why it cannot be chosen: over the limit by an amount, no published price, the schedule, or a duplicate.
+Each alternative shows how much it changes the trip total, including fares, or why it cannot be chosen: over the limit by an amount, the schedule, or a duplicate.
+An alternative without a published price can be chosen, and its cost change reads "unknown".
 
 ### 2.3 Budget bar (Decided)
 
@@ -74,9 +75,9 @@ Each alternative shows how much it changes the trip total, including fares, or w
 - With no budget limit, the bar shows the running total only.
 
 **Built on 2026-11-26:** the panel shows the planned total against the limit with a status badge (Verified, Estimated, Not confirmed, or No limit, with the reason on hover), the sentence the budget was read as, rows for admissions, fares, the meal allowance, the held-back amount, the estimated part, and what is unallocated, a red line for any unknown price, and the categories the budget does not include.
-"Unallocated" reads "unknown until prices are confirmed" whenever a price is unknown.
+When a planned stop has no published price, the badge reads "Not confirmed", the red line says how many stops have no published price and that the plan can't be confirmed to fit the limit, and "Unallocated" becomes "Left for unpublished prices", the limit minus the published total.
+Each such stop reads "Price not published".
 A day with a per-day limit shows "Day total $X of $Y".
-Activities that fit a day but have no published price are listed under the day with a link to check them.
 When the health check reports a missing key or an empty store, a banner at the top says how to fix it.
 
 ### 2.4 Step log (Decided)
