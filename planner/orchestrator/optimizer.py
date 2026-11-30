@@ -232,6 +232,30 @@ def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_cont
     return [kept] + options
 
 
+def best_of(options):
+    best = options[0]
+    for option in options:
+        if option.value > best.value:
+            best = option
+    return best
+
+
+def topped_up_options(options, candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), preferred_categories=()):
+    """More stops added around the best plan, for a day that plan leaves largely free. Its stops all stay, and the
+    original options remain so the allocation can still trade an activity to another date."""
+    base = best_of(options)
+    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids), set(preferred_categories))
+    suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
+    taken = set(base.candidate_ids)
+    pool = []
+    for candidate in sorted(shortlist(suitable, weights, POOL_SIZE + len(taken)), key=insertion_order):
+        if candidate.candidate_id not in taken:
+            pool.append(candidate)
+    search = DaySearch(pool, weights, slot_limit, cap_cents, day_context)
+    search.visit(0, base.timeline, base.keys)
+    return options + pareto(list(search.best_by_keys.values()))
+
+
 def insertion_order(candidate):
     return (candidate.kind != "fixed", candidate.available.start_min, candidate.candidate_id)
 

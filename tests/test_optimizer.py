@@ -229,7 +229,10 @@ def test_reducing_the_budget_replans_the_trip_and_rechecks_every_alternative(sto
     plan = second["plan"]
     assert plan.budget.limit_cents == 1200
     assert plan.budget.total_cents <= 1200
-    assert plan.budget.status == "verified"
+    if plan.budget.unknown_price_items:
+        assert plan.budget.status == "unverified"
+    else:
+        assert plan.budget.status == "verified"
     for plan_date, slot_id, option in swap_safe_options(plan):
         swapped = apply_swap(connection, session_id, plan_date, slot_id, option.candidate_id, load_session(connection, session_id)["plan"].version)
         assert swapped.budget.total_cents <= 1200

@@ -46,7 +46,7 @@ class RecordingLookup:
 
 def weekend_patch():
     dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
-    return patch(dates=dates, budget_usd=None, budget_no_limit=True)
+    return patch(dates=dates, budget_usd=None, budget_no_limit=True, pace="relaxed")
 
 
 def refresh_patch(*dates, change=None):

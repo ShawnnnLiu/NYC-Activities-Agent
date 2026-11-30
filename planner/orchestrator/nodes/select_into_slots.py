@@ -1,12 +1,11 @@
 from langgraph.runtime import Runtime
 
-from planner.config import SLOTS_BY_PACE
 from planner.models import SelectionResult
 from planner.orchestrator.formatting import candidate_row, category_list, date_label
 from planner.orchestrator.itinerary import PlanContext
 from planner.orchestrator.plan_updates import day_on, selected_titles
 from planner.orchestrator.prompts import select_prompt
-from planner.orchestrator.selection import check_selection, greedy_selection
+from planner.orchestrator.selection import check_selection, greedy_selection, stop_limit
 from planner.orchestrator.state import call_model
 
 NO_VALID_PICK = "none of the picked ids are in the candidate list"
@@ -102,7 +101,8 @@ def select_into_slots(state, runtime: Runtime):
         detail = {"kept": len(selection["picks"]), "gone": len(selection["gone"])}
         services.log.add("select_into_slots", "code", "ok", "Kept the current picks for " + date_label(plan_date), detail)
         return {"selection": selection}
-    slot_limit = SLOTS_BY_PACE[state["constraints"].pace]
+    constraints = state["constraints"]
+    slot_limit = stop_limit(constraints.pace, constraints.windows[plan_date])
     picks, alternatives = model_selection(state, services, plan_date, candidates, slot_limit)
     source = "model"
     if picks is None:

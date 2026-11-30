@@ -2,7 +2,7 @@ import datetime
 
 from langgraph.runtime import Runtime
 
-from planner.config import MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT, SLOTS_BY_PACE
+from planner.config import FREE_STRETCH_MIN, MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT
 from planner.orchestrator.formatting import (
     MOSTLY_FREE_SHARE,
     activity_key,
@@ -20,12 +20,14 @@ from planner.orchestrator.itinerary import (
 from planner.orchestrator.optimizer import (
     AUDIENCE_SPECIFIC_CATEGORIES,
     allocate,
+    best_of,
     day_options,
     substitutions,
+    topped_up_options,
 )
 from planner.orchestrator.plan_updates import day_on, with_day
 from planner.orchestrator.scheduler import Placed, insert, schedule, timeline_still_fits
-from planner.orchestrator.selection import relax_suggestions
+from planner.orchestrator.selection import relax_suggestions, stop_limit
 
 
 def candidates_in_order(candidate_ids, candidates_by_id):
@@ -203,6 +205,21 @@ def mostly_free(timeline, window):
     return busy_minutes * MOSTLY_FREE_SHARE < window.end_min - window.start_min
 
 
+def longest_free_stretch(timeline, window):
+    ordered = sorted(timeline, key=lambda placed: placed.start_min)
+    longest = 0
+    free_from = window.start_min
+    for placed in ordered:
+        longest = max(longest, placed.start_min - free_from)
+        free_from = max(free_from, placed.end_min)
+    return max(longest, window.end_min - free_from)
+
+
+def leaves_time_free(timeline, window):
+    """Whether the day is mostly free or has a long stretch with nothing planned, such as an empty evening."""
+    return mostly_free(timeline, window) or longest_free_stretch(timeline, window) >= FREE_STRETCH_MIN
+
+
 def kept_day(services, selection, candidates, day_context):
     """The day as the user left it: kept picks at their times when they still fit, and a replacement for each pick that is gone or no longer fits."""
     candidates_by_id = {}
@@ -226,14 +243,6 @@ def kept_day(services, selection, candidates, day_context):
     return timeline
 
 
-def best_option(options):
-    best = options[0]
-    for option in options:
-        if option.value > best.value:
-            best = option
-    return best
-
-
 def cheapest_cents(options):
     cheapest = options[0].cost_cents
     for option in options:
@@ -251,7 +260,8 @@ def schedule_and_validate(state, runtime: Runtime):
     day_context = context.day_context(plan_date)
     selection = state["selection"]
     gone = selection.get("gone", [])
-    pace_limit = SLOTS_BY_PACE[constraints.pace]
+    window = constraints.windows[plan_date]
+    pace_limit = stop_limit(constraints.pace, window)
     slot_limit = min(pace_limit, max(1, len(selection["picks"]) + len(gone)))
     must_do = must_do_ids(constraints, candidates)
     kept = None
@@ -259,11 +269,10 @@ def schedule_and_validate(state, runtime: Runtime):
         kept = kept_day(services, selection, candidates, day_context)
     preferred = constraints.prefer_categories
     options = day_options(candidates, selection["picks"], selection["alternatives"], slot_limit, state["day_cap"], day_context, must_do, kept, preferred)
-    window = constraints.windows[plan_date]
-    if slot_limit < pace_limit and mostly_free(best_option(options).timeline, window):
-        options = day_options(candidates, selection["picks"], selection["alternatives"], pace_limit, state["day_cap"], day_context, must_do, kept, preferred)
+    if kept is None and slot_limit < pace_limit and leaves_time_free(best_of(options).timeline, window):
+        options = topped_up_options(options, candidates, selection["picks"], selection["alternatives"], pace_limit, state["day_cap"], day_context, must_do, preferred)
         detail = {"date": plan_date.isoformat(), "picked": len(selection["picks"]), "slot_limit": pace_limit}
-        services.log.add("schedule_and_validate", "code", "ok", "Looked for more stops because the picks left most of " + date_label(plan_date) + " free", detail)
+        services.log.add("schedule_and_validate", "code", "ok", "Looked for more stops because the picks left hours of " + date_label(plan_date) + " free", detail)
     detail = {
         "date": plan_date.isoformat(),
         "feasible_plans": len(options),

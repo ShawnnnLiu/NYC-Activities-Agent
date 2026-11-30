@@ -147,7 +147,8 @@ def test_picks_that_leave_the_day_mostly_free_are_topped_up(store):
     labels = []
     for event in result["events"]:
         labels.append(event.label)
-    assert "Looked for more stops because the picks left most of Sat, Dec 5 free" in labels
+    assert "Looked for more stops because the picks left hours of Sat, Dec 5 free" in labels
+    assert ids["gallery_talk"] in [slot.selected for slot in saturday.slots]
     assert "to fill more of your free time on Sat, Dec 5." in model.last_prompt("ReplyText")
 
 

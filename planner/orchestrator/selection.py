@@ -1,7 +1,10 @@
 from planner.config import (
     MAX_PICKS_PER_CATEGORY,
+    MAX_STOPS_PER_DAY,
+    MINUTES_PER_STOP_BY_PACE,
     PROMPT_CANDIDATES,
     PROMPT_CANDIDATES_PER_CATEGORY,
+    SLOTS_BY_PACE,
 )
 from planner.budget import caps_for, committed_cents
 from planner.models import Relaxation
@@ -42,6 +45,12 @@ def day_budget(constraints, plan, dates_to_plan, date_index):
         cap = day_cap if cap is None else min(cap, day_cap)
         target = day_cap if target is None else min(target, day_cap)
     return cap, target
+
+
+def stop_limit(pace, window):
+    """How many stops a day may hold: the pace's count, or more when the free window is long enough to need them."""
+    by_time = (window.end_min - window.start_min) // MINUTES_PER_STOP_BY_PACE[pace]
+    return min(MAX_STOPS_PER_DAY, max(SLOTS_BY_PACE[pace], by_time))
 
 
 def within_cap(candidate, cap):
