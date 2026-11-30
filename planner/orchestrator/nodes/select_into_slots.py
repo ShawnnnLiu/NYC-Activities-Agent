@@ -60,10 +60,39 @@ def model_selection(state, services, plan_date, candidates, slot_limit):
     return None, None
 
 
+def kept_selection(previous_day, candidates):
+    """The current picks that are still available, with their times, and the ones that are gone."""
+    available = set()
+    for candidate in candidates:
+        available.add(candidate.candidate_id)
+    picks = []
+    gone = []
+    alternatives = {}
+    times = {}
+    for slot in previous_day.slots:
+        still_listed = []
+        for option in slot.options:
+            if option.candidate_id == slot.selected:
+                times[slot.selected] = (option.start_min, option.end_min)
+            elif option.candidate_id in available:
+                still_listed.append(option.candidate_id)
+        alternatives[slot.selected] = still_listed
+        if slot.selected in available:
+            picks.append(slot.selected)
+        else:
+            gone.append(slot.selected)
+    return {"picks": picks, "alternatives": alternatives, "source": "kept", "gone": gone, "times": times}
+
+
 def select_into_slots(state, runtime: Runtime):
     services = runtime.context
     plan_date = state["dates_to_plan"][state["date_index"]]
     candidates = state["candidates"][plan_date.isoformat()]
+    if plan_date in state.get("recheck_dates", []):
+        selection = kept_selection(day_on(state["previous_plan"], plan_date), candidates)
+        detail = {"kept": len(selection["picks"]), "gone": len(selection["gone"])}
+        services.log.add("select_into_slots", "code", "ok", "Kept the current picks for " + date_label(plan_date), detail)
+        return {"selection": selection}
     slot_limit = SLOTS_BY_PACE[state["constraints"].pace]
     picks, alternatives = model_selection(state, services, plan_date, candidates, slot_limit)
     source = "model"

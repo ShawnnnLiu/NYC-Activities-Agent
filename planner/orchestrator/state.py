@@ -23,7 +23,8 @@ class TurnState(TypedDict, total=False):
     date_index: int
     instruction: str | None
     previous_plan: Plan | None
-    refresh: bool
+    refresh_dates: list[datetime.date]
+    recheck_dates: list[datetime.date]
     day_cap: int | None
     day_target: int | None
     retrieved_count: int

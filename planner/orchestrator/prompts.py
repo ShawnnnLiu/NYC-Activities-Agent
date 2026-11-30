@@ -31,10 +31,10 @@ safety:
 - "unsafe": asks for help with something harmful or illegal.
 
 route:
-- "plan": asks for a plan, gives or changes planning details (dates, free hours, starting point, budget, discount cards such as a student ID, interests, pace), or asks to change the current plan.
-- "question": asks about the current plan or an activity in it without asking for any change.
+- "plan": asks for a plan, gives or changes planning details (dates, free hours, starting point, budget, discount cards such as a student ID, interests, pace), asks to change the current plan, or asks to refresh or check the latest listings or prices.
+- "question": asks about the current plan or an activity in it without asking for any change or for the latest listings or prices.
 - "out_of_scope": anything else, including asking to book, buy, or reserve, and places outside Manhattan and Brooklyn.
-The hardest boundary: "Why is the market on Saturday?" is "question", but "Swap the market on Saturday for something indoors" is "plan".
+The hardest boundary: "Why is the market on Saturday?" is "question", but "Swap the market on Saturday for something indoors" is "plan". "What does Sunday cost?" is "question", but "Refresh Sunday's prices" is "plan".
 
 Write a one-sentence reason first, then the labels.
 
@@ -64,7 +64,7 @@ Read only the latest message. Return null for every field it does not mention.
 - interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art".
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.
-- refresh_listings: true only when the user asks for the latest or refreshed listings or prices, otherwise null.
+- refresh: only when the user asks for the latest or refreshed listings or prices, otherwise null. "dates" lists the ISO dates to refresh, or is empty for every planned date. Asking to refresh a date does not change the dates field: leave dates null unless the user also adds, replaces, or drops a date.
 - change: only when a plan exists and the user asks to change it. "dates" lists the ISO dates it applies to, or is empty for every planned date. "instruction" is the change in the user's words.
 
 Details already known from earlier turns:
