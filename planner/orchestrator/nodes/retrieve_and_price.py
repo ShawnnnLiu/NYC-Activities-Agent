@@ -16,7 +16,7 @@ from planner.orchestrator.selection import (
     prompt_candidates,
     relax_suggestions,
 )
-from planner.tools.price_items import price_items
+from planner.tools.price_items import price_items, prices_by_start
 from planner.tools.search_events import search_events
 
 logger = logging.getLogger(__name__)
@@ -70,12 +70,14 @@ def priced(services, candidates, plan_date, constraints):
     for candidate in candidates:
         candidate_ids.append(candidate.candidate_id)
     prices = price_items(services.connection, candidate_ids, plan_date, constraints.eligibility, constraints.party_size)
+    timed = prices_by_start(services.connection, candidate_ids, plan_date, constraints.eligibility, constraints.party_size)
     priced_candidates = []
     counts = {"verified": 0, "estimated": 0, "range": 0, "unknown": 0}
     for candidate in candidates:
         price = prices[candidate.candidate_id]
         counts[price.status] = counts[price.status] + 1
-        priced_candidates.append(candidate.model_copy(update={"price": price}))
+        update = {"price": price, "prices_by_start": timed.get(candidate.candidate_id, [])}
+        priced_candidates.append(candidate.model_copy(update=update))
     detail = {"priced": len(candidates), "party_size": constraints.party_size, **counts}
     services.log.add("retrieve_and_price", "tool", "ok", "Priced " + str(len(candidates)) + " candidates for " + party_text(constraints.party_size), detail, tool="price_items", started=started)
     return priced_candidates

@@ -10,7 +10,7 @@ import json
 
 from planner import config
 from planner.budget import money
-from planner.models import AppliedRule, PotentialRule, Price
+from planner.models import MINUTES_IN_TWO_DAYS, AppliedRule, PotentialRule, Price, TimedPrice
 
 WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 EVIDENCE_NOTES = {
@@ -278,6 +278,40 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
         verified_at=verified_at,
         conditions=conditions,
     )
+
+
+def deal_time_edges(connection, venue_id, plan_date):
+    edges = {0, MINUTES_IN_TWO_DAYS}
+    rows = connection.execute("SELECT * FROM discount_rules WHERE venue_id = ? AND start_min IS NOT NULL", (venue_id,)).fetchall()
+    for rule in rows:
+        if rule_applies_on(rule, plan_date) and rule["start_min"] < rule["end_min"]:
+            edges.add(rule["start_min"])
+            edges.add(rule["end_min"])
+    return sorted(edges)
+
+
+def venue_prices_by_start(connection, venue_id, plan_date, eligibility, quantity, today):
+    edges = deal_time_edges(connection, venue_id, plan_date)
+    if len(edges) == 2:
+        return []
+    timed = []
+    for index in range(len(edges) - 1):
+        start_min = edges[index]
+        price = venue_price(connection, venue_id, plan_date, eligibility, quantity, start_min, today)
+        timed.append(TimedPrice(start_min=start_min, end_min=edges[index + 1], price=price))
+    return timed
+
+
+def prices_by_start(connection, candidate_ids, plan_date, eligibility=(), party_size=1):
+    today = config.today()
+    timed = {}
+    for candidate_id in candidate_ids:
+        kind, number = candidate_id.split(":", 1)
+        if kind == "ven":
+            ranges = venue_prices_by_start(connection, int(number), plan_date, eligibility, party_size, today)
+            if ranges:
+                timed[candidate_id] = ranges
+    return timed
 
 
 def price_items(connection, candidate_ids, plan_date=None, eligibility=(), party_size=1, start_mins=None):

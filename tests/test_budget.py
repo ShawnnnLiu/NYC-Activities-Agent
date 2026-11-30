@@ -355,3 +355,63 @@ def test_restating_the_same_amount_keeps_how_it_was_read(store):
     result = run_turn(connection, session_id, "still $50, and a relaxed pace", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=50, pace="relaxed")), no_embedding)
     assert result["outcome"] in ("valid_plan", "partial_plan")
     assert result["constraints"].budget_scope == "per_person"
+
+
+def friday_evening_model(ids, **values):
+    friday = {"iso": "2026-12-11", "weekday": "friday", "phrase": "Friday"}
+    extracted = patch(dates=[friday], window={"start": "17:00", "end": "22:00"}, start_location="chelsea", budget_usd=None, budget_no_limit=True)
+    extracted.update(values)
+    pick = {"reason": "An evening at the Whitney.", "slots": [{"pick": ids["whitney"], "alternatives": [ids["moma"]]}]}
+    return FakeModel({"GuardResult": PLAN_GUARD, "ConstraintsPatch": extracted, "SelectionResult": pick, "ReplyText": {"reply": "Here is your Friday evening."}})
+
+
+def selected_whitney(plan, ids):
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id == ids["whitney"] and slot.selected == ids["whitney"]:
+                    return option
+    return None
+
+
+def test_a_visit_scheduled_inside_a_friday_night_deal_gets_the_deal(curated):
+    connection, ids = curated
+    session_id = create_session(connection)
+    result = run_turn(connection, session_id, "Friday 5 to 10 pm from Chelsea, no limit", friday_evening_model(ids), no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney.start_min >= 17 * 60
+    assert whitney.price.potential_rule.label == "Free Friday Nights"
+    assert whitney.price.potential_final_cents == 0
+    assert whitney.price.planning_cents == 3000
+    assert not any("Free Friday Nights" in condition for condition in whitney.price.conditions)
+    assert result["plan"].budget.potential_savings_cents == 3000
+
+
+def test_a_visit_scheduled_before_the_deal_starts_keeps_it_as_a_condition(curated):
+    connection, ids = curated
+    session_id = create_session(connection)
+    model = friday_evening_model(ids, window={"start": "10:00", "end": "22:00"})
+    result = run_turn(connection, session_id, "Friday 10 am to 10 pm from Chelsea, no limit", model, no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney.start_min < 17 * 60
+    assert whitney.price.potential_rule is None
+    assert any("Free Friday Nights" in condition for condition in whitney.price.conditions)
+    assert result["plan"].budget.potential_savings_cents == 0
+
+
+def test_a_deal_that_needs_no_ticket_lowers_the_counted_cost_only_inside_its_hours(curated):
+    connection, ids = curated
+    whitney_id = int(ids["whitney"].split(":")[1])
+    connection.execute(
+        "INSERT INTO discount_rules (venue_id, program, label, price_type, weekdays, start_min, end_min, source_url, verified_at) "
+        "VALUES (?, 'late_hours', 'Free late hours', 'free', '[4]', 1140, 1320, 'https://example.org', '2026-11-30')",
+        (whitney_id,),
+    )
+    connection.commit()
+    late = run_turn(connection, create_session(connection), "Friday 7 to 10 pm", friday_evening_model(ids, window={"start": "19:00", "end": "22:00"}), no_embedding, live=None)
+    whitney = selected_whitney(late["plan"], ids)
+    assert whitney.price.applied_rule.label == "Free late hours"
+    assert whitney.price.planning_cents == 0
+    assert late["plan"].budget.admissions_cents == 0
+    early = run_turn(connection, create_session(connection), "Friday 5 to 10 pm", friday_evening_model(ids), no_embedding, live=None)
+    assert selected_whitney(early["plan"], ids).price.planning_cents == 3000

@@ -16,11 +16,11 @@ from planner.orchestrator.itinerary import (
 )
 from planner.orchestrator.plan_updates import day_on, with_day
 from planner.orchestrator.scheduler import (
-    Placed,
     day_cost_cents,
     day_legs,
     insert,
     admission_cents,
+    placed_at,
     schedule,
     timeline_still_fits,
 )
@@ -115,7 +115,7 @@ def kept_timeline(picks, times, day_context):
     timeline = []
     for candidate in picks:
         start_min, end_min = times[candidate.candidate_id]
-        timeline.append(Placed(candidate, start_min, end_min))
+        timeline.append(placed_at(candidate, start_min, end_min))
     if timeline_still_fits(timeline, day_context):
         return timeline
     return None

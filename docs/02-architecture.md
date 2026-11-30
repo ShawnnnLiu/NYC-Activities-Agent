@@ -218,7 +218,7 @@ These rules apply across every module, and breaking any of them causes subtle bu
 | Time of day | Minutes from 00:00 of the plan date. A value of 1440 or more is after midnight, so 01:30 the next morning is 1530. |
 | Dates | ISO `YYYY-MM-DD` strings. |
 | Today | Read from `config.today()` only, which honors `PLANNER_TODAY`. No node calls the clock directly. |
-| Candidate ids | `evt:<id>` for an event and `ven:<id>` for a venue visit. A time-bound deal on a venue is `ven:<id>@<rule id>`. |
+| Candidate ids | `evt:<id>` for an event and `ven:<id>` for a venue visit. A time-bound deal changes a venue's price by start time instead of adding a candidate. |
 | Model output | Always structured JSON against a schema, validated before use. The model returns ids, never prices or times. |
 | Tool results | Tools never raise into the orchestrator. They return an envelope with `ok`, `data`, and `error`. |
 | State writes | Session state is saved once, after the turn succeeds. A failed turn leaves the stored state unchanged. |

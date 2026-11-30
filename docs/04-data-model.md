@@ -364,11 +364,12 @@ One row of the candidate list for a date.
 | Field | Notes |
 |---|---|
 | `kind` | `fixed` or `open`. A drop-in event is `open`. |
-| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours or the drop-in event's span on that date, clipped to the free window. For a time-bound deal, the deal's window. |
+| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours or the drop-in event's span on that date, clipped to the free window. |
 | `duration_min` | For `fixed`, end minus start. For `open`, the visit length. |
 | `score` | Cosine similarity to the closest interest, 0 when the user gave no interests |
 | `closest_interest` | The interest the item scored highest against, null when the user gave no interests. It is not evidence that the item matches, see [05](05-tools.md#2-search_events). |
-| `price` | The object in 3.4 |
+| `price` | The object in 3.4, for a visit whose start time is not known yet |
+| `prices_by_start` | For a venue with a time-bound deal on the date, `{start_min, end_min, price}` for a visit starting in each range. A stop placed at a time takes the price for its start. Empty otherwise. |
 | `image_url` | The item's picture, or null. Each plan option carries it too. |
 
 ### 3.4 Price

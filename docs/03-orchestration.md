@@ -209,7 +209,7 @@ Steps:
 1. Call `search_events` with the date, the free window, the start location, the remaining budget, the interests, the age band, and the ids to exclude.
 2. If fewer than 12 candidates come back, call `live_search` once for that date and merge the results.
 3. Call `price_items` for the candidates.
-   Venues with a time-bound deal are expanded into one extra candidate per deal.
+   Venues with a time-bound deal also get their price for each range of start times (`prices_by_start`), and each stop takes the price for its scheduled start.
 4. Drop candidates whose final price is above the day cap.
 5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
 6. Save the list to `candidates[date]`.
