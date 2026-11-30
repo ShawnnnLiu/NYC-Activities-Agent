@@ -60,7 +60,7 @@ A date holds a few hundred rows at most, so this costs nothing measurable.
 | Date | Events on that plan date. Visitable venues with hours on that weekday. |
 | Hours | A fixed event must start and end inside the window. A drop-in event's span or a venue's hours, clipped to the window, must leave room for the visit length. |
 | Area | The item's neighborhood is within 60 transit minutes of the start. Every neighborhood in the store is in Manhattan or Brooklyn. |
-| Price | The list price is at or under the cap. Unknown prices pass this filter and are handled in pricing. |
+| Price | The list price, or for a venue the lowest price any of its discounts gives on the date, is at or under the cap. Unknown prices pass this filter and are handled in pricing, which applies only the discounts the user holds. |
 | Age | The item's minimum age is at most the youngest age in the band: 0 for `under_18`, 18 for `18_to_20`, 21 for `21_plus`. An item with a minimum age is excluded when the band is unknown. |
 | Nightlife | The `nightlife` category is excluded unless requested |
 | Exclusions | Not in `exclude_ids` |

@@ -286,6 +286,20 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
     )
 
 
+def lowest_venue_price(connection, venue_id, list_cents, plan_date):
+    if list_cents is None:
+        return None
+    lowest = list_cents
+    rows = connection.execute("SELECT * FROM discount_rules WHERE venue_id = ?", (venue_id,)).fetchall()
+    for rule in rows:
+        if not rule_applies_on(rule, plan_date):
+            continue
+        amount = rule_amount(rule, list_cents)
+        if amount is not None and amount < lowest:
+            lowest = amount
+    return lowest
+
+
 def deal_time_edges(connection, venue_id, plan_date):
     edges = {0, MINUTES_IN_TWO_DAYS}
     rows = connection.execute("SELECT * FROM discount_rules WHERE venue_id = ? AND start_min IS NOT NULL", (venue_id,)).fetchall()

@@ -424,3 +424,16 @@ def test_a_deal_that_needs_no_ticket_lowers_the_counted_cost_only_inside_its_hou
     assert late["plan"].budget.admissions_cents == 0
     early = run_turn(connection, create_session(connection), "Friday 5 to 10 pm", friday_evening_model(ids), no_embedding, live=None)
     assert selected_whitney(early["plan"], ids).price.planning_cents == 3000
+
+
+def test_a_discount_the_user_holds_brings_a_venue_with_a_higher_list_price_into_the_plan(curated):
+    connection, ids = curated
+    tuesday = {"iso": "2026-12-08", "weekday": "tuesday", "phrase": "Tuesday"}
+    extracted = patch(dates=[tuesday], window={"start": "10:00", "end": "17:00"}, start_location="upper west side", budget_usd=25, eligibility=["student"])
+    pick = {"reason": "The Met.", "slots": [{"pick": ids["met-fifth-avenue"], "alternatives": []}]}
+    model = FakeModel({"GuardResult": PLAN_GUARD, "ConstraintsPatch": extracted, "SelectionResult": pick, "ReplyText": {"reply": "ok"}})
+    result = run_turn(connection, create_session(connection), "Tuesday, $25, I'm a student", model, no_embedding, live=None)
+    met = option_in(result["plan"], ids["met-fifth-avenue"])
+    assert met is not None
+    assert met.price.applied_rule.label == "Students"
+    assert result["plan"].budget.total_cents <= 2500
