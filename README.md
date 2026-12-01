@@ -6,8 +6,8 @@ It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 **Status on 2026-11-26:** ingest, retrieval, live lookup, budget-driven planning, and a basic front end are in.
 `planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, together with 7 curated venues whose prices and hours were checked on their own pages.
 `planner/orchestrator` runs one turn as a LangGraph graph: input check, a rewrite of short follow-ups into self-contained requests, constraint extraction, and for each date live lookup, retrieval, pricing, selection, and a search over feasible day plans, then a step that splits the budget across the dates, followed by the reply.
-While planning, the agent fetches current NYC Parks and permitted-event listings and confirms curated venue prices on the venues' own pages, with the source URL and retrieval time shown for each, as described in [docs/06](docs/06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26).
-The front end is a chat beside the plan, with three choices per time slot that switch without a model call, and a budget panel that says how sure the totals are.
+While planning, the agent fetches current NYC Parks and permitted-event listings and confirms curated venue prices on the venues' own pages, as described in [docs/06](docs/06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26). The itinerary shows pricing sources and freshness when available.
+The React front end shows guest chat beside a day-by-day itinerary and a budget panel. It includes optional initial trip presets, a read-only Trip context, and execution records after each reply. Available alternatives switch without a model call.
 [data/README.md](data/README.md) describes the data and how thin it still is: only 13 events say they are free and 7 venues have sourced prices, so most event prices are unknown.
 
 Not built yet: `check_plan` as a separate tool, profiles, the model-based repair attempt, the streamed step log, and accessibility needs such as step-free routes.
@@ -28,6 +28,7 @@ Until the travel table exists, every leg is an estimate from the distance betwee
 ## Running the agent on your computer
 
 You need Python 3.11 or newer (tested on 3.12) and your own Gemini API key.
+The React build also requires npm and Node.js 22.12 or newer in the 22.x series, or Node.js 24 or newer.
 "Runs locally" means the app server, the browser page, and the SQLite store are on your computer.
 Gemini and the live sources are still reached over the internet, so this is not offline inference.
 
@@ -38,6 +39,8 @@ Keep it in your own `.env` file, which Git ignores, and never put it in the fron
 
 **2. Install, configure, load, and start.**
 
+Run these commands from the repository root. Use the virtual environment's Python for the other Python commands below.
+
 Windows PowerShell:
 
 ```powershell
@@ -46,6 +49,8 @@ py -m venv .venv
 Copy-Item .env.example .env
 # Open .env and set your own GEMINI_API_KEY.
 .\.venv\Scripts\python.exe -m planner.ingest.load
+npm --prefix frontend ci
+npm --prefix frontend run build
 .\.venv\Scripts\python.exe -m planner.server
 ```
 
@@ -57,10 +62,12 @@ python3 -m venv .venv
 cp .env.example .env
 # Open .env and set your own GEMINI_API_KEY.
 .venv/bin/python -m planner.ingest.load
+npm --prefix frontend ci
+npm --prefix frontend run build
 .venv/bin/python -m planner.server
 ```
 
-Then open http://127.0.0.1:8000. For the React workspace, follow the [frontend build and development instructions](frontend/README.md). FastAPI serves the original planner at `/` when the React build is absent, and at `/legacy/` when the build is present.
+Then open http://127.0.0.1:8000/ for the React workspace. The original frontend is at http://127.0.0.1:8000/legacy/ and also serves `/` if FastAPI starts without a React build. See the [frontend README](frontend/README.md) for Vite development, proxy settings, and troubleshooting.
 The load step builds `data/planner.db` from the staged files in the repository in about a second, and needs no key and no network.
 `requirements.txt` includes `tzdata`, because Windows has no built-in time zone database for `America/New_York`.
 
@@ -124,7 +131,7 @@ uvx ruff@0.17.6 check .
 | [04 Data model](docs/04-data-model.md) | SQLite tables and the JSON contracts (constraints, candidates, prices, plan) | Anything that reads or writes state |
 | [05 Tools](docs/05-tools.md) | Contracts for the six tools | Tools, orchestration |
 | [06 Data pipeline](docs/06-data-pipeline.md) | Sources and their checked status, ingest, normalization, curated files | Data collection |
-| [07 Front end and API](docs/07-frontend-and-api.md) | HTTP endpoints, the event stream, the screen layout and its states | Front end, server |
+| [07 Front end and API](docs/07-frontend-and-api.md) | HTTP endpoints, execution records, the screen layout and its states | Front end, server |
 | [08 Guardrails and threat model](docs/08-guardrails-and-threat-model.md) | Checks at each stage, threats, failure handling | Guardrails, design doc |
 | [09 Evaluation](docs/09-evaluation.md) | Test set, metrics, baseline, adversarial cases, transcripts | Evaluation |
 | [10 Milestones and open decisions](docs/10-milestones-and-open-decisions.md) | Dates, build order, the calls the team still has to make, risks | Planning |
