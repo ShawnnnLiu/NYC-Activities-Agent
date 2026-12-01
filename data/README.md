@@ -84,6 +84,14 @@ The 2026-11-24 build holds 259 events and 313 venues.
 With a 10:00 to 21:00 window from Midtown, most dates from Nov 24 to Dec 8 have 9 to 16 candidates, about half of them fitness classes, and Saturday Dec 5 has 29.
 After Dec 8 the Parks feed has not published yet, so those dates have almost nothing.
 
+## Embeddings
+
+- Model: `gemini-embedding-2` at 768 dimensions.
+- Documents are embedded as `title: {title} | text: {category}. {tags}. {description}`.
+- Queries must be embedded as `task: search result | query: {query}`, through `planner.embeddings.embed_queries`, or the scores are not comparable.
+- Both formats follow Google's guidance for retrieval with this model.
+- The store keeps each query vector in `embedding_cache`, so a repeated interest costs no API call.
+
 ## Travel times
 
 `curated/travel_times.csv` holds a transit time for every ordered pair of the 33 neighborhoods, by day and late at night, 2,112 rows.
@@ -94,14 +102,6 @@ After Dec 8 the Parks feed has not published yet, so those dates have almost not
 - A plain scale on the ride time was tried first and was worse than no calibration, 7.8 minutes on average and 18 at most: short trips take longer than their distance suggests because of the walk to and from stations, and long trips are faster because of express trains.
 - Every row is still an estimate, and `get_travel` marks it as one.
 - To refit, add routes to `curated/travel_checks.csv` and run `python -m planner.ingest.travel_table`, then `python -m planner.ingest.load`.
-
-## Embeddings
-
-- Model: `gemini-embedding-2` at 768 dimensions.
-- Documents are embedded as `title: {title} | text: {category}. {tags}. {description}`.
-- Queries must be embedded as `task: search result | query: {query}`, through `planner.embeddings.embed_queries`, or the scores are not comparable.
-- Both formats follow Google's guidance for retrieval with this model.
-- The store keeps each query vector in `embedding_cache`, so a repeated interest costs no API call.
 
 ## Known gaps
 
