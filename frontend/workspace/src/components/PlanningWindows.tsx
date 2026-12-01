@@ -122,7 +122,7 @@ function TripSummary({ constraints, preferences }: { constraints: Constraints | 
   if (!details.length && !preferences.length) return null;
 
   return (
-    <div className="trip-summary" aria-label="Current trip details">
+    <div className="trip-summary" aria-label="Trip context summary">
       <LocateFixed size={16} aria-hidden="true" />
       <div>
         {details.length > 0 && <p>{details.join(" · ")}</p>}

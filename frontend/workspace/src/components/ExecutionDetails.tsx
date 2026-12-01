@@ -16,7 +16,7 @@ function eventKind(kind: string) {
 function eventStatus({ status, label }: StepEvent) {
   const retry = /\bretry(?:ing)?\b/i.test(label);
   switch (status) {
-    case "ok": return retry ? "Retry succeeded" : "Completed";
+    case "ok": return retry ? "Successful retry" : "Successful";
     case "failed": return retry ? "Retry failed" : "Failed";
     case "skipped": return retry ? "Retry skipped" : "Skipped";
     case "retry": return "Retry";

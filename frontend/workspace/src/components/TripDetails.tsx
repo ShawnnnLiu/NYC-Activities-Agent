@@ -63,7 +63,7 @@ export function TripDetails({ id, open, constraints, preferences, request }: {
       {rows.length ? <>
         <p className="trip-details-note">These are the planner’s current settings and may include defaults. To change them, message the assistant.</p>
         <dl>{rows.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      </> : <p className="trip-details-note">The assistant hasn’t returned trip details yet.</p>}
+      </> : <p className="trip-details-note">The assistant hasn’t returned any trip context yet.</p>}
       {request && <details className="original-trip-request">
         <summary>Original trip request</summary>
         <p>{request}</p>
