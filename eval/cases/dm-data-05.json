@@ -1,0 +1,23 @@
+{
+  "id": "dm-data-05",
+  "group": "single_day",
+  "why": "Edge: the 9/11 Museum is offered on a December Tuesday, its usual closed day, because the store holds the dated exception.",
+  "today": "2026-12-01",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Tuesday Dec 8, 10am to 4pm from the Financial District, $50. I like history museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "candidates_include": [
+          "911-museum"
+        ]
+      }
+    }
+  ]
+}

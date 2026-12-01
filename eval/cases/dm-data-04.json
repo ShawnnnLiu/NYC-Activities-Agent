@@ -1,0 +1,19 @@
+{
+  "id": "dm-data-04",
+  "group": "single_day",
+  "why": "Edge: a price that changes by day uses that day's rule (Wollman Off-Peak, rental included).",
+  "today": "2026-12-01",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Tuesday Jan 12, 10am to 2pm from Midtown, $50. Ice skating at Wollman Rink in Central Park."
+      ],
+      "expect": {
+        "venue_price": {
+          "wollman-rink": 2800
+        }
+      }
+    }
+  ]
+}

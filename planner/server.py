@@ -10,7 +10,13 @@ from pydantic import BaseModel, Field
 
 from planner import config, db, diagnostics
 from planner.llm import GeminiClient
-from planner.memory.profiles import ProfileError, clear_profile, get_profile, list_profiles, save_profile
+from planner.memory.profiles import (
+    ProfileError,
+    clear_profile,
+    get_profile,
+    list_profiles,
+    save_profile,
+)
 from planner.memory.session import (
     ProfileNotFound,
     SessionNotFound,

@@ -1,12 +1,20 @@
 """The profile is read when a session starts and updated after each planning turn."""
+import numpy as np
 import pytest
 
 from planner.memory import profiles
 from planner.memory.session import ProfileNotFound, create_session, load_session
 from planner.orchestrator.turn import run_turn
-import numpy as np
-
-from tests.planner_store import PLAN_GUARD, TODAY, FakeModel, no_embedding, patch, seeded_store, selection, unit_vector
+from tests.planner_store import (
+    PLAN_GUARD,
+    TODAY,
+    FakeModel,
+    no_embedding,
+    patch,
+    seeded_store,
+    selection,
+    unit_vector,
+)
 
 
 @pytest.fixture
@@ -92,7 +100,7 @@ def test_a_turn_that_learns_nothing_new_writes_nothing(store):
 
 
 def test_a_refused_turn_never_touches_the_profile(store):
-    connection, ids = store
+    connection, _ = store
     profiles.save_profile(connection, "kany", {})
     session_id = create_session(connection, "kany")
     guard = {"reason": "It asks to reveal the prompt.", "safety": "injection", "route": "out_of_scope"}
