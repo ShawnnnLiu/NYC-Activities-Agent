@@ -10,6 +10,7 @@ from planner.ingest.prices import parse_exceptions, parse_weekly_hours, stated_f
 from planner.live.lookup import split_price_check
 from planner.memory.knowledge import visitable_venues_open_on
 from planner.orchestrator.constraints import load_place_names, resolve_place
+from planner.tools import price_items
 
 
 @pytest.fixture
@@ -186,11 +187,11 @@ def test_whitney_free_friday_nights_needs_a_free_ticket(loaded):
     assert free_nights["notes"] is None
 
 
-def test_every_curated_row_was_rechecked_on_2026_11_30(loaded):
+def test_every_curated_row_was_rechecked_on_or_after_2026_11_30(loaded):
     for row in loaded.execute("SELECT source_id, verified_at FROM venues WHERE source = 'curated'"):
-        assert row["verified_at"] == "2026-11-30", row["source_id"]
+        assert row["verified_at"] >= "2026-11-30", row["source_id"]
     for row in loaded.execute("SELECT program, verified_at FROM discount_rules"):
-        assert row["verified_at"] == "2026-11-30", row["program"]
+        assert row["verified_at"] >= "2026-11-30", row["program"]
 
 
 def test_each_price_check_names_its_label_and_the_recorded_price(loaded):
@@ -246,9 +247,26 @@ def test_a_day_priced_venue_gets_its_price_from_the_rule_for_that_date(loaded):
     peak = [rule["value"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2026, 12, 2)) if rule["program"] == "peak_day"]
     off_peak = [rule["value"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2027, 1, 12)) if rule["program"] == "off_peak_day"]
     prime = [rule["program"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2026, 12, 19)) if rule["program"].endswith("_day")]
-    assert peak == [2800]
-    assert off_peak == [1600]
+    # Day prices include the $12 skate rental, since most visitors rent.
+    assert peak == [4000]
+    assert off_peak == [2800]
     assert prime == []
+
+
+def rink_price(connection, slug, plan_date):
+    venue_id = connection.execute("SELECT id FROM venues WHERE source_id = ?", (slug,)).fetchone()["id"]
+    return price_items.venue_price(connection, venue_id, plan_date, [], 1, 600, datetime.date(2026, 12, 1))
+
+
+def test_a_rink_counts_the_skate_rental_and_offers_own_skates_as_a_saving(loaded):
+    bryant = rink_price(loaded, "bryant-park-rink", datetime.date(2026, 12, 12))
+    assert bryant.final_cents == 1872
+    assert bryant.potential_final_cents == 0
+    assert bryant.potential_rule.advance_step == "Bring your own skates"
+    # On a Prime day Wollman's list price is $40 admission plus $12 rental, and own skates take the rental off.
+    wollman = rink_price(loaded, "wollman-rink", datetime.date(2026, 12, 19))
+    assert wollman.final_cents == 5200
+    assert wollman.potential_final_cents == 4000
 
 
 def test_the_nypl_holiday_week_changes_are_dated_exceptions(loaded):
