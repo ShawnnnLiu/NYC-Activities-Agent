@@ -15,6 +15,8 @@ The store's tables are described in [docs/04](../docs/04-data-model.md).
 | `curated/place_aliases.csv` | Neighborhood names and landmarks that users type, each mapped to a neighborhood |
 | `curated/venues.csv` | Visitable venues checked on their own pages: price, price basis, fees, the text the live check looks for, hours, and the dates those hours hold |
 | `curated/discount_rules.csv` | Student, senior, resident, and free-hours rules for those venues, each with its conditions and source |
+| `curated/travel_checks.csv` | Transit times checked by hand for sample neighborhood pairs, read from a trip planner. `planner.ingest.travel_table` fits its estimate to them. |
+| `curated/travel_times.csv` | Built by `python -m planner.ingest.travel_table` once at least 10 checks exist, and loaded into `travel_times`. Not written yet. |
 | `reference/community_districts.geojson` | NYC community district boundaries with water areas included, from NYC Open Data dataset `6ak9-vek3`, plus each district's land centroid from dataset `5crt-au7u`. Used to place records by coordinates and to find their borough. |
 | `planner.db` | The store, built from `staging/` and `curated/`. It is not committed, because it can be rebuilt in under a second with no API key. |
 
