@@ -1,4 +1,5 @@
 import argparse
+import logging
 import threading
 from contextlib import asynccontextmanager
 
@@ -7,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from planner import config, db
+from planner import config, db, diagnostics
 from planner.llm import GeminiClient
 from planner.memory.session import (
     SessionNotFound,
@@ -22,6 +23,8 @@ from planner.orchestrator.turn import run_turn
 FRONTEND_DIR = config.REPO_ROOT / "frontend"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+
+logger = logging.getLogger("planner.server")
 
 state = {"llm": None}
 session_locks = {}
@@ -69,6 +72,11 @@ async def lifespan(app):
     db.create_schema(connection)
     connection.close()
     state["llm"] = GeminiClient()
+    health = diagnostics.basic_health()
+    for section in ("database", "gemini"):
+        for key in ("problem", "warning"):
+            if health[section].get(key):
+                logger.warning("%s: %s", section, health[section][key])
     yield
 
 
@@ -77,7 +85,10 @@ app = FastAPI(title="NYC Activities Planner", lifespan=lifespan)
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "today": config.today().isoformat(), "models": {"lite": config.MODEL_LITE, "main": config.MODEL_MAIN}}
+    """Cheap checks of local state. Makes no external calls."""
+    report = diagnostics.basic_health()
+    report["ok"] = report["database"]["ready"] and report["gemini"]["key_configured"]
+    return report
 
 
 @app.post("/api/sessions")
@@ -166,6 +177,8 @@ def parse_arguments():
 
 def main():
     arguments = parse_arguments()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    print(f"Serving the planner at http://{arguments.host}:{arguments.port} (Ctrl+C to stop)")
     uvicorn.run(app, host=arguments.host, port=arguments.port)
 
 

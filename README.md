@@ -5,27 +5,82 @@ It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 
 **Status on 2026-11-24:** ingest, retrieval, a first slice of the orchestration, and a basic front end are in.
 `planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, and `planner/tools/search_events.py` returns the ranked candidates for a date.
-`planner/orchestrator` runs one turn as a LangGraph graph: input check, constraint extraction, and for each date retrieval, selection, and scheduling, followed by the explanation.
+`planner/orchestrator` runs one turn as a LangGraph graph: input check, a rewrite of short follow-ups into self-contained requests, constraint extraction, and for each date retrieval, selection, and scheduling, followed by the reply.
 The front end is a chat beside the plan, with three choices per time slot that switch without a model call.
 [data/README.md](data/README.md) describes the data and how thin it still is.
 
 Not built yet: `check_plan`, `live_search`, discount rules in `price_items`, profiles, the model-based repair attempt, and the streamed step log.
 Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
 
-## Running the agent
+## Running the agent on your computer
+
+You need Python 3.11 or newer (tested on 3.12) and your own Gemini API key.
+"Runs locally" means the app server, the browser page, and the SQLite store are on your computer.
+Gemini and the live sources are still reached over the internet, so this is not offline inference.
+
+**1. Get a Gemini API key.**
+Create one in Google AI Studio at https://aistudio.google.com/apikey.
+No key comes with this repository.
+Keep it in your own `.env` file, which Git ignores, and never put it in the front end, a commit, a screenshot, or a log.
+
+**2. Install, configure, load, and start.**
+
+Windows PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+# Open .env and set your own GEMINI_API_KEY.
+.\.venv\Scripts\python.exe -m planner.ingest.load
+.\.venv\Scripts\python.exe -m planner.server
+```
+
+macOS or Linux:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python -m planner.ingest.load
-export GEMINI_API_KEY="..."
-python -m planner.server
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+# Open .env and set your own GEMINI_API_KEY.
+.venv/bin/python -m planner.ingest.load
+.venv/bin/python -m planner.server
 ```
 
 Then open http://127.0.0.1:8000.
-Set `PLANNER_TODAY=2026-12-01` to pretend it is another day, and `MODEL_LITE` or `MODEL_MAIN` to try other Gemini models.
+The load step builds `data/planner.db` from the staged files in the repository in about a second, and needs no key and no network.
+`requirements.txt` includes `tzdata`, because Windows has no built-in time zone database for `America/New_York`.
 
-To run the tests, which make no API calls:
+**3. Check the setup.**
+
+| Check | Command | Calls Gemini |
+|---|---|---|
+| Local status: Python, store, listings coverage and age, whether a key is set | `python -m planner.doctor` or `GET /api/health` | No |
+| Real generation with both models and a real embedding | `python -m planner.doctor --online` | Yes |
+
+Both report a missing key, an invalid key, a denied permission, an exhausted quota, an unavailable model, and a network failure as separate cases, each with what to do about it.
+The server starts without a key, so the health check still works, and a chat message without a key answers with the setup steps instead of an error.
+
+**Settings.** `.env.example` lists every setting.
+A variable already set in your shell wins over `.env`.
+If both `GOOGLE_API_KEY` and `GEMINI_API_KEY` are set, the Gemini SDK uses `GOOGLE_API_KEY`.
+`MODEL_MAIN` (default `gemini-3.6-flash`) and `MODEL_LITE` (default `gemini-3.5-flash-lite`) must accept `thinking_level` `minimal`.
+Changing `MODEL_EMBED` makes the staged vectors incompatible, and the load refuses them until you rebuild with the refresh command below.
+Set `PLANNER_TODAY=2026-12-01` to pretend it is another day when demoing against the saved listings.
+
+**Refreshing the listings online.**
+The load step only reads what is already staged.
+To download fresh listings, embed any new text (this needs the key), and load them:
+
+```bash
+python -m planner.ingest.run --source all
+python -m planner.ingest.load
+```
+
+On Windows, run the same two modules with `.\.venv\Scripts\python.exe -m ...`.
+The three sources need no credential beyond the Gemini key.
+
+**Tests.** They use fixtures and make no API calls, even when a key is set:
 
 ```bash
 python -m pytest

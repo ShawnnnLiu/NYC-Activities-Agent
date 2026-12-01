@@ -3,6 +3,12 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from planner.env import load_env_file
+
+# Load .env before any setting below is read. Variables already in the environment take precedence.
+if not os.environ.get("PLANNER_SKIP_DOTENV"):
+    load_env_file()
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
@@ -14,8 +20,12 @@ NYC_TIMEZONE = ZoneInfo("America/New_York")
 
 MODEL_EMBED = os.environ.get("MODEL_EMBED", "gemini-embedding-2")
 EMBED_DIMENSIONS = 768
+# Both defaults are stable models that accept thinking_level "minimal": https://ai.google.dev/gemini-api/docs/thinking
 MODEL_LITE = os.environ.get("MODEL_LITE", "gemini-3.5-flash-lite")
-MODEL_MAIN = os.environ.get("MODEL_MAIN", "gemini-3.5-flash")
+MODEL_MAIN = os.environ.get("MODEL_MAIN", "gemini-3.6-flash")
+API_KEY_NAMES = ("GOOGLE_API_KEY", "GEMINI_API_KEY")
+# The listings in the store are considered stale after this many days.
+STALE_LISTINGS_DAYS = 7
 
 MAX_DATES = 3
 MAX_MESSAGE_CHARS = 2000

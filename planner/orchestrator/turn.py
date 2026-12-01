@@ -56,6 +56,7 @@ def run_turn(connection, session_id, message, llm, embed_queries=embeddings.embe
         "history": history_for(connection, session_id),
         "constraints": session["constraints"],
         "plan": session["plan"],
+        "had_plan": session["plan"] is not None,
         "candidates": session["candidates"],
     }
     try:

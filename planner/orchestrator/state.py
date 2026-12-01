@@ -12,6 +12,8 @@ class TurnState(TypedDict, total=False):
     turn_id: str
     today: datetime.date
     message: str
+    request: str
+    had_plan: bool
     history: list[dict]
     constraints: Constraints
     plan: Plan | None
@@ -72,6 +74,7 @@ class Services:
     place_names: dict
     store_coverage: tuple
     model_calls_left: int = config.MODEL_CALLS_PER_TURN
+    last_model_error: str | None = None
 
 
 def call_model(services, node, call_name, label, prompt, schema, tier):
@@ -83,7 +86,8 @@ def call_model(services, node, call_name, label, prompt, schema, tier):
     try:
         result = services.llm.generate(prompt, schema, tier)
     except (ModelCallFailed, ModelOutputInvalid) as error:
-        detail = {"call": call_name, "error": type(error).__name__}
+        services.last_model_error = getattr(error, "code", None)
+        detail = {"call": call_name, "error": type(error).__name__, "code": services.last_model_error}
         services.log.add(node, "model", "failed", label + ": failed", detail, started=started)
         return None
     services.log.add(node, "model", "ok", label, {"call": call_name}, started=started)

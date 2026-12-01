@@ -1,11 +1,13 @@
 import argparse
 import gzip
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
+import requests
 
-from planner import config
+from planner import config, llm
 from planner.embeddings import DOCUMENT_FORMAT
 from planner.ingest import nyc_parks, nyc_permitted_events, wikivoyage
 from planner.ingest.embed import embed_records, load_previous_vectors
@@ -103,14 +105,28 @@ def parse_arguments():
     return arguments
 
 
+def failure_advice(error):
+    if isinstance(error, requests.RequestException):
+        return "The download failed (" + type(error).__name__ + "). Check the internet connection and try again."
+    code = llm.classify(error)
+    if code in llm.ADVICE and code != llm.SERVICE:
+        return "Embedding new text failed. " + llm.ADVICE[code]
+    return type(error).__name__ + ": " + str(error)[:300]
+
+
 def main():
     arguments = parse_arguments()
-    if arguments.source == "all":
-        for source_name in sorted(SOURCES):
-            run_source(source_name)
-    else:
-        run_source(arguments.source, arguments.snapshot)
+    names = sorted(SOURCES) if arguments.source == "all" else [arguments.source]
+    for source_name in names:
+        try:
+            run_source(source_name, arguments.snapshot)
+        except Exception as error:  # noqa: BLE001 - report the cause and keep earlier staged sources
+            print(f"{source_name}: {failure_advice(error)}", file=sys.stderr)
+            print("The staged files for this source were not changed.", file=sys.stderr)
+            return 1
+    print("Staged. Load the new files into the store with: python -m planner.ingest.load")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

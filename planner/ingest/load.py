@@ -2,6 +2,8 @@ import argparse
 import csv
 import json
 import re
+import sqlite3
+import sys
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
@@ -447,13 +449,37 @@ def parse_arguments():
     return parser.parse_args()
 
 
+def store_totals(connection):
+    events = connection.execute("SELECT COUNT(*), MIN(date), MAX(date) FROM events").fetchone()
+    venues = connection.execute("SELECT COUNT(*) FROM venues WHERE visitable = 1").fetchone()[0]
+    return events[0], venues, events[1], events[2]
+
+
 def main():
     arguments = parse_arguments()
-    connection = db.connect(arguments.db)
-    for stats in load_store(connection):
-        print(describe(stats))
-    connection.close()
+    try:
+        arguments.db.parent.mkdir(parents=True, exist_ok=True)
+        connection = db.connect(arguments.db)
+    except (OSError, sqlite3.Error) as error:
+        print(f"Could not open the store at {arguments.db}: {error}", file=sys.stderr)
+        return 1
+    try:
+        for stats in load_store(connection):
+            print(describe(stats))
+        events, venues, first_date, last_date = store_totals(connection)
+    except (OSError, ValueError, KeyError, sqlite3.Error) as error:
+        print(f"Loading failed and the store was left as it was: {type(error).__name__}: {error}", file=sys.stderr)
+        print("If the staged files were embedded with another model, rebuild them with: python -m planner.ingest.run --source all", file=sys.stderr)
+        return 1
+    finally:
+        connection.close()
+    if events + venues == 0:
+        print("Loading finished but the store has no events or venues. Check data/staging.", file=sys.stderr)
+        return 1
+    print(f"Loaded {events} events ({first_date} to {last_date}) and {venues} visitable venues into {arguments.db}.")
+    print("Start the app with: python -m planner.server")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

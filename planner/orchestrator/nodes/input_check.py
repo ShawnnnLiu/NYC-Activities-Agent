@@ -21,7 +21,7 @@ def input_check(state, runtime: Runtime):
     prompt = guard_prompt(message, state["history"], state["plan"] is not None)
     guard = call_model(services, "input_check", "guard_route", "Checked the request", prompt, GuardResult, "lite")
     if guard is None:
-        return {"message": message, "outcome": "error", "reply": templates.ERROR}
+        return {"message": message, "outcome": "error", "reply": templates.model_error(services.last_model_error)}
     detail = {"safety": guard.safety, "route": guard.route}
     services.log.add("input_check", "guardrail", "ok", "Labeled the request as " + guard.route.replace("_", " "), detail)
     return {"message": message, "guard": guard}
@@ -33,9 +33,7 @@ def route(state):
     guard = state["guard"]
     if guard.safety != "ok" or guard.route == "out_of_scope":
         return "refuse"
-    if guard.route == "question":
-        return "answer_question"
-    return "fill_constraints"
+    return "rewrite_request"
 
 
 def refuse(state, runtime: Runtime):
