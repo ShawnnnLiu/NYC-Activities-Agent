@@ -108,6 +108,25 @@ def schedule(picks, day):
     return timeline, unplaced
 
 
+def still_fits_at_its_time(placed, previous, day):
+    candidate = placed.candidate
+    if placed.start_min < arrival_after(previous, candidate, day) + buffer_before(candidate):
+        return False
+    if candidate.kind == "fixed":
+        return placed.start_min == candidate.available.start_min and placed.end_min == candidate.available.end_min
+    return candidate.available.start_min <= placed.start_min and placed.end_min <= candidate.available.end_min
+
+
+def timeline_still_fits(timeline, day):
+    """True when every stop can still happen at its current time with the travel between them."""
+    previous = None
+    for placed in timeline:
+        if not still_fits_at_its_time(placed, previous, day):
+            return False
+        previous = placed
+    return previous is None or previous.end_min <= day.window.end_min
+
+
 def stop_id(placed):
     if placed is None:
         return START

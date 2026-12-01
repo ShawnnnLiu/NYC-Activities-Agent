@@ -9,7 +9,8 @@ It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 The front end is a chat beside the plan, with three choices per time slot that switch without a model call.
 [data/README.md](data/README.md) describes the data and how thin it still is.
 
-Not built yet: `check_plan`, `live_search`, discount rules in `price_items`, profiles, the model-based repair attempt, and the streamed step log.
+Live lookup is in: while planning, the agent fetches current NYC Parks and permitted-event listings and confirms curated venue prices on the venues' own pages, with the source URL and retrieval time shown for each, as described in [docs/06](docs/06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26).
+Not built yet: `check_plan`, discount rules in `price_items`, profiles, the model-based repair attempt, and the streamed step log.
 Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
 
 ## Running the agent on your computer
@@ -79,6 +80,8 @@ python -m planner.ingest.load
 
 On Windows, run the same two modules with `.\.venv\Scripts\python.exe -m ...`.
 The three sources need no credential beyond the Gemini key.
+During planning the agent also fetches listings and checks venue prices live, which needs no credential at all and no search provider.
+Set `PLANNER_LIVE_LOOKUP=0` to plan from the store only.
 
 **Tests.** They use fixtures and make no API calls, even when a key is set:
 

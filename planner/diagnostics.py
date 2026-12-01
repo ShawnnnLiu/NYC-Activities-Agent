@@ -9,6 +9,9 @@ import time
 from pydantic import BaseModel
 
 from planner import config, db, embeddings, env, llm
+from planner.ingest import nyc_parks
+from planner.live import lookup
+from planner.live.fetcher import FetchFailed, FetchRefused, SafeFetcher
 
 MIN_PYTHON = (3, 11)
 
@@ -85,8 +88,27 @@ def gemini_status():
     return status
 
 
-def live_lookup_status():
-    return {"configured": False, "detail": "Live lookup is not built in this version."}
+def live_lookup_status(path=None):
+    if path is None:
+        path = config.DATABASE_PATH
+    status = {
+        "enabled": config.LIVE_LOOKUP,
+        "needs_credentials": False,
+        "search_provider": None,
+        "detail": "Listings come live from the NYC Parks feed and NYC Open Data, and prices from each curated venue's own page. "
+        "No web search provider is used, and the Gemini key is not used for lookups.",
+    }
+    if not os.path.exists(path):
+        return status
+    try:
+        connection = db.connect(path)
+        try:
+            status.update(lookup.status_summary(connection))
+        finally:
+            connection.close()
+    except sqlite3.Error as error:
+        status["problem"] = "Could not read the live lookup log (" + type(error).__name__ + ")."
+    return status
 
 
 def basic_health():
@@ -130,16 +152,58 @@ def embedding_check(client):
     return action
 
 
-def connectivity_check(client=None):
-    """Make one tiny generation call per model tier and one embedding call."""
+def live_source_check(fetcher, url):
+    started = time.perf_counter()
+    result = {"check": "live:" + lookup.host_of(url), "url": url}
+    try:
+        response = fetcher.get(url)
+        result.update({"ok": True, "http_status": response.http_status, "bytes": len(response.body), "retrieved_at": response.fetched_at})
+    except (FetchFailed, FetchRefused) as error:
+        result.update({"ok": False, "code": "live_unreachable", "advice": "This source could not be read live (" + str(error) + "). Plans fall back to stored listings and label their prices with their age."})
+    result["ms"] = int((time.perf_counter() - started) * 1000)
+    return result
+
+
+def live_checks(fetcher=None, venue_url=None):
+    if fetcher is None:
+        hosts = {lookup.host_of(nyc_parks.FEED_URL)}
+        if venue_url:
+            hosts.add(lookup.host_of(venue_url))
+        fetcher = SafeFetcher(hosts, max_requests=4)
+    checks = [live_source_check(fetcher, nyc_parks.FEED_URL)]
+    if venue_url:
+        checks.append(live_source_check(fetcher, venue_url))
+    return checks
+
+
+def sample_venue_url():
+    if not os.path.exists(config.DATABASE_PATH):
+        return None
+    connection = db.connect()
+    try:
+        row = connection.execute("SELECT source_url FROM venues WHERE source = 'curated' AND price_check_status = 'verified' ORDER BY price_checked_at DESC LIMIT 1").fetchone()
+        if row is None:
+            row = connection.execute("SELECT source_url FROM venues WHERE source = 'curated' LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
+    return None if row is None else row["source_url"]
+
+
+def connectivity_check(client=None, fetcher=None, include_live=True):
+    """Make one tiny generation call per model tier, one embedding call, and live source requests."""
+    checks = []
     try:
         if client is None:
             client = llm.new_client()
     except llm.ModelCallFailed as error:
-        return {"ok": False, "checks": [{"check": "gemini_key", "ok": False, "code": error.code, "advice": llm.ADVICE[error.code]}]}
-    checks = [
-        timed("generate_main", generation_check(client, config.MODEL_MAIN)),
-        timed("generate_lite", generation_check(client, config.MODEL_LITE)),
-        timed("embed", embedding_check(client)),
-    ]
+        checks.append({"check": "gemini_key", "ok": False, "code": error.code, "advice": llm.ADVICE[error.code]})
+        client = None
+    if client is not None:
+        checks.append(timed("generate_main", generation_check(client, config.MODEL_MAIN)))
+        checks.append(timed("generate_lite", generation_check(client, config.MODEL_LITE)))
+        checks.append(timed("embed", embedding_check(client)))
+    if include_live:
+        checks.extend(live_checks(fetcher, sample_venue_url()))
     return {"ok": all(check["ok"] for check in checks), "checks": checks}

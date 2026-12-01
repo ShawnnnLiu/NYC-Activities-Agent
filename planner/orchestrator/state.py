@@ -25,6 +25,8 @@ class TurnState(TypedDict, total=False):
     date_index: int
     instruction: str | None
     previous_plan: Plan | None
+    refresh_dates: list[datetime.date]
+    recheck_dates: list[datetime.date]
     day_cap: int | None
     day_target: int | None
     retrieved_count: int
@@ -75,6 +77,8 @@ class Services:
     store_coverage: tuple
     model_calls_left: int = config.MODEL_CALLS_PER_TURN
     last_model_error: str | None = None
+    live: object = None
+    embed_documents: object = None
 
 
 def call_model(services, node, call_name, label, prompt, schema, tier):

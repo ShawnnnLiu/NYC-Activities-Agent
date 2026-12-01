@@ -119,6 +119,15 @@ A row without both is rejected at load time.
 | `discount_rules.csv` | Every rule the team can source for those venues | Columns as in [04](04-data-model.md#25-discount_rules) |
 | `travel_times.csv` | Every ordered neighborhood pair, for day and late night | See section 6 |
 
+**Built on 2026-11-26:** `venues.csv` (7 venues) and `discount_rules.csv` (15 rules).
+Each venue was checked on its own official page on 2026-11-26, in a browser where the site refused automated requests.
+Paid: The Met, MoMA, the Guggenheim, the Whitney, and Brooklyn Botanic Garden.
+Free, stated by the operator: the National Museum of the American Indian in New York ("Always free, No tickets required") and the High Line.
+Venues whose admission page did not state the price or a free entry (the Morgan, the Brooklyn Museum, Top of the Rock, Central Park, Chelsea Market, the public libraries, Federal Hall's hours) were left out rather than filled from memory.
+`venues.csv` holds the weekly hours, the dates those hours are valid for, date exceptions such as holidays, the price basis, any mandatory fee, and a short `price_check_text` that the live check looks for on the page.
+Student and senior prices are discount rules with a `requires_flag`, so they apply only to a user who says they hold that status.
+A free or pay-what-you-wish program that needs a reservation has `needs_advance_step` set, so it stays a potential saving.
+
 Programs to cover, from the proposal: IDNYC, Culture Pass, student and resident programs, and museum free hours.
 
 The earlier drafts describe IDNYC and Culture Pass from memory.
@@ -211,12 +220,56 @@ The fare is read from the official fare page, stored in the table with its date,
 - Ingest is run again right before the demo, and the demo is rehearsed on that store.
 - The store that ships in the final zip is the frozen one, with its date stated in the README.
 
+## 8a. Live lookup (Built on 2026-11-26)
+
+`planner/live` fetches current listings and checks prices while a plan is being made.
+No web search provider is used, so nothing beyond the Gemini key is needed, and the Gemini key is not used for lookups.
+
+| Source | What it gives | Fresh for | Fetched again when |
+|---|---|---|---|
+| NYC Parks events feed, `www.nycgovparks.org` | Events for about two weeks ahead | 12 hours | Stored listings are older than that, the date has no Parks events and is within 14 days, the date has fewer than 12 candidates, or the user asks for the latest listings |
+| NYC Open Data permitted events, `data.cityofnewyork.us`, queried for the one date | Markets, plaza events, parades | 24 hours | Same rules |
+| Each curated venue's own admission page | Confirms that the page still shows the recorded price after its label, such as "Adults $30" | 14 days | The last confirmation is older than 14 days, the last check could not find the price, or the user asks |
+
+How the evidence is kept:
+
+- Every attempt, successful or not, is a row in `live_fetches` with its URL, start and finish times, HTTP status, and error.
+  The step log of the turn carries the same URL and time, and the front end shows them.
+- An event keeps its own `fetched_at`, the time the listing was found.
+  A venue keeps `verified_at`, when the curated row was checked by hand, and `price_checked_at` with `price_check_status`, when the live check last ran and what it found.
+- A price confirmed within 14 days is verified.
+  An older one is stale and is labelled with its age.
+  A price the page no longer shows, or that the page builds with JavaScript, is unconfirmed.
+- A listing is free only when its own text says so without conditions, for example "This event is free and open to the public."
+  The exact sentence is stored in `price_basis`.
+  A listing that is silent about price stays unknown and is never treated as free.
+- After a failure, the same source is not asked again for 30 minutes, and the plan uses the stored data with its date.
+
+Safety limits, in `planner/live/fetcher.py`:
+
+- HTTPS only, on port 443, to hosts on an allowlist built from the two feeds and the curated venues' own pages.
+  No URL comes from the model or from a user message.
+- Every address a host resolves to must be public, which rules out loopback, private ranges, link-local addresses including the cloud metadata address 169.254.169.254, and IPv6 equivalents.
+  Each redirect is checked the same way, and at most 3 are followed.
+- A 4 second connect and 8 second read timeout, one retry after a timeout or a 5xx, a 6 MB response cap, at most 12 requests, 2 listing fetches, and 4 price checks per turn.
+- Fetched text is parsed into the same structured fields as the batch ingest, and page text is only searched for the expected price.
+  It never reaches a prompt as instructions.
+- The address check runs before the request, so a host that changes its DNS answer between the check and the connection is not caught.
+  The allowlist keeps that exposure to a handful of official hosts.
+
+What happened on the first live run, 2026-11-26: both feeds answered.
+Brooklyn Botanic Garden, the Whitney, and the High Line pages confirmed their prices.
+The Met answered HTTP 429, MoMA and the Smithsonian HTTP 403, and the Guggenheim page builds its prices with JavaScript, so those four keep their hand-checked date and turn stale 14 days after it.
+All seven curated rows and their discount rules were rechecked by hand on the official pages on 2026-11-30, so that date is now their `verified_at`.
+A live check of all seven on 2026-11-30 gave the same split: Brooklyn Botanic Garden, the Whitney, and the High Line confirmed, and the other four could not be read.
+Set `PLANNER_LIVE_LOOKUP=0` to plan from the store only, for example in a demo without internet.
+
 ## 9. Open points for the data owner
 
 1. Confirm the Ticketmaster key works and how many NYC events a two-week window returns.
 2. Read the terms for the Parks feed.
 3. Decide whether "Special Event" is worth a hand filter. The other permitted-event types were settled on 2026-11-24, see 2.2.
 4. Decide how events from sources with no price field are priced: unknown, or a cited source-wide rule.
-5. Write the venue list and the discount rules, with a source and a verified date on every row.
+5. Extend the venue list and the discount rules beyond the first 7 venues, with a source and a verified date on every row.
 6. Choose the travel time method and measure its error.
 7. Decide which niche sources, if any, are in.

@@ -73,6 +73,13 @@ def embed_queries(queries, client=None, retry_wait_seconds=LIVE_RETRY_WAIT_SECON
     return embed_texts(client, texts, retry_wait_seconds)
 
 
+def embed_documents(texts, client=None, retry_wait_seconds=LIVE_RETRY_WAIT_SECONDS):
+    """Embed texts already in DOCUMENT_FORMAT."""
+    if client is None:
+        client = genai.Client()
+    return embed_texts(client, list(texts), retry_wait_seconds)
+
+
 def vector_to_blob(vector):
     return np.asarray(vector, dtype=np.float32).tobytes()
 

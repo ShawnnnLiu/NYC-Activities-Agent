@@ -3,6 +3,7 @@ import logging
 
 from planner import config, embeddings
 from planner.config import HISTORY_TURNS
+from planner.live.lookup import LiveLookup
 from planner.memory.knowledge import load_neighborhoods
 from planner.memory.session import load_session, load_turns, new_id, save_turn
 from planner.orchestrator import templates
@@ -17,11 +18,17 @@ GRAPH_STEP_LIMIT = 60
 logger = logging.getLogger(__name__)
 
 
-def store_coverage(connection):
+def store_coverage(connection, today=None, live_lookup=False):
+    """The dates a plan can cover: the stored events, extended by the planning horizon when venues or live listings can fill a day."""
     row = connection.execute("SELECT MIN(date) AS first, MAX(date) AS last FROM events").fetchone()
-    if row["first"] is None:
-        return None, None
-    return datetime.date.fromisoformat(row["first"]), datetime.date.fromisoformat(row["last"])
+    first = None if row["first"] is None else datetime.date.fromisoformat(row["first"])
+    last = None if row["last"] is None else datetime.date.fromisoformat(row["last"])
+    venues = connection.execute("SELECT COUNT(*) FROM venues WHERE visitable = 1").fetchone()[0]
+    if today is not None and (venues or live_lookup):
+        horizon = today + datetime.timedelta(days=config.PLAN_HORIZON_DAYS)
+        first = today if first is None else min(first, today)
+        last = horizon if last is None else max(last, horizon)
+    return first, last
 
 
 def history_for(connection, session_id):
@@ -31,7 +38,7 @@ def history_for(connection, session_id):
     return history
 
 
-def build_services(connection, llm, log, embed_queries):
+def build_services(connection, llm, log, embed_queries, live=None, embed_documents=None):
     neighborhoods = load_neighborhoods(connection)
     return Services(
         connection=connection,
@@ -40,15 +47,25 @@ def build_services(connection, llm, log, embed_queries):
         log=log,
         embed_queries=embed_queries,
         place_names=load_place_names(connection),
-        store_coverage=store_coverage(connection),
+        store_coverage=store_coverage(connection, config.today(), live is not None),
+        live=live,
+        embed_documents=embed_documents,
     )
 
 
-def run_turn(connection, session_id, message, llm, embed_queries=embeddings.embed_queries, listener=None):
+def default_live(connection, log):
+    if not config.LIVE_LOOKUP:
+        return None
+    return LiveLookup(connection, log)
+
+
+def run_turn(connection, session_id, message, llm, embed_queries=embeddings.embed_queries, listener=None, live=default_live, embed_documents=embeddings.embed_documents):
     session = load_session(connection, session_id)
     turn_id = new_id("t")
     log = EventLog(turn_id, listener)
-    services = build_services(connection, llm, log, embed_queries)
+    if callable(live):
+        live = live(connection, log)
+    services = build_services(connection, llm, log, embed_queries, live, embed_documents)
     start_state = {
         "turn_id": turn_id,
         "today": config.today(),

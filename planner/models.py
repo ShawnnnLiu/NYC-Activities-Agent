@@ -154,6 +154,10 @@ class PlanChange(Contract):
     instruction: str
 
 
+class PlanRefresh(Contract):
+    dates: list[str] = Field(description="ISO dates the user wants refreshed, empty for every planned date")
+
+
 class ConstraintsPatch(Contract):
     dates: list[DateMention] | None
     window: ClockWindow | None
@@ -166,6 +170,7 @@ class ConstraintsPatch(Contract):
     include_nightlife: bool | None
     pace: Pace | None
     change: PlanChange | None
+    refresh: PlanRefresh | None = Field(default=None, description="Only when the user asks to refresh or check for the latest listings or prices")
 
 
 class SlotSelection(Contract):

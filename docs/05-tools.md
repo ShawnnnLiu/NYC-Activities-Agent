@@ -240,6 +240,11 @@ The two fields stay separate only so that repair can tell a budget problem from 
 
 ## 6. `live_search`
 
+**Built:** `planner/live/lookup.py` and `planner/live/fetcher.py`, on 2026-11-26.
+It runs for stale, missing, or thin listings and for stale venue prices, not only for a thin date.
+The triggers, freshness rules, and limits are in [06](06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26).
+The text below is the original proposal.
+
 A fallback for a thin date.
 It queries official sources live, normalizes the results with the same code as the batch pipeline, saves them to the store, and returns them as candidates.
 

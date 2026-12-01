@@ -1,13 +1,15 @@
+import logging
 import sqlite3
 import time
 
 from langgraph.runtime import Runtime
 
 from planner.config import SEARCH_LIMIT
+from planner.live.lookup import MIN_CANDIDATES
 from planner.models import SearchEventsRequest
 from planner.orchestrator.formatting import activity_key, date_label
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
-from planner.orchestrator.plan_updates import selected_titles, with_day
+from planner.orchestrator.plan_updates import day_on, selected_titles, with_day
 from planner.orchestrator.selection import (
     day_budget,
     prompt_candidates,
@@ -15,6 +17,9 @@ from planner.orchestrator.selection import (
 )
 from planner.tools.price_items import price_items
 from planner.tools.search_events import search_events
+
+logger = logging.getLogger(__name__)
+RECHECK_SEARCH_LIMIT = 200
 
 
 def titles_picked_elsewhere(plan, plan_date):
@@ -48,7 +53,7 @@ def picks_on_other_dates(plan, plan_date):
 def search(services, request):
     started = time.perf_counter()
     try:
-        result = search_events(services.connection, request, embed_queries=services.embed_queries)
+        result = search_events(services.connection, request, embed_queries=services.embed_queries, embed_documents=services.embed_documents)
     except (ValueError, sqlite3.Error) as error:
         services.log.add("retrieve_and_price", "tool", "failed", "Search failed for " + date_label(request.date), {"error": type(error).__name__}, tool="search_events", started=started)
         return None
@@ -84,10 +89,108 @@ def empty_day_plan(state, services, plan_date, candidates, filter_counts):
     return refresh_plan(with_day(state["plan"], day), context, state["plan"].version)
 
 
+def candidate_ids(candidates):
+    ids = []
+    for candidate in candidates:
+        ids.append(candidate.candidate_id)
+    return ids
+
+
+def venue_ids(ids):
+    venues = []
+    for candidate_id in ids:
+        kind, number = candidate_id.split(":", 1)
+        if kind == "ven":
+            venues.append(int(number.split("@")[0]))
+    return venues
+
+
+def day_option_ids(day):
+    """Every option on the day, with all the picks first so their prices are checked before the alternatives."""
+    ids = []
+    for slot in day.slots:
+        ids.append(slot.selected)
+    for slot in day.slots:
+        for option in slot.options:
+            if option.candidate_id not in ids:
+                ids.append(option.candidate_id)
+    return ids
+
+
+def with_day_options(candidates, priced_candidates, day):
+    """The prompt candidates plus every option of the day that is still available, so none of them is lost to ranking."""
+    included = set(candidate_ids(candidates))
+    wanted = set(day_option_ids(day))
+    combined = list(candidates)
+    for candidate in priced_candidates:
+        if candidate.candidate_id in wanted and candidate.candidate_id not in included:
+            combined.append(candidate)
+    return combined
+
+
+def unchanged_day(state, services, plan_date, previous_day):
+    context = PlanContext(constraints=state["constraints"], candidates=state["candidates"], travel=services.travel)
+    plan = refresh_plan(with_day(state["plan"], previous_day), context, state["plan"].version)
+    services.log.add("retrieve_and_price", "code", "fallback", "Kept " + date_label(plan_date) + " as it was because the search failed")
+    notes = list(state.get("notes", []))
+    notes.append("I could not recheck " + date_label(plan_date) + ", so it is unchanged.")
+    return {"plan": plan, "notes": notes, "filter_counts": {}, "retrieved_count": 0, "date_index": state["date_index"] + 1}
+
+
+def live_lookup_failed(services, label, error):
+    logger.exception(label)
+    services.log.add("retrieve_and_price", "tool", "failed", label, {"error": type(error).__name__}, tool="live_search")
+
+
+def live_listings(services, plan_date, refresh=False, too_few=False):
+    """The sources that answered, or None when the live lookup itself failed."""
+    try:
+        return services.live.prepare_listings(plan_date, refresh=refresh, too_few=too_few)
+    except Exception as error:
+        live_lookup_failed(services, "Live listings failed, using the stored ones", error)
+        return None
+
+
+def live_prices(services, ids, refresh):
+    try:
+        services.live.verify_prices(venue_ids(ids), refresh=refresh)
+    except Exception as error:
+        live_lookup_failed(services, "Live price checks failed, using the stored prices", error)
+
+
+def search_with_live_lookup(services, request, refresh, price_check_ids=None):
+    """Search the store, fetching live listings first when they are stale or missing, and again when too few match.
+
+    Venue prices are checked for price_check_ids, or for the venues among the results when it is None.
+    The live lookup only adds evidence: when any part of it fails, the plan uses the stored data.
+    """
+    if services.live is None:
+        return search(services, request)
+    first_answer = live_listings(services, request.date, refresh=refresh)
+    result = search(services, request)
+    if first_answer is not None and result is not None and len(result.candidates) < MIN_CANDIDATES:
+        if live_listings(services, request.date, too_few=True):
+            result = search(services, request)
+    if result is not None:
+        if price_check_ids is None:
+            price_check_ids = candidate_ids(result.candidates)
+        live_prices(services, price_check_ids, refresh)
+    return result
+
+
 def retrieve_and_price(state, runtime: Runtime):
     services = runtime.context
     constraints = state["constraints"]
     plan_date = state["dates_to_plan"][state["date_index"]]
+    refresh = plan_date in state.get("refresh_dates", [])
+    previous_day = None
+    if plan_date in state.get("recheck_dates", []):
+        previous_day = day_on(state["previous_plan"], plan_date)
+    limit = SEARCH_LIMIT
+    price_check_ids = None
+    if previous_day is not None:
+        limit = RECHECK_SEARCH_LIMIT
+        price_check_ids = day_option_ids(previous_day)
     cap, target = day_budget(constraints, state["plan"], state["dates_to_plan"], state["date_index"])
     request = SearchEventsRequest(
         date=plan_date,
@@ -98,14 +201,19 @@ def retrieve_and_price(state, runtime: Runtime):
         age_band=constraints.age_band,
         include_nightlife=constraints.include_nightlife,
         exclude_ids=picks_on_other_dates(state["plan"], plan_date),
-        limit=SEARCH_LIMIT,
+        limit=limit,
     )
-    result = search(services, request)
+    result = search_with_live_lookup(services, request, refresh, price_check_ids)
+    if result is None and previous_day is not None:
+        return unchanged_day(state, services, plan_date, previous_day)
     candidates = []
     filter_counts = {}
     if result is not None:
-        fresh = not_repeated(result.candidates, titles_picked_elsewhere(state["plan"], plan_date))
-        candidates = prompt_candidates(priced(services, fresh), cap)
+        unrepeated = not_repeated(result.candidates, titles_picked_elsewhere(state["plan"], plan_date))
+        fresh = priced(services, unrepeated)
+        candidates = prompt_candidates(fresh, cap)
+        if previous_day is not None:
+            candidates = with_day_options(candidates, fresh, previous_day)
         filter_counts = result.filter_counts
     all_candidates = dict(state["candidates"])
     all_candidates[plan_date.isoformat()] = candidates

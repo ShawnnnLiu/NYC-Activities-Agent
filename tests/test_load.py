@@ -201,7 +201,8 @@ def test_load_store_upserts_by_source_id_and_deletes_what_left_staging(tmp_path)
     assert remaining[0]["title"] == "Winter Tree ID (renamed)"
 
     runs = connection.execute("SELECT COUNT(*) AS count FROM ingest_runs").fetchone()
-    assert runs["count"] == 6
+    # Three loads of three sources each: nyc_parks, wikivoyage, and the curated venues.
+    assert runs["count"] == 9
     neighborhoods = connection.execute("SELECT COUNT(*) AS count FROM neighborhoods").fetchone()
     assert neighborhoods["count"] == 33
     connection.close()
