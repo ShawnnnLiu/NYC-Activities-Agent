@@ -162,7 +162,7 @@ def test_a_new_price_on_a_kept_pick_is_used_and_reported(store):
     for slot in saturday.slots:
         if slot.selected == ids["park_tour"]:
             assert slot.options[0].price.final_cents == 2500
-    assert result["plan"].budget.admissions_cents == 2500 + 1000
+    assert result["plan"].budget.admissions_cents == 2500 + 1500 + 1000
     assert "Park Tour on Sat, Dec 5 now costs $25." in result["reply"]
 
 

@@ -1,6 +1,12 @@
 import datetime
 import re
 
+from planner.budget import (
+    NotAnAmount,
+    budget_terms,
+    set_aside_exceeds_limit,
+    usd_to_cents,
+)
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
 from planner.orchestrator.formatting import date_label
@@ -112,7 +118,23 @@ def resolve_place(text, place_names):
     return None
 
 
-def resolve_budget(patch):
+US_DOLLAR_NAMES = {"usd", "us$", "$", "dollar", "dollars", "us dollars"}
+MAX_PARTY_SIZE = 10
+
+
+def dollars(value, label, notes):
+    """Cents from a dollar amount the model read, or None with a note when it is not a usable amount."""
+    try:
+        return usd_to_cents(value)
+    except NotAnAmount:
+        notes.append("I couldn't read " + label + " as an amount in dollars.")
+        return None
+
+
+def resolve_amount(patch):
+    if patch.budget_currency and patch.budget_currency.strip().lower() not in US_DOLLAR_NAMES:
+        note = "I can only plan in US dollars, so please tell me the budget in dollars (I read " + patch.budget_currency.strip() + ")."
+        return {"budget_cents": None, "budget_no_limit": False}, [note]
     if patch.budget_no_limit:
         return {"budget_cents": None, "budget_no_limit": True}, []
     if patch.budget_usd is None:
@@ -121,7 +143,47 @@ def resolve_budget(patch):
         return {}, ["A budget can't be negative."]
     if patch.budget_usd > MAX_BUDGET_USD_WITHOUT_CONFIRMING:
         return {"budget_cents": None, "budget_no_limit": False}, [f"A budget of ${patch.budget_usd:,.0f} looks like a typo."]
-    return {"budget_cents": round(patch.budget_usd * 100), "budget_no_limit": False}, []
+    notes = []
+    cents = dollars(patch.budget_usd, "the budget", notes)
+    if cents is None:
+        return {}, notes
+    return {"budget_cents": cents, "budget_no_limit": False}, notes
+
+
+def amount_changed(constraints, amount_updates):
+    if "budget_cents" not in amount_updates:
+        return False
+    if amount_updates["budget_cents"] != constraints.budget_cents:
+        return True
+    return amount_updates["budget_no_limit"] != constraints.budget_no_limit
+
+
+def resolve_budget(patch, constraints):
+    """The budget amount and how to read it: shared or per person, per date or for the whole plan, and what it covers."""
+    updates, notes = resolve_amount(patch)
+    if amount_changed(constraints, updates):
+        updates["budget_scope"] = None
+        updates["budget_period"] = "trip"
+    if patch.party_size is not None:
+        if 1 <= patch.party_size <= MAX_PARTY_SIZE:
+            updates["party_size"] = patch.party_size
+        else:
+            notes.append("I can plan for 1 to " + str(MAX_PARTY_SIZE) + " people.")
+    if patch.budget_per_person is not None:
+        updates["budget_scope"] = "per_person" if patch.budget_per_person else "group"
+    if patch.budget_per_day is not None:
+        updates["budget_period"] = "per_day" if patch.budget_per_day else "trip"
+    if patch.meal_allowance_usd is not None:
+        cents = dollars(patch.meal_allowance_usd, "the meal allowance", notes)
+        if cents is not None:
+            updates["meal_allowance_cents"] = cents or None
+    if patch.reserve_usd is not None:
+        cents = dollars(patch.reserve_usd, "the amount to hold back", notes)
+        if cents is not None:
+            updates["reserve_cents"] = cents
+    if patch.max_walk_min is not None:
+        updates["max_walk_min"] = min(60, max(5, patch.max_walk_min))
+    return updates, notes
 
 
 def merged_list(existing, added):
@@ -169,7 +231,7 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         if start is None:
             notes.append("I couldn't place \"" + patch.start_location + "\" in Manhattan or Brooklyn.")
         updates["start"] = start
-    budget_updates, budget_notes = resolve_budget(patch)
+    budget_updates, budget_notes = resolve_budget(patch, constraints)
     updates.update(budget_updates)
     notes.extend(budget_notes)
     if patch.eligibility is not None:
@@ -197,6 +259,10 @@ def missing_fields(constraints):
         missing.append("start")
     if constraints.budget_cents is None and not constraints.budget_no_limit:
         missing.append("budget")
+    elif constraints.budget_cents and constraints.party_size > 1 and constraints.budget_scope is None:
+        missing.append("budget_scope")
+    elif set_aside_exceeds_limit(budget_terms(constraints)):
+        missing.append("budget_room")
     return missing
 
 

@@ -4,6 +4,7 @@ import time
 
 from langgraph.runtime import Runtime
 
+from planner.budget import party_text
 from planner.config import SEARCH_LIMIT
 from planner.live.lookup import MIN_CANDIDATES
 from planner.models import SearchEventsRequest
@@ -15,11 +16,12 @@ from planner.orchestrator.selection import (
     prompt_candidates,
     relax_suggestions,
 )
-from planner.tools.price_items import price_items
+from planner.tools.price_items import price_items, prices_by_start
 from planner.tools.search_events import search_events
 
 logger = logging.getLogger(__name__)
 RECHECK_SEARCH_LIMIT = 200
+
 
 
 def titles_picked_elsewhere(plan, plan_date):
@@ -62,21 +64,22 @@ def search(services, request):
     return result
 
 
-def priced(services, candidates):
+def priced(services, candidates, plan_date, constraints):
     started = time.perf_counter()
     candidate_ids = []
     for candidate in candidates:
         candidate_ids.append(candidate.candidate_id)
-    prices = price_items(services.connection, candidate_ids)
+    prices = price_items(services.connection, candidate_ids, plan_date, constraints.eligibility, constraints.party_size)
+    timed = prices_by_start(services.connection, candidate_ids, plan_date, constraints.eligibility, constraints.party_size)
     priced_candidates = []
-    unknown = 0
+    counts = {"verified": 0, "estimated": 0, "range": 0, "unknown": 0}
     for candidate in candidates:
         price = prices[candidate.candidate_id]
-        if price.final_cents is None:
-            unknown = unknown + 1
-        priced_candidates.append(candidate.model_copy(update={"price": price}))
-    detail = {"priced": len(candidates), "unknown_price": unknown}
-    services.log.add("retrieve_and_price", "tool", "ok", "Priced " + str(len(candidates)) + " candidates", detail, tool="price_items", started=started)
+        counts[price.status] = counts[price.status] + 1
+        update = {"price": price, "prices_by_start": timed.get(candidate.candidate_id, [])}
+        priced_candidates.append(candidate.model_copy(update=update))
+    detail = {"priced": len(candidates), "party_size": constraints.party_size, **counts}
+    services.log.add("retrieve_and_price", "tool", "ok", "Priced " + str(len(candidates)) + " candidates for " + party_text(constraints.party_size), detail, tool="price_items", started=started)
     return priced_candidates
 
 
@@ -209,11 +212,11 @@ def retrieve_and_price(state, runtime: Runtime):
     candidates = []
     filter_counts = {}
     if result is not None:
-        unrepeated = not_repeated(result.candidates, titles_picked_elsewhere(state["plan"], plan_date))
-        fresh = priced(services, unrepeated)
-        candidates = prompt_candidates(fresh, cap)
+        fresh = not_repeated(result.candidates, titles_picked_elsewhere(state["plan"], plan_date))
+        usable = priced(services, fresh, plan_date, constraints)
+        candidates = prompt_candidates(usable, cap)
         if previous_day is not None:
-            candidates = with_day_options(candidates, fresh, previous_day)
+            candidates = with_day_options(candidates, usable, previous_day)
         filter_counts = result.filter_counts
     all_candidates = dict(state["candidates"])
     all_candidates[plan_date.isoformat()] = candidates

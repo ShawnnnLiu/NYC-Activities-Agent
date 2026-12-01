@@ -39,14 +39,22 @@ def add_neighborhoods(connection):
         )
 
 
-def add_event(connection, title, category, neighborhood_id, start_min, end_min, drop_in=False, price_cents=None, date=SATURDAY, image_url=None):
+FREE = 0
+UNKNOWN = None
+
+
+def add_event(connection, title, category, neighborhood_id, start_min, end_min, drop_in=False, price_cents=FREE, date=SATURDAY, image_url=None, price_max_cents=None):
+    """A Parks event. Prices default to free, stated by the listing, so a strict budget can use them."""
     visit_min = None
     if drop_in:
         visit_min = 60
+    basis = None
+    if price_cents is not None:
+        basis = "The listing says: \"This event is free.\"" if price_cents == 0 else "Listed price"
     cursor = connection.execute(
         "INSERT INTO events (source, source_event_id, title, category, neighborhood_id, date, start_min, end_min, "
-        "drop_in, visit_min, list_price_cents, image_url, source_url, fetched_at, dedupe_key, embedding) "
-        "VALUES ('nyc_parks', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-11-24T01:00:00-05:00', ?, ?)",
+        "drop_in, visit_min, list_price_cents, price_max_cents, price_basis, image_url, source_url, fetched_at, dedupe_key, embedding) "
+        "VALUES ('nyc_parks', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-11-24T01:00:00-05:00', ?, ?)",
         (
             title + date + str(start_min),
             title,
@@ -58,6 +66,8 @@ def add_event(connection, title, category, neighborhood_id, start_min, end_min, 
             int(drop_in),
             visit_min,
             price_cents,
+            price_max_cents,
+            basis,
             image_url,
             "https://example.org/" + title.replace(" ", "-"),
             title + date + str(start_min),
@@ -75,12 +85,12 @@ def seeded_store(path):
         "jazz_brunch": add_event(connection, "Jazz Brunch", "music", "mn-02", 660, 750, image_url="https://example.org/jazz.jpg"),
         "jazz_brunch_again": add_event(connection, "Jazz Brunch", "music", "mn-02", 1080, 1170),
         "chelsea_market": add_event(connection, "Chelsea Market Walk", "market_food", "mn-04", 600, 1080, drop_in=True),
-        "evening_comedy": add_event(connection, "Evening Comedy", "comedy", "mn-05", 1140, 1230),
+        "evening_comedy": add_event(connection, "Evening Comedy", "comedy", "mn-05", 1140, 1230, price_cents=1500),
         "gallery_talk": add_event(connection, "Gallery Talk", "art", "mn-07", 840, 900),
-        "late_jazz": add_event(connection, "Late Jazz Set", "music", "mn-05", 675, 735),
+        "late_jazz": add_event(connection, "Late Jazz Set", "music", "mn-05", 675, 735, price_cents=1000),
         "park_tour": add_event(connection, "Park Tour", "tour_talk", "mn-07", 930, 990),
         "sketching": add_event(connection, "Open Sketching", "art", "mn-02", 600, 1080, drop_in=True),
-        "poetry": add_event(connection, "Poetry Reading", "other", "mn-05", 1150, 1210, price_cents=1500),
+        "poetry": add_event(connection, "Poetry Reading", "other", "mn-05", 1150, 1210, price_cents=UNKNOWN),
         "sunday_late_show": add_event(connection, "Late Show", "comedy", "mn-05", 1380, 1440, date=SUNDAY),
     }
     connection.commit()

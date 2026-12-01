@@ -1,17 +1,18 @@
 from dataclasses import dataclass
 
+from planner.budget import budget_status, budget_terms, caps_for, is_estimate, is_unresolved, meals_cents
 from planner.models import Budget, Day, OptionDelta, Plan, Slot, SlotOption, TimeWindow
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.scheduler import (
     DayContext,
-    Placed,
     day_cost_cents,
     day_legs,
     fit_between,
-    known_final_cents,
+    admission_cents,
     leg_into,
     leg_out_of,
+    placed_at,
 )
 
 
@@ -21,11 +22,18 @@ class PlanContext:
     candidates: dict
     travel: object
 
+    def terms(self):
+        return budget_terms(self.constraints)
+
+    def caps(self, planned_dates):
+        return caps_for(self.constraints, planned_dates)
+
     def day_context(self, plan_date):
         return DayContext(
             window=self.constraints.windows[plan_date],
             start_neighborhood_id=self.constraints.start.neighborhood_id,
             travel=self.travel,
+            party_size=self.constraints.party_size,
         )
 
     def candidate(self, plan_date, candidate_id):
@@ -47,7 +55,7 @@ def timeline_of(day, context):
     for slot in day.slots:
         option = selected_option(slot)
         candidate = context.candidate(day.date, slot.selected)
-        timeline.append(Placed(candidate, option.start_min, option.end_min))
+        timeline.append(placed_at(candidate, option.start_min, option.end_min))
     return timeline
 
 
@@ -73,9 +81,9 @@ def slot_box(timeline, index, day_context):
 
 
 def price_difference(candidate, current):
-    if candidate.price.final_cents is None or current.price.final_cents is None:
+    if is_unresolved(candidate.price) or is_unresolved(current.price):
         return None
-    return candidate.price.final_cents - current.price.final_cents
+    return admission_cents(candidate) - admission_cents(current)
 
 
 def option_from(candidate, start_min, end_min, swap_safe, blocked_by, over_budget_cents, delta):
@@ -102,7 +110,10 @@ def current_option(placed):
     return option_from(placed.candidate, placed.start_min, placed.end_min, True, None, None, delta)
 
 
-def evaluate_option(candidate, timeline, legs, index, total_cents, limit_cents, day_context, taken_keys):
+def evaluate_option(candidate, timeline, legs, index, totals, day_context, taken_keys):
+    """Whether choosing `candidate` for slot `index` keeps the schedule and the limits. totals is
+    (trip spending, trip cap, day spending, day cap), each cap None when there is no limit."""
+    total_cents, limit_cents, day_total_cents, day_limit_cents = totals
     current = timeline[index]
     if candidate.candidate_id == current.candidate.candidate_id:
         return current_option(current)
@@ -112,6 +123,7 @@ def evaluate_option(candidate, timeline, legs, index, total_cents, limit_cents, 
     placed = fit_between(candidate, previous, following, day_context)
     if placed is None:
         return option_from(candidate, None, None, False, "schedule", None, None)
+    candidate = placed.candidate
     leg_in = leg_into(placed, previous, day_context)
     leg_out = leg_out_of(placed, following, day_context)
     current_in = legs[index]
@@ -123,45 +135,79 @@ def evaluate_option(candidate, timeline, legs, index, total_cents, limit_cents, 
         fare_cents=fare_change,
         travel_min=travel_change,
     )
-    new_total = total_cents - known_final_cents(current.candidate) + known_final_cents(candidate) + fare_change
-    if limit_cents is not None and new_total > limit_cents:
-        return option_from(candidate, placed.start_min, placed.end_min, False, "budget", new_total - limit_cents, delta)
+    change = admission_cents(candidate) - admission_cents(current.candidate) + fare_change
+    over = 0
+    if limit_cents is not None:
+        over = max(over, total_cents + change - limit_cents)
+    if day_limit_cents is not None:
+        over = max(over, day_total_cents + change - day_limit_cents)
+    if over > 0:
+        return option_from(candidate, placed.start_min, placed.end_min, False, "budget", over, delta)
     return option_from(candidate, placed.start_min, placed.end_min, True, None, None, delta)
 
 
 def potential_savings_cents(candidate):
+    """A saving that needs a reservation or sign-up, kept outside the committed total. Counted for the user's ticket."""
     price = candidate.price
     if price is None or price.potential_final_cents is None or price.final_cents is None:
         return 0
-    return price.final_cents - price.potential_final_cents
+    return max(0, price.final_cents - price.fees_cents - price.potential_final_cents)
 
 
-def plan_budget(timelines, legs_by_day, limit_cents):
-    admissions = 0
+def oldest_verification(timelines):
+    oldest = None
+    for timeline in timelines:
+        for placed in timeline:
+            verified_at = placed.candidate.price.verified_at if placed.candidate.price else None
+            if verified_at and (oldest is None or verified_at < oldest):
+                oldest = verified_at
+    return oldest
+
+
+def plan_budget(timelines, legs_by_day, terms):
+    """The committed totals. Unknown prices are counted, never added as zero, and they block a verified claim."""
+    known = 0
+    estimated = 0
     transport = 0
     savings = 0
     unknown = 0
+    estimate_items = 0
     for timeline in timelines:
         for placed in timeline:
-            admissions = admissions + known_final_cents(placed.candidate)
+            price = placed.candidate.price
             savings = savings + potential_savings_cents(placed.candidate)
-            if placed.candidate.price is None or placed.candidate.price.final_cents is None:
+            if is_unresolved(price):
                 unknown = unknown + 1
+            elif is_estimate(price):
+                estimated = estimated + admission_cents(placed.candidate)
+                estimate_items = estimate_items + 1
+            else:
+                known = known + admission_cents(placed.candidate)
     for legs in legs_by_day:
         for leg in legs:
             transport = transport + leg.fare_cents
-    total = admissions + transport
+    meals = meals_cents(terms, len(timelines))
+    total = known + estimated + transport + meals + terms.reserve_cents
     remaining = None
-    if limit_cents is not None:
-        remaining = limit_cents - total
+    if terms.limit_cents is not None and unknown == 0:
+        remaining = terms.limit_cents - total
+    status, reason = budget_status(terms.limit_cents, total, unknown, estimate_items)
     return Budget(
-        limit_cents=limit_cents,
-        admissions_cents=admissions,
+        limit_cents=terms.limit_cents,
+        admissions_cents=known + estimated,
         transport_cents=transport,
         total_cents=total,
         remaining_cents=remaining,
         potential_savings_cents=savings,
         unknown_price_items=unknown,
+        terms=terms,
+        meals_cents=meals,
+        reserve_cents=terms.reserve_cents,
+        known_cents=known + transport,
+        estimated_cents=estimated,
+        status=status,
+        status_reason=reason,
+        verified_as_of=oldest_verification(timelines),
     )
 
 
@@ -181,14 +227,13 @@ def keys_taken_elsewhere(all_selected_keys, own_key):
 
 
 def refreshed_slots(day, timeline, legs, totals, day_context, context, all_selected_keys):
-    total_cents, limit_cents = totals
     slots = []
     for index, slot in enumerate(day.slots):
         taken_keys = keys_taken_elsewhere(all_selected_keys, activity_key(timeline[index].candidate.title))
         options = []
         for option in slot.options:
             candidate = context.candidate(day.date, option.candidate_id)
-            options.append(evaluate_option(candidate, timeline, legs, index, total_cents, limit_cents, day_context, taken_keys))
+            options.append(evaluate_option(candidate, timeline, legs, index, totals, day_context, taken_keys))
         slots.append(Slot(
             slot_id=slot.slot_id,
             box=slot_box(timeline, index, day_context),
@@ -199,24 +244,29 @@ def refreshed_slots(day, timeline, legs, totals, day_context, context, all_selec
 
 
 def refresh_plan(plan, context, version):
-    limit_cents = context.constraints.budget_cents
+    """Recompute every leg, total, and option of the whole plan from the candidates. Nothing the caller wrote is trusted."""
     timelines = []
     legs_by_day = []
     for day in plan.days:
         timeline = timeline_of(day, context)
         timelines.append(timeline)
         legs_by_day.append(day_legs(timeline, context.day_context(day.date)))
-    budget = plan_budget(timelines, legs_by_day, limit_cents)
+    terms = context.terms()
+    budget = plan_budget(timelines, legs_by_day, terms)
+    trip_cap, day_cap = context.caps(len(plan.days))
+    spent = budget.admissions_cents + budget.transport_cents
     all_selected_keys = selected_keys(timelines)
-    totals = (budget.total_cents, limit_cents)
     days = []
     for day, timeline, legs in zip(plan.days, timelines, legs_by_day, strict=True):
         day_context = context.day_context(day.date)
+        subtotal = day_cost_cents(timeline, legs)
+        totals = (spent, trip_cap, subtotal, day_cap)
         days.append(Day(
             date=day.date,
             status=day.status,
             window=day.window,
-            subtotal_cents=day_cost_cents(timeline, legs),
+            subtotal_cents=subtotal,
+            limit_cents=day_cap,
             relax=day.relax,
             slots=refreshed_slots(day, timeline, legs, totals, day_context, context, all_selected_keys),
             legs=legs,
@@ -245,7 +295,9 @@ def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax):
             selected=placed.candidate.candidate_id,
             options=options,
         ))
-    return Day(date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, slots=slots, legs=[])
+    return Day(
+        date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, slots=slots, legs=[],
+    )
 
 
 def keys_in_plan(plan):
@@ -262,6 +314,8 @@ def choose_alternatives(plan, plan_date, ranked_pools, alternatives_per_slot, co
     day_context = context.day_context(plan_date)
     timeline = timeline_of(day, context)
     used_keys = keys_in_plan(plan)
+    trip_cap, day_cap = context.caps(len(plan.days))
+    totals = (plan.budget.admissions_cents + plan.budget.transport_cents, trip_cap, day.subtotal_cents, day_cap)
     alternatives_by_slot = []
     for index, pool in enumerate(ranked_pools):
         affordable = []
@@ -269,7 +323,7 @@ def choose_alternatives(plan, plan_date, ranked_pools, alternatives_per_slot, co
         for candidate in pool:
             if activity_key(candidate.title) in used_keys:
                 continue
-            option = evaluate_option(candidate, timeline, day.legs, index, plan.budget.total_cents, plan.budget.limit_cents, day_context, set())
+            option = evaluate_option(candidate, timeline, day.legs, index, totals, day_context, set())
             if option.swap_safe:
                 affordable.append(candidate)
             elif option.blocked_by == "budget":

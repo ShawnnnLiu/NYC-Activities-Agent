@@ -289,12 +289,20 @@ The resolved constraints, stored on the session.
 | `dates` | 1 to 3 ISO dates, in order |
 | `windows` | One free window per date |
 | `start` | Where each day begins and ends |
-| `budget_cents` | Total across all dates. Null means the user said there is no limit. |
-| `eligibility` | Flags from 2.11 |
+| `budget_cents` | The amount the user stated, in integer cents, read with the fields below. Null with `budget_no_limit` false means not given yet. |
+| `budget_no_limit` | True only when the user said there is no limit |
+| `currency` | Always `USD`. A budget in another currency is not converted; the planner asks for dollars. |
+| `party_size` | 1 to 10 people, counting the user. Every ticket is counted. |
+| `budget_scope` | `group` (shared) or `per_person`. Null until stated; with two or more people and a budget, the planner asks. A new amount resets it unless the same message restates it, so "$50 each" followed by "$100 for the two of us" asks again. |
+| `budget_period` | `trip` (all dates together, the default) or `per_day`. A new amount goes back to `trip` unless the same message says per day. |
+| `meal_allowance_cents` | Optional food money per person per date, counted inside the limit only when the user asks |
+| `reserve_cents` | Money the user wants held back, kept out of what activities may use. When the meal allowance for every date plus the reserve is more than the limit, the planner asks for a bigger budget or smaller amounts before planning. |
+| `max_walk_min` | The longest walk the user accepts between stops |
+| `eligibility` | Flags from 2.11. They are the user's own; in a group a personal discount covers one ticket. |
 | `pace` | `relaxed`, `normal`, or `packed` |
 
-v1 plans for one person.
-A request for a group is answered as a per-person plan, and the reply says so.
+**Built on 2026-11-26:** the budget is read into `BudgetTerms` by `planner/budget.py`: the limit in cents, the day limit when it is per day, what it covers (admissions and transit fares, plus a meal allowance when asked), what it does not (food and drink unless an allowance is set, shopping, taxis, tips), and a sentence the plan shows, such as "$100 shared by 2 people for the whole plan, covering admissions, transit fares".
+Dollar amounts become cents with decimal arithmetic, rounding half a cent up.
 
 ### 3.2 Constraints patch
 
@@ -356,11 +364,12 @@ One row of the candidate list for a date.
 | Field | Notes |
 |---|---|
 | `kind` | `fixed` or `open`. A drop-in event is `open`. |
-| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours or the drop-in event's span on that date, clipped to the free window. For a time-bound deal, the deal's window. |
+| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours or the drop-in event's span on that date, clipped to the free window. |
 | `duration_min` | For `fixed`, end minus start. For `open`, the visit length. |
 | `score` | Cosine similarity to the closest interest, 0 when the user gave no interests |
 | `closest_interest` | The interest the item scored highest against, null when the user gave no interests. It is not evidence that the item matches, see [05](05-tools.md#2-search_events). |
-| `price` | The object in 3.4 |
+| `price` | The object in 3.4, for a visit whose start time is not known yet |
+| `prices_by_start` | For a venue with a time-bound deal on the date, `{start_min, end_min, price}` for a visit starting in each range. A stop placed at a time takes the price for its start. Empty otherwise. |
 | `image_url` | The item's picture, or null. Each plan option carries it too. |
 
 ### 3.4 Price
@@ -393,6 +402,17 @@ One row of the candidate list for a date.
 | `potential_discount_cents` | Amount off the list price if the user takes the advance step. Null when there is no potential discount better than the final price. |
 | `potential_final_cents` | What the item would cost with the potential discount |
 | `is_from_price` | True when the list price is the low end of a ticket range, shown as "from $X" |
+| `status` | `verified`: an applicable sourced price confirmed within 14 days, or a listing that says it is free. `estimated`: sourced but stale, or not found on the latest page check. `range`: only a low and high price, no applicable ticket. `unknown`: no usable amount, never treated as free. |
+| `quantity` | Tickets for the party |
+| `total_cents` | What the party pays at the applied prices, including mandatory fees. Null for a range or unknown. |
+| `planning_cents` | What the budget commits: `total_cents`, or the top of a range times the quantity. Null when unresolved. |
+| `fees_cents`, `max_cents` | A mandatory per-ticket fee, and the top of a range |
+| `basis`, `ticket_type` | What the price is for, such as "Adult, bought at the box office", and the ticket counted |
+| `verified_at`, `found_at` | When the price was last confirmed, and when the listing was found. They differ for venues. |
+| `conditions` | Deals the user may get but that are not counted: a card they did not mention, a pay-what-you-wish with no minimum, a time-bound deal outside the visit |
+
+`final_cents` stays one ticket for the user, including fees, so the front end can show "$30 for you".
+A potential discount, one that needs a reservation or sign-up, is never in `total_cents` or `planning_cents`.
 
 ### 3.5 Leg
 
@@ -565,11 +585,17 @@ How the example adds up:
 | `box` | The time range a swap in this slot must fit inside |
 | `options` | The pick and its alternatives. `selected` names the pick. |
 | `swap_safe` | True when the option fits the schedule and choosing it keeps the plan within the budget. Only a swap-safe option can be chosen. |
-| `blocked_by` | Null when swap-safe, otherwise `schedule`, `budget`, or `duplicate`. `duplicate` means another slot already holds the same activity, such as another showing of the same show. |
+| `blocked_by` | Null when swap-safe, otherwise `schedule`, `budget`, or `duplicate`. `duplicate` means another slot already holds the same activity, such as another showing of the same show. An option with an unknown price can be chosen; its price change in `delta` is null. |
 | `delta` | Difference against the current pick: admission price, fares, and total travel minutes for the two legs around the slot |
 | `legs` | One more than the number of slots: the first from `start`, the last back to `start` |
-| `potential_savings_cents` | Sum over picks of final minus potential final |
-| `unknown_price_items` | Picks with an unknown price, which the totals leave out |
+| `potential_savings_cents` | Sum over picks of final minus potential final, outside the committed total |
+| `unknown_price_items` | Picks with an unknown price. They stay in the plan with or without a limit, and with a limit they make the budget `unverified`. |
+| `budget.known_cents`, `budget.estimated_cents` | Verified admissions plus fares, and admissions counted from an estimate or the top of a range |
+| `budget.meals_cents`, `budget.reserve_cents` | The meal allowance for the party and the dates, and the held-back amount |
+| `budget.total_cents` | The planning total: known, estimated, meals, and reserve |
+| `budget.remaining_cents` | Limit minus planning total, negative when the total is over the limit. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
+| `budget.status` | `verified`, `estimated`, `unverified`, `over_limit`, or `no_limit`, with `status_reason`. `over_limit` means the counted total is more than the limit, and it wins over the others. It is separate from the plan's `status`, which is about the schedule. |
+| `budget.terms` | The `BudgetTerms` above |
 
 ### 3.7 Violations and warnings
 

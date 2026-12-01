@@ -3,6 +3,7 @@ from planner.config import (
     PROMPT_CANDIDATES,
     PROMPT_CANDIDATES_PER_CATEGORY,
 )
+from planner.budget import caps_for, committed_cents
 from planner.models import Relaxation
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.scheduler import day_cost_cents, day_legs, insert
@@ -20,22 +21,42 @@ MAX_RELAX_SUGGESTIONS = 2
 
 
 def day_budget(constraints, plan, dates_to_plan, date_index):
-    if constraints.budget_cents is None:
+    """(cap, target) in cents for the date being planned. The cap is hard; the target spreads the money over the dates."""
+    planned_dates = len(constraints.dates) or len(dates_to_plan)
+    trip_cap, day_cap = caps_for(constraints, planned_dates)
+    if trip_cap is None and day_cap is None:
         return None, None
+    if trip_cap is None:
+        return day_cap, day_cap
     committed = 0
     for day in plan.days:
         committed = committed + day.subtotal_cents
-    remaining = constraints.budget_cents - committed
+    remaining = trip_cap - committed
     later_dates = len(dates_to_plan) - date_index - 1
     cap = max(0, remaining - DAY_RESERVE_CENTS * later_dates)
     target = max(0, remaining // (later_dates + 1))
+    if day_cap is not None:
+        cap = min(cap, day_cap)
+        target = min(target, day_cap)
     return cap, target
 
 
+def lowest_committed_cents(candidate):
+    lowest = committed_cents(candidate.price)
+    for timed in candidate.prices_by_start:
+        committed = committed_cents(timed.price)
+        if committed is not None and (lowest is None or committed < lowest):
+            lowest = committed
+    return lowest
+
+
 def within_cap(candidate, cap):
-    if cap is None or candidate.price.final_cents is None:
+    if cap is None:
         return True
-    return candidate.price.final_cents <= cap
+    committed = lowest_committed_cents(candidate)
+    if committed is None:
+        return True
+    return committed <= cap
 
 
 def prompt_candidates(candidates, cap):

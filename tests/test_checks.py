@@ -45,6 +45,15 @@ def test_a_booking_claim_is_caught():
     assert problems == ["it claims something was booked or bought"]
 
 
+def test_calling_a_priced_stop_unpublished_is_caught():
+    from planner.tools.price_items import list_price
+
+    free_show = candidate("Free Show", "fixed", 780, 900, price=list_price(0, False, "https://example.org", SATURDAY, None))
+    plan = plan_with(free_show, [], budget_cents=6000)
+    problems = reply_problems("Free Show has no published price.", plan, constraints())
+    assert problems == ["it says a stop has no published price, but every stop in the plan has one"]
+
+
 def test_an_unpublished_price_cannot_be_called_zero_dollars():
     problems = reply_problems("The fire watch tour is $0.", sample_plan(), constraints())
     assert problems == ["the amount $0 is not in the plan"]

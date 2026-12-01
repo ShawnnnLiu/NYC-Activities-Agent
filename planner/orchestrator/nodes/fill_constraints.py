@@ -1,5 +1,6 @@
 from langgraph.runtime import Runtime
 
+from planner.budget import budget_terms, set_aside_note
 from planner.memory.session import new_id
 from planner.models import Budget, ConstraintsPatch, Plan
 from planner.orchestrator import templates
@@ -11,14 +12,16 @@ from planner.orchestrator.state import call_model_with_retry
 
 
 def empty_budget(constraints):
+    terms = budget_terms(constraints)
     return Budget(
-        limit_cents=constraints.budget_cents,
+        limit_cents=terms.limit_cents,
         admissions_cents=0,
         transport_cents=0,
         total_cents=0,
-        remaining_cents=constraints.budget_cents,
+        remaining_cents=terms.limit_cents,
         potential_savings_cents=0,
         unknown_price_items=0,
+        terms=terms,
     )
 
 
@@ -57,6 +60,9 @@ def understood_fields(constraints):
         fields["budget"] = "no limit"
     elif constraints.budget_cents is not None:
         fields["budget_cents"] = constraints.budget_cents
+        fields["budget"] = budget_terms(constraints).text
+    if constraints.party_size > 1:
+        fields["party_size"] = constraints.party_size
     if constraints.eligibility:
         fields["eligibility"] = constraints.eligibility
     if constraints.interests:
@@ -107,6 +113,8 @@ def fill_constraints(state, runtime: Runtime):
     constraints, notes = merge_patch(state["constraints"], patch, state["today"], services.store_coverage, services.place_names)
     missing = missing_fields(constraints)
     services.log.add("fill_constraints", "code", "ok", "Resolved the planning details", {"understood": understood_fields(constraints), "missing": missing})
+    if "budget_room" in missing:
+        notes.append(set_aside_note(budget_terms(constraints)))
     if missing:
         return {
             "constraints": constraints,

@@ -325,7 +325,7 @@ def test_a_page_without_the_price_label_is_a_failed_check_that_keeps_the_evidenc
     assert log.events[0].detail["status"] == "unreadable"
     assert log.events[0].label.startswith("Could not read the admission price")
     price = price_items(store, ["ven:" + str(venue_id)])["ven:" + str(venue_id)]
-    assert price.note == "Adult admission"
+    assert price.basis == "Adult admission"
     later = LiveLookup(store, EventLog("t_later"), make_fetcher([]))
     assert later.needs_price_check(venue_id, refresh=True) is False
 

@@ -5,6 +5,7 @@ from planner.orchestrator.checks import previous_reply, reply_problems
 from planner.orchestrator.formatting import (
     clock_label,
     date_label,
+    money,
     plan_summary,
     selected_options,
 )
@@ -36,15 +37,58 @@ def changed_days(plan, changed_dates):
     return days
 
 
-def template_reply(plan, changed_dates, notes, first_plan):
+def budget_text(budget):
+    if budget.terms is None:
+        return None
+    return budget.terms.text
+
+
+def budget_news(plan, previous_plan):
+    """What is new about the budget: its reading on the first plan or after a change, and its status when it needs a caveat or changed."""
+    budget = plan.budget
+    if budget.limit_cents is None:
+        return {"reading": False, "status": False}
+    if previous_plan is None:
+        return {"reading": budget.terms is not None, "status": True}
+    previous = previous_plan.budget
+    reading = budget.terms is not None and budget_text(previous) != budget_text(budget)
+    status = budget.status != "verified" or previous.status != budget.status
+    return {"reading": reading, "status": status}
+
+
+def status_sentence(budget):
+    if budget.status == "over_limit":
+        return "The plan comes to " + money(budget.total_cents) + ", " + money(budget.total_cents - budget.limit_cents) + " over your budget."
+    if budget.status == "unverified":
+        if budget.unknown_price_items == 1:
+            return "One stop has no published price, so I can't confirm the plan fits your budget."
+        return str(budget.unknown_price_items) + " stops have no published price, so I can't confirm the plan fits your budget."
+    if budget.status == "estimated":
+        return "Some prices are estimates, counted at the higher amount."
+    return "Every stop has a published price, and the plan fits your budget."
+
+
+def unpublished_sentence(count):
+    if count == 1:
+        return "One stop has no published price, so the total leaves it out."
+    return str(count) + " stops have no published price, so the total leaves them out."
+
+
+def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
     sentences = list(notes)
     days = changed_days(plan, changed_dates)
     if not days:
         sentences.append("Nothing in your plan changed.")
     for day in days:
         sentences.append(day_sentence(day))
-    if first_plan and plan.budget.unknown_price_items:
-        sentences.append("Prices aren't published for these, so the total only counts transit fares.")
+    budget = plan.budget
+    news = budget_news(plan, previous_plan)
+    if news["reading"]:
+        sentences.append("I read your budget as " + budget.terms.text + ".")
+    if news["status"]:
+        sentences.append(status_sentence(budget))
+    elif first_plan and budget.unknown_price_items:
+        sentences.append(unpublished_sentence(budget.unknown_price_items))
     if first_plan:
         sentences.append("Tap any choice in the panel to switch it.")
     return " ".join(sentences)
@@ -75,12 +119,16 @@ def explain(state, runtime: Runtime):
     changed_dates = state.get("dates_to_plan", [])
     notes = state.get("notes", [])
     first_plan = not state["had_plan"]
+    previous_plan = state.get("previous_plan")
+    news = budget_news(plan, previous_plan)
     earlier_reply = previous_reply(state["history"])
     plan_text = plan_summary(plan, focus_dates=set(changed_dates))
     if notes:
         plan_text = plan_text + "\nNotes to pass on: " + " ".join(notes)
     context = {
         "first_plan": first_plan,
+        "budget_reading": news["reading"],
+        "budget_status": news["status"],
         "request": state["request"],
         "changed": changed_text(plan, changed_dates),
         "previous_reply": earlier_reply or "(none, this is your first reply)",
@@ -97,4 +145,4 @@ def explain(state, runtime: Runtime):
             return {"outcome": outcome, "reply": result.reply.strip()}
         services.log.add("explain", "guardrail", "retry", "Rejected a reply that did not match the plan", {"problems": problems})
     services.log.add("explain", "code", "fallback", "Wrote the reply from a template")
-    return {"outcome": outcome, "reply": template_reply(plan, changed_dates, notes, first_plan)}
+    return {"outcome": outcome, "reply": template_reply(plan, previous_plan, changed_dates, notes, first_plan)}

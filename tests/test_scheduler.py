@@ -139,12 +139,15 @@ def test_an_alternative_outside_the_slot_box_is_blocked_by_the_schedule():
     assert option.start_min is None
 
 
-def test_unknown_prices_are_left_out_of_the_total_and_counted():
+def test_an_unknown_price_is_never_counted_as_free_or_as_spendable_money():
     show = candidate("evt:1", "fixed", 840, 900)
     plan = plan_with(show, [], budget_cents=5000)
     assert plan.budget.admissions_cents == 0
     assert plan.budget.unknown_price_items == 1
-    assert plan.budget.remaining_cents == 5000 - 600
+    # The handoff's reproduction showed $44 "remaining" here. With an unknown admission there is no verified balance.
+    assert plan.budget.remaining_cents is None
+    assert plan.budget.status == "unverified"
+    assert plan.status == "valid"
 
 
 def test_an_alternative_that_repeats_a_picked_show_is_blocked_as_a_duplicate():
