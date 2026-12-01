@@ -26,6 +26,12 @@ MODEL_MAIN = os.environ.get("MODEL_MAIN", "gemini-3.6-flash")
 API_KEY_NAMES = ("GOOGLE_API_KEY", "GEMINI_API_KEY")
 # The listings in the store are considered stale after this many days.
 STALE_LISTINGS_DAYS = 7
+# Live listing and price lookups during planning. Set PLANNER_LIVE_LOOKUP=0 to plan from the store only.
+LIVE_LOOKUP = os.environ.get("PLANNER_LIVE_LOOKUP", "1") != "0"
+# A sourced price counts as verified for this many days after it was last confirmed on the source's page.
+PRICE_FRESH_DAYS = 14
+# How far ahead a date can be planned when venues or live listings can fill it.
+PLAN_HORIZON_DAYS = 60
 
 MAX_DATES = 3
 MAX_MESSAGE_CHARS = 2000

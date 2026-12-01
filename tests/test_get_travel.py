@@ -49,3 +49,13 @@ def test_nearby_neighborhoods_walk_and_distant_ones_take_estimated_transit():
 def test_a_table_row_wins_over_the_estimate():
     trip = Travel(OneRowTable(), NEIGHBORHOODS).trip("mn-02", "mn-12", 600)
     assert trip == {"mode": "transit", "minutes": 41, "fare_cents": 300, "period": "day", "estimated": False}
+
+
+def test_the_walking_limit_is_a_ceiling_and_a_long_walk_needs_a_reason():
+    neighborhoods = {"mn-02": {"lat": 40.7303, "lon": -74.0021}, "mn-05": {"lat": 40.7523, "lon": -73.9841}}
+    willing = Travel(EmptyTable(), neighborhoods, max_walk_min=60)
+    assert willing.trip("mn-05", "mn-02", 600)["mode"] == "transit"
+    saving = willing.with_walk_limit(60, walk_to_save_fares=True).trip("mn-05", "mn-02", 600)
+    assert saving["mode"] == "walk"
+    assert saving["minutes"] <= 60
+    assert willing.with_walk_limit(30, walk_to_save_fares=True).trip("mn-05", "mn-02", 600)["mode"] == "transit"

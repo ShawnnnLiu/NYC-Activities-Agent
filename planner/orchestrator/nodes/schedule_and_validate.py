@@ -1,10 +1,14 @@
+import datetime
+from dataclasses import dataclass
+
 from langgraph.runtime import Runtime
 
-from planner.config import MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT
+from planner.config import MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT, SLOTS_BY_PACE
 from planner.orchestrator.formatting import (
     MOSTLY_FREE_SHARE,
     activity_key,
     date_label,
+    money,
     stop_count,
 )
 from planner.orchestrator.itinerary import (
@@ -13,17 +17,22 @@ from planner.orchestrator.itinerary import (
     draft_day,
     refresh_plan,
 )
+from planner.orchestrator.optimizer import (
+    AUDIENCE_SPECIFIC_CATEGORIES,
+    allocate,
+    day_options,
+    substitutions,
+)
 from planner.orchestrator.plan_updates import day_on, with_day
 from planner.orchestrator.scheduler import (
     day_cost_cents,
     day_legs,
     insert,
-    known_final_cents,
+    placed_at,
     schedule,
+    timeline_still_fits,
 )
 from planner.orchestrator.selection import relax_suggestions
-
-AUDIENCE_SPECIFIC_CATEGORIES = {"fitness", "family"}
 
 
 def candidates_in_order(candidate_ids, candidates_by_id):
@@ -33,28 +42,64 @@ def candidates_in_order(candidate_ids, candidates_by_id):
     return ordered
 
 
-def suits_the_pick(candidate, pick):
+def suits_the_pick(candidate, pick_category):
     if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
         return True
-    return candidate.category == pick.category
+    return candidate.category == pick_category
 
 
-def ranked_pool(pick_id, alternatives, candidates):
+def ranked_pool(pick_id, pick_category, alternatives, candidates):
     pool = []
     seen = set()
     by_id = {}
     for candidate in candidates:
         by_id[candidate.candidate_id] = candidate
-    pick = by_id[pick_id]
     for candidate_id in alternatives.get(pick_id, []):
-        pool.append(by_id[candidate_id])
-        seen.add(candidate_id)
+        if candidate_id in by_id:
+            pool.append(by_id[candidate_id])
+            seen.add(candidate_id)
     for candidate in candidates:
         if candidate.candidate_id in seen or candidate.candidate_id == pick_id:
             continue
-        if suits_the_pick(candidate, pick):
+        if suits_the_pick(candidate, pick_category):
             pool.append(candidate)
     return pool
+
+
+def names_activity(wanted_words, title_words):
+    for start in range(len(title_words) - len(wanted_words) + 1):
+        matched = True
+        for offset, word in enumerate(wanted_words):
+            if not title_words[start + offset].startswith(word):
+                matched = False
+                break
+        if matched:
+            return True
+    return False
+
+
+def must_do_ids(constraints, candidates):
+    """Candidates whose title holds an activity the user insisted on: each of its words starts a title word, in order."""
+    wanted = []
+    for title in constraints.must_do:
+        words = activity_key(title).split()
+        if words:
+            wanted.append(words)
+    ids = set()
+    for candidate in candidates:
+        title_words = activity_key(candidate.title).split()
+        for words in wanted:
+            if names_activity(words, title_words):
+                ids.add(candidate.candidate_id)
+    return ids
+
+
+def pick_categories(selection, candidates):
+    """The category of every pick, including kept picks that are no longer listed."""
+    categories = dict(selection.get("categories", {}))
+    for candidate in candidates:
+        categories[candidate.candidate_id] = candidate.category
+    return categories
 
 
 def timeline_keys(timeline):
@@ -72,11 +117,12 @@ def category_full(timeline, category):
     return count >= MAX_PICKS_PER_CATEGORY
 
 
-def replace_unplaced(timeline, unplaced, alternatives, candidates, day_context, tried):
-    dropped = 0
-    for missing in unplaced:
+def replace_missing(timeline, missing_ids, categories, alternatives, candidates, day_context, tried):
+    """Put a replacement in for each missing pick, its own alternatives first. Returns the timeline and the picks left out."""
+    dropped_ids = []
+    for missing_id in missing_ids:
         replaced = None
-        for candidate in ranked_pool(missing.candidate_id, alternatives, candidates):
+        for candidate in ranked_pool(missing_id, categories[missing_id], alternatives, candidates):
             if candidate.candidate_id in tried or activity_key(candidate.title) in timeline_keys(timeline):
                 continue
             if category_full(timeline, candidate.category):
@@ -85,34 +131,88 @@ def replace_unplaced(timeline, unplaced, alternatives, candidates, day_context, 
             if replaced is not None:
                 break
         if replaced is None:
-            dropped = dropped + 1
+            dropped_ids.append(missing_id)
         else:
             timeline = replaced
-    return timeline, dropped
+    return timeline, dropped_ids
 
 
-def most_expensive_index(timeline):
-    best_index = len(timeline) - 1
-    best_cost = known_final_cents(timeline[best_index].candidate)
-    for index, placed in enumerate(timeline):
-        cost = known_final_cents(placed.candidate)
-        if cost > best_cost:
-            best_index = index
-            best_cost = cost
-    return best_index
+def count_in(ids, chosen):
+    count = 0
+    for candidate_id in ids:
+        if candidate_id in chosen:
+            count = count + 1
+    return count
 
 
-def fit_day_cap(timeline, cap, day_context):
-    dropped = 0
-    while cap is not None and timeline and day_cost_cents(timeline, day_legs(timeline, day_context)) > cap:
-        index = most_expensive_index(timeline)
-        remaining = []
-        for position, placed in enumerate(timeline):
-            if position != index:
-                remaining.append(placed.candidate)
-        timeline, unplaced = schedule(remaining, day_context)
-        dropped = dropped + 1 + len(unplaced)
-    return timeline, dropped
+def kept_timeline(picks, times, day_context):
+    """The picks at their current times, or None when any of them no longer fits there."""
+    timeline = []
+    for candidate in picks:
+        start_min, end_min = times[candidate.candidate_id]
+        timeline.append(placed_at(candidate, start_min, end_min))
+    if timeline_still_fits(timeline, day_context):
+        return timeline
+    return None
+
+
+def first_schedule(selection, picks, day_context):
+    """The day before replacements: kept picks stay at their times when they all still fit, otherwise a fresh schedule."""
+    if selection["source"] == "kept":
+        timeline = kept_timeline(picks, selection["times"], day_context)
+        if timeline is not None:
+            return timeline, []
+    return schedule(picks, day_context)
+
+
+def price_change_note(title, label, price):
+    if price is None or price.final_cents is None:
+        return title + " on " + label + " no longer has a published price."
+    if price.final_cents == 0:
+        return title + " on " + label + " is now free."
+    return title + " on " + label + " now costs " + money(price.final_cents) + "."
+
+
+def selected_options_by_id(day):
+    options = {}
+    for slot in day.slots:
+        for option in slot.options:
+            if option.candidate_id == slot.selected:
+                options[slot.selected] = option
+    return options
+
+
+def recheck_notes(previous_day, timeline, gone, plan_date):
+    """What a refresh changed on a day whose picks were kept, in words for the reply."""
+    label = date_label(plan_date)
+    previous = selected_options_by_id(previous_day)
+    now = set()
+    notes = []
+    times_moved = False
+    added = []
+    for placed in timeline:
+        candidate = placed.candidate
+        now.add(candidate.candidate_id)
+        old = previous.get(candidate.candidate_id)
+        if old is None:
+            added.append(candidate.title)
+            continue
+        if old.price.final_cents != candidate.price.final_cents:
+            notes.append(price_change_note(candidate.title, label, candidate.price))
+        if old.start_min != placed.start_min:
+            times_moved = True
+    for candidate_id, option in previous.items():
+        if candidate_id in gone:
+            notes.append(option.title + " is no longer available on " + label + ".")
+        elif candidate_id not in now:
+            notes.append(option.title + " no longer fits on " + label + ".")
+    if added:
+        notes.append("New on " + label + ": " + ", ".join(added) + ".")
+    if times_moved:
+        notes.append("Some times on " + label + " changed to fit the updated listings.")
+    if not notes:
+        notes.append("I rechecked the listings and prices for " + label + " and your " + stop_count(len(timeline)) + " are unchanged.")
+    return notes
 
 
 def mostly_free(timeline, window):
@@ -122,48 +222,245 @@ def mostly_free(timeline, window):
     return busy_minutes * MOSTLY_FREE_SHARE < window.end_min - window.start_min
 
 
-def day_status(timeline, dropped):
-    if not timeline:
-        return "empty"
-    if dropped:
-        return "partial"
-    return "valid"
+def kept_day(services, selection, candidates, day_context):
+    """The day as the user left it: kept picks at their times when they still fit, and a replacement for each pick that is gone or no longer fits."""
+    candidates_by_id = {}
+    for candidate in candidates:
+        candidates_by_id[candidate.candidate_id] = candidate
+    picks = candidates_in_order(selection["picks"], candidates_by_id)
+    timeline, unplaced = first_schedule(selection, picks, day_context)
+    unplaced_ids = []
+    for candidate in unplaced:
+        unplaced_ids.append(candidate.candidate_id)
+    gone = selection["gone"]
+    tried = set(selection["picks"])
+    categories = pick_categories(selection, candidates)
+    timeline, dropped_ids = replace_missing(timeline, unplaced_ids + gone, categories, selection["alternatives"], candidates, day_context, tried)
+    if unplaced_ids:
+        detail = {"no_fit": len(unplaced_ids), "dropped": count_in(unplaced_ids, dropped_ids)}
+        services.log.add("schedule_and_validate", "code", "ok", "Replaced picks that did not fit the schedule", detail)
+    if gone:
+        detail = {"gone": len(gone), "dropped": count_in(gone, dropped_ids)}
+        services.log.add("schedule_and_validate", "code", "ok", "Replaced picks that are no longer available", detail)
+    return timeline
+
+
+def cheapest_cents(options):
+    cheapest = options[0].cost_cents
+    for option in options:
+        cheapest = min(cheapest, option.cost_cents)
+    return cheapest
 
 
 def schedule_and_validate(state, runtime: Runtime):
+    """Search the feasible day plans for this date. The plan itself is assembled once every date has its options."""
     services = runtime.context
     plan_date = state["dates_to_plan"][state["date_index"]]
     constraints = state["constraints"]
     candidates = state["candidates"][plan_date.isoformat()]
-    candidates_by_id = {}
-    for candidate in candidates:
-        candidates_by_id[candidate.candidate_id] = candidate
     context = PlanContext(constraints=constraints, candidates=state["candidates"], travel=services.travel)
     day_context = context.day_context(plan_date)
     selection = state["selection"]
-    picks = candidates_in_order(selection["picks"], candidates_by_id)
-    timeline, unplaced = schedule(picks, day_context)
-    tried = set(selection["picks"])
-    timeline, dropped = replace_unplaced(timeline, unplaced, selection["alternatives"], candidates, day_context, tried)
-    if unplaced:
-        detail = {"no_fit": len(unplaced), "dropped": dropped}
-        services.log.add("schedule_and_validate", "code", "ok", "Replaced picks that did not fit the schedule", detail)
-    timeline, over_cap_dropped = fit_day_cap(timeline, state["day_cap"], day_context)
-    if over_cap_dropped:
-        services.log.add("schedule_and_validate", "code", "ok", "Dropped stops to stay inside the budget", {"dropped": over_cap_dropped})
-    dropped = dropped + over_cap_dropped
-    status = day_status(timeline, dropped)
-    window = constraints.windows[plan_date]
-    relax = []
-    if status != "valid" or mostly_free(timeline, window):
-        relax = relax_suggestions(state["filter_counts"])
-    plan = refresh_plan(with_day(state["plan"], draft_day(plan_date, window, timeline, [], status, relax)), context, state["plan"].version)
-    pools = []
+    gone = selection.get("gone", [])
+    # The model decides how full the day should be; the search may substitute stops but never adds more.
+    slot_limit = min(SLOTS_BY_PACE[constraints.pace], max(1, len(selection["picks"]) + len(gone)))
+    must_do = must_do_ids(constraints, candidates)
+    kept = None
+    if selection["source"] == "kept":
+        kept = kept_day(services, selection, candidates, day_context)
+    options = day_options(candidates, selection["picks"], selection["alternatives"], slot_limit, state["day_cap"], day_context, must_do, kept)
+    detail = {
+        "date": plan_date.isoformat(),
+        "feasible_plans": len(options),
+        "cheapest_cents": cheapest_cents(options),
+        "fullest_stops": max(len(option.timeline) for option in options),
+        "cap_cents": state["day_cap"],
+    }
+    services.log.add("schedule_and_validate", "code", "ok", "Compared feasible plans for " + date_label(plan_date), detail)
+    all_options = dict(state.get("day_options") or {})
+    all_options[plan_date.isoformat()] = {
+        "options": options,
+        "picks": selection["picks"],
+        "gone": gone,
+        "alternatives": selection["alternatives"],
+        "source": selection["source"],
+    }
+    return {"day_options": all_options, "date_index": state["date_index"] + 1}
+
+
+def day_status(timeline, picks):
+    """Empty with no stop, partial when the day holds fewer stops than were picked for it, valid otherwise."""
+    if not timeline:
+        return "empty"
+    if len(timeline) < len(picks):
+        return "partial"
+    return "valid"
+
+
+def kept_spending(plan, replanned):
+    total = 0
+    for day in plan.days:
+        if day.date not in replanned:
+            total = total + day.subtotal_cents
+    return total
+
+
+@dataclass
+class DayChoice:
+    iso: str
+    option: object
+    picks: list
+    candidates: list
+    day_context: object
+    money_left: int | None
+
+
+def date_with_activity(candidate, iso, chosen):
+    key = activity_key(candidate.title)
+    for other_iso, option in chosen.items():
+        if other_iso != iso and key in option.keys:
+            return option_date(other_iso)
+    return None
+
+
+def scheduled_cost(candidates, day_context):
+    timeline, _unplaced = schedule(candidates, day_context)
+    return day_cost_cents(timeline, day_legs(timeline, day_context)), timeline
+
+
+def placed_ids(timeline):
+    ids = set()
     for placed in timeline:
-        pools.append(ranked_pool(placed.candidate.candidate_id, selection["alternatives"], candidates))
-    alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
-    plan = refresh_plan(with_day(plan, draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax)), context, plan.version)
-    day = day_on(plan, plan_date)
-    detail = {"date": plan_date.isoformat(), "stops": len(day.slots), "status": status, "picked_by": selection["source"]}
-    services.log.add("schedule_and_validate", "code", "ok", "Scheduled " + stop_count(len(day.slots)) + " for " + date_label(plan_date), detail)
-    return {"plan": plan, "date_index": state["date_index"] + 1}
+        ids.add(placed.candidate.candidate_id)
+    return ids
+
+
+def drop_reason(pick, day, by_id):
+    kept_picks = []
+    for placed in day.option.timeline:
+        if placed.candidate.candidate_id in day.picks:
+            kept_picks.append(placed.candidate)
+    cost, timeline = scheduled_cost(kept_picks + [pick], day.day_context)
+    if pick.candidate_id not in placed_ids(timeline):
+        return "schedule"
+    if day.money_left is None:
+        return "fit"
+    all_picks = []
+    for candidate_id in day.picks:
+        if candidate_id in by_id:
+            all_picks.append(by_id[candidate_id])
+    all_picks_cost, _timeline = scheduled_cost(all_picks, day.day_context)
+    if cost > day.money_left or all_picks_cost > day.money_left:
+        return "budget"
+    return "fit"
+
+
+SWAP_REASONS = {
+    "schedule": "I chose {new} instead of {old}, which did not fit the schedule with your other stops.",
+    "budget": "I chose {new} instead of {old} to stay inside the budget.",
+    "fit": "I chose {new} instead of {old}, which fits better with the rest of the day.",
+}
+DROP_REASONS = {
+    "schedule": "{old} did not fit the schedule with your other stops.",
+    "budget": "{old} did not fit the budget with the rest of the day.",
+    "fit": "I left out {old} because the day works better without it.",
+}
+
+
+def substitution_note(old, new, day, chosen, by_id):
+    other_date = date_with_activity(old, day.iso, chosen)
+    if other_date is not None and new is not None:
+        return "I chose " + new.title + " instead of " + old.title + ", which is already planned on " + date_label(other_date) + "."
+    if other_date is not None:
+        return old.title + " is already planned on " + date_label(other_date) + ", so I left it out here."
+    reason = drop_reason(old, day, by_id)
+    if new is None:
+        return DROP_REASONS[reason].format(old=old.title)
+    return SWAP_REASONS[reason].format(old=old.title, new=new.title)
+
+
+def substitution_notes(day, chosen):
+    by_id = {}
+    for candidate in day.candidates:
+        by_id[candidate.candidate_id] = candidate
+    swapped, dropped, _added = substitutions(day.picks, day.option.candidate_ids, by_id)
+    notes = []
+    for old, new in swapped:
+        notes.append(substitution_note(old, new, day, chosen, by_id))
+    for old_id in dropped:
+        notes.append(substitution_note(by_id[old_id], None, day, chosen, by_id))
+    return notes
+
+
+def money_left_for(iso, chosen, trip_cap, day_cap):
+    if trip_cap is None:
+        return day_cap
+    spent_elsewhere = 0
+    for other_iso, option in chosen.items():
+        if other_iso != iso:
+            spent_elsewhere = spent_elsewhere + option.cost_cents
+    left = max(0, trip_cap - spent_elsewhere)
+    if day_cap is None:
+        return left
+    return min(left, day_cap)
+
+
+def allocate_budget(state, runtime: Runtime):
+    """Choose one plan per date so the dates together fit the shared limit, then build and check the itinerary."""
+    services = runtime.context
+    constraints = state["constraints"]
+    context = PlanContext(constraints=constraints, candidates=state["candidates"], travel=services.travel)
+    entries = state.get("day_options") or {}
+    replanned = set()
+    for iso in entries:
+        replanned.add(option_date(iso))
+    trip_cap, day_cap = context.caps(len(constraints.dates))
+    cap = None if trip_cap is None else max(0, trip_cap - kept_spending(state["plan"], replanned))
+    options_by_date = {}
+    for iso, entry in entries.items():
+        options_by_date[iso] = entry["options"]
+    chosen = allocate(options_by_date, cap)
+    plan = state["plan"]
+    notes = list(state.get("notes", []))
+    spent = {}
+    for iso, option in chosen.items():
+        entry = entries[iso]
+        plan_date = option_date(iso)
+        candidates = state["candidates"][iso]
+        window = constraints.windows[plan_date]
+        status = day_status(option.timeline, entry["picks"] + entry["gone"])
+        relax = []
+        if status != "valid" or mostly_free(option.timeline, window):
+            relax = relax_suggestions(state.get("filter_counts_by_date", {}).get(iso, {}))
+        plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax)), context, plan.version)
+        if entry["source"] == "model":
+            money_left = money_left_for(iso, chosen, cap, day_cap)
+            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left)
+            notes.extend(substitution_notes(day, chosen))
+        elif entry["source"] == "kept":
+            notes.extend(recheck_notes(day_on(state["previous_plan"], plan_date), option.timeline, entry["gone"], plan_date))
+        spent[iso] = option.cost_cents
+    for iso, option in chosen.items():
+        entry = entries[iso]
+        plan_date = option_date(iso)
+        candidates = state["candidates"][iso]
+        day = day_on(plan, plan_date)
+        pools = []
+        for placed in option.timeline:
+            pools.append(ranked_pool(placed.candidate.candidate_id, placed.candidate.category, entry["alternatives"], candidates))
+        alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
+        rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax)
+        plan = refresh_plan(with_day(plan, rebuilt), context, plan.version)
+    detail = {"cap_cents": cap, "spent_by_date": spent}
+    label = "Split the budget across " + str(len(chosen)) + (" date" if len(chosen) == 1 else " dates")
+    if cap is not None:
+        label = label + " within " + money(cap)
+    services.log.add("allocate_budget", "code", "ok", label, detail)
+    for day in plan.days:
+        if day.date.isoformat() in chosen:
+            services.log.add("allocate_budget", "code", "ok", "Scheduled " + stop_count(len(day.slots)) + " for " + date_label(day.date), {"date": day.date.isoformat(), "stops": len(day.slots), "status": day.status, "subtotal_cents": day.subtotal_cents})
+    return {"plan": plan, "notes": notes}
+
+
+def option_date(iso):
+    return datetime.date.fromisoformat(iso)

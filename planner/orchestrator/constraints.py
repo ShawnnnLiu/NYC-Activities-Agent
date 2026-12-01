@@ -1,12 +1,19 @@
 import datetime
 import re
 
+from planner.budget import (
+    NotAnAmount,
+    budget_terms,
+    set_aside_exceeds_limit,
+    usd_to_cents,
+)
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
 from planner.orchestrator.formatting import date_label
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
+YEAR_IN_TEXT = re.compile(r"\b(?:19|20)\d{2}\b")
 NOT_A_PLACE_CHARACTER = re.compile(r"[^a-z0-9'\- ]+")
 MINUTES_IN_DAY = 1440
 MIN_PREFIX_CHARS = 4
@@ -17,11 +24,40 @@ def next_weekday_on_or_after(today, weekday_name):
     return today + datetime.timedelta(days=days_ahead)
 
 
+def same_day_in_year(parsed, year):
+    try:
+        return parsed.replace(year=year)
+    except ValueError:
+        return None
+
+
+def names_a_year(phrase):
+    return YEAR_IN_TEXT.search(phrase) is not None
+
+
+def days_away(plan_date, today):
+    return abs((plan_date - today).days)
+
+
+def nearest_same_day(parsed, today):
+    """The model sometimes returns the right month and day in the wrong year, such as 2025-12-05 for "Dec 5" asked in
+    November 2026, or 2026-01-02 for "Jan 2" asked on 2026-12-30. Use the year that puts that month and day nearest to
+    today, the later one on a tie, so a date that passed a few days ago still reads as passed."""
+    nearest = parsed
+    for year in (today.year - 1, today.year, today.year + 1):
+        candidate = same_day_in_year(parsed, year)
+        if candidate is not None and days_away(candidate, today) <= days_away(nearest, today):
+            nearest = candidate
+    return nearest
+
+
 def mention_date(mention, today):
     try:
         parsed = datetime.date.fromisoformat(mention.iso)
     except ValueError:
         parsed = None
+    if parsed is not None and parsed < today and not names_a_year(mention.phrase):
+        parsed = nearest_same_day(parsed, today)
     if mention.weekday is None:
         return parsed
     if parsed is not None and WEEKDAYS[parsed.weekday()] == mention.weekday:
@@ -112,7 +148,23 @@ def resolve_place(text, place_names):
     return None
 
 
-def resolve_budget(patch):
+US_DOLLAR_NAMES = {"usd", "us$", "$", "dollar", "dollars", "us dollars"}
+MAX_PARTY_SIZE = 10
+
+
+def dollars(value, label, notes):
+    """Cents from a dollar amount the model read, or None with a note when it is not a usable amount."""
+    try:
+        return usd_to_cents(value)
+    except NotAnAmount:
+        notes.append("I couldn't read " + label + " as an amount in dollars.")
+        return None
+
+
+def resolve_amount(patch):
+    if patch.budget_currency and patch.budget_currency.strip().lower() not in US_DOLLAR_NAMES:
+        note = "I can only plan in US dollars, so please tell me the budget in dollars (I read " + patch.budget_currency.strip() + ")."
+        return {"budget_cents": None, "budget_no_limit": False}, [note]
     if patch.budget_no_limit:
         return {"budget_cents": None, "budget_no_limit": True}, []
     if patch.budget_usd is None:
@@ -121,7 +173,53 @@ def resolve_budget(patch):
         return {}, ["A budget can't be negative."]
     if patch.budget_usd > MAX_BUDGET_USD_WITHOUT_CONFIRMING:
         return {"budget_cents": None, "budget_no_limit": False}, [f"A budget of ${patch.budget_usd:,.0f} looks like a typo."]
-    return {"budget_cents": round(patch.budget_usd * 100), "budget_no_limit": False}, []
+    notes = []
+    cents = dollars(patch.budget_usd, "the budget", notes)
+    if cents is None:
+        return {}, notes
+    return {"budget_cents": cents, "budget_no_limit": False}, notes
+
+
+def amount_changed(constraints, amount_updates):
+    if "budget_cents" not in amount_updates:
+        return False
+    if amount_updates["budget_cents"] != constraints.budget_cents:
+        return True
+    return amount_updates["budget_no_limit"] != constraints.budget_no_limit
+
+
+def resolve_budget(patch, constraints):
+    """The budget amount and how to read it: shared or per person, per date or for the whole plan, and what it covers."""
+    updates, notes = resolve_amount(patch)
+    if amount_changed(constraints, updates):
+        updates["budget_scope"] = None
+        updates["budget_period"] = "trip"
+    if patch.party_size is not None:
+        if 1 <= patch.party_size <= MAX_PARTY_SIZE:
+            updates["party_size"] = patch.party_size
+        else:
+            notes.append("I can plan for 1 to " + str(MAX_PARTY_SIZE) + " people.")
+    if patch.budget_per_person is not None:
+        updates["budget_scope"] = "per_person" if patch.budget_per_person else "group"
+    if patch.budget_per_day is not None:
+        updates["budget_period"] = "per_day" if patch.budget_per_day else "trip"
+    if patch.meal_allowance_usd is not None:
+        cents = dollars(patch.meal_allowance_usd, "the meal allowance", notes)
+        if cents is not None:
+            updates["meal_allowance_cents"] = cents or None
+    if patch.reserve_usd is not None:
+        cents = dollars(patch.reserve_usd, "the amount to hold back", notes)
+        if cents is not None:
+            updates["reserve_cents"] = cents
+    if patch.max_walk_min is not None:
+        updates["max_walk_min"] = min(60, max(5, patch.max_walk_min))
+    return updates, notes
+
+
+def resolve_must_do(patch, constraints):
+    if patch.must_do is None:
+        return {}
+    return {"must_do": merged_list(constraints.must_do, normalized_interests(patch.must_do))[:5]}
 
 
 def merged_list(existing, added):
@@ -169,8 +267,9 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         if start is None:
             notes.append("I couldn't place \"" + patch.start_location + "\" in Manhattan or Brooklyn.")
         updates["start"] = start
-    budget_updates, budget_notes = resolve_budget(patch)
+    budget_updates, budget_notes = resolve_budget(patch, constraints)
     updates.update(budget_updates)
+    updates.update(resolve_must_do(patch, constraints))
     notes.extend(budget_notes)
     if patch.eligibility is not None:
         updates["eligibility"] = merged_list(constraints.eligibility, patch.eligibility)
@@ -197,6 +296,10 @@ def missing_fields(constraints):
         missing.append("start")
     if constraints.budget_cents is None and not constraints.budget_no_limit:
         missing.append("budget")
+    elif constraints.budget_cents and constraints.party_size > 1 and constraints.budget_scope is None:
+        missing.append("budget_scope")
+    elif set_aside_exceeds_limit(budget_terms(constraints)):
+        missing.append("budget_room")
     return missing
 
 
@@ -219,6 +322,18 @@ def named_dates(change):
         except ValueError:
             continue
     return named
+
+
+def refresh_dates(refresh, constraints):
+    """The planned dates a refresh applies to: the ones it names, or every planned date when it names none of them."""
+    named = named_dates(refresh)
+    chosen = []
+    for plan_date in constraints.dates:
+        if plan_date in named:
+            chosen.append(plan_date)
+    if chosen:
+        return chosen
+    return list(constraints.dates)
 
 
 def dates_to_plan(previous_constraints, constraints, plan, change):

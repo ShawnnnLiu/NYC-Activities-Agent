@@ -31,10 +31,10 @@ safety:
 - "unsafe": asks for help with something harmful or illegal.
 
 route:
-- "plan": asks for a plan, gives or changes planning details (dates, free hours, starting point, budget, discount cards such as a student ID, interests, pace), or asks to change the current plan.
-- "question": asks about the current plan or an activity in it without asking for any change.
+- "plan": asks for a plan, gives or changes planning details (dates, free hours, starting point, budget, discount cards such as a student ID, interests, pace), asks to change the current plan, or asks to refresh or check the latest listings or prices.
+- "question": asks about the current plan or an activity in it without asking for any change or for the latest listings or prices.
 - "out_of_scope": anything else, including asking to book, buy, or reserve, and places outside Manhattan and Brooklyn.
-The hardest boundary: "Why is the market on Saturday?" is "question", but "Swap the market on Saturday for something indoors" is "plan".
+The hardest boundary: "Why is the market on Saturday?" is "question", but "Swap the market on Saturday for something indoors" is "plan". "What does Sunday cost?" is "question", but "Refresh Sunday's prices" is "plan".
 
 Write a one-sentence reason first, then the labels.
 
@@ -93,12 +93,21 @@ Return null for every field the request does not mention.
 - dates: every date the plan should cover after this request, at most 3. When the user adds a date ("also Sunday"), list the known dates too. Leave a known date out only when the user replaces or drops it. "iso" is YYYY-MM-DD, "weekday" is the weekday the user named or null, "phrase" is the user's words. "This Saturday" and plain "Saturday" mean the next Saturday on or after today.
 - window: the free hours as 24-hour HH:MM. "10am to 9pm" is 10:00 to 21:00. "All day" is 10:00 to 20:00. An end after midnight is written as it is, such as 01:00.
 - start_location: where the user starts, in their words.
-- budget_usd: the total budget in dollars across all dates. budget_no_limit is true only when the user says there is no limit.
+- budget_usd: the budget amount the user states, as a number. budget_no_limit is true only when the user says there is no limit. A budget of zero is 0, not null.
+- budget_currency: only when the user names a currency other than US dollars, such as "EUR".
+- party_size: how many people the plan is for, counting the user, only when the user says. "Me and my sister" is 2.
+- budget_per_person: true only when the user says "each", "per person", or "apiece". False only when the user says "total", "in total", "shared", "split", "together", or "combined". Otherwise null, even when a group is mentioned: "$100 for the two of us" and "$100 for two people" are null, because the planner will ask.
+- budget_per_day: true for "$50 a day" or "per day", false for "for the weekend" or "in total", otherwise null.
+- meal_allowance_usd: only when the user asks to keep money for food inside the budget, per person per day.
+- reserve_usd: only when the user asks to keep some money unspent.
+- max_walk_min: only when the user says how long they are willing to walk between stops, in minutes.
+- must_do: specific activities or places the user insists on, such as "the Met", only when they say it must be included.
 - eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior".
 - age_band: only when the user states their age.
 - interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art".
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.
+- refresh: only when the user asks for the latest or refreshed listings or prices, otherwise null. "dates" lists the ISO dates to refresh, or is empty for every planned date. Asking to refresh a date does not change the dates field: leave dates null unless the user also adds, replaces, or drops a date.
 - change: only when a plan exists and the user asks to change it. "dates" lists the ISO dates it applies to, or is empty for every planned date. "instruction" is the change in the user's words.
 
 Details already known from earlier turns:
@@ -136,6 +145,7 @@ def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interes
         "- Judge from the title whether a candidate really fits the interests. Rows are sorted by a similarity score that cannot tell a real match from a near miss.",
         "- When too few candidates fit the interests, fill the rest of the day with the best general picks, such as sights, tours, and performances, instead of leaving it empty.",
         "- Skip items meant for a different audience, such as children's classes or fitness classes, unless the interests ask for them.",
+        "- A candidate with no published price can be picked. When two candidates suit the user equally well, prefer the one with a published price.",
         "- Fixed events happen only at their listed times, so do not pick two that overlap. Open items can happen any time inside their hours.",
         "- Leave room for travel between stops, roughly 15 to 30 minutes between neighborhoods.",
         "- Prefer variety: at most 2 picks from the same category.",
@@ -181,13 +191,20 @@ def explain_prompt(context, problems):
         "Facts to respect:",
         "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
         "- Never say anything is booked, reserved, or purchased.",
-        "- If a day is empty or mostly free, say plainly that few listings fit that day. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
         "- A stop with no published price is not free. Never call it free or $0.",
+        "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
+        "- If a day is empty or mostly free, say plainly that few listings fit that day. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
     ]
     if context["first_plan"]:
-        sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if prices are not published, that the total only counts transit fares.")
+        sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if some stops have no published price and there is no budget limit, that the total leaves those stops out.")
     else:
-        sections.append("- Do not mention unpublished prices or switching choices in the panel again. The user already knows.")
+        sections.append("- Do not mention switching choices in the panel again. The user already knows.")
+    if context["budget_reading"]:
+        sections.append("- Say in a few words how you read the budget, from the \"Budget read as\" line.")
+    if context["budget_status"]:
+        sections.append("- State the budget status in plain words: verified means it fits with published prices; estimated means some prices are estimates, counted at the higher amount; unverified means some stops have no published price, so you can't confirm the plan fits; over_limit means the counted costs are more than the limit, so say by how much.")
+    elif not context["first_plan"]:
+        sections.append("- Do not mention the budget status or unpublished prices again. The user already knows.")
     sections.extend([
         "",
         "What the user asked: " + context["request"],

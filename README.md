@@ -3,14 +3,27 @@
 An agent that turns a free-text request into a validated, priced itinerary for one to three dates in Manhattan and Brooklyn.
 It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 
-**Status on 2026-11-24:** ingest, retrieval, a first slice of the orchestration, and a basic front end are in.
-`planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, and `planner/tools/search_events.py` returns the ranked candidates for a date.
-`planner/orchestrator` runs one turn as a LangGraph graph: input check, a rewrite of short follow-ups into self-contained requests, constraint extraction, and for each date retrieval, selection, and scheduling, followed by the reply.
-The front end is a chat beside the plan, with three choices per time slot that switch without a model call.
-[data/README.md](data/README.md) describes the data and how thin it still is.
+**Status on 2026-11-26:** ingest, retrieval, live lookup, budget-driven planning, and a basic front end are in.
+`planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, together with 7 curated venues whose prices and hours were checked on their own pages.
+`planner/orchestrator` runs one turn as a LangGraph graph: input check, a rewrite of short follow-ups into self-contained requests, constraint extraction, and for each date live lookup, retrieval, pricing, selection, and a search over feasible day plans, then a step that splits the budget across the dates, followed by the reply.
+While planning, the agent fetches current NYC Parks and permitted-event listings and confirms curated venue prices on the venues' own pages, with the source URL and retrieval time shown for each, as described in [docs/06](docs/06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26).
+The front end is a chat beside the plan, with three choices per time slot that switch without a model call, and a budget panel that says how sure the totals are.
+[data/README.md](data/README.md) describes the data and how thin it still is: only 13 events say they are free and 7 venues have sourced prices, so most event prices are unknown.
 
-Not built yet: `check_plan`, `live_search`, discount rules in `price_items`, profiles, the model-based repair attempt, and the streamed step log.
+Not built yet: `check_plan` as a separate tool, profiles, the model-based repair attempt, the streamed step log, and accessibility needs such as step-free routes.
 Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
+
+## How the budget works
+
+- The budget is read as an amount in US dollars, shared or per person, for the whole plan or per date, covering admissions and transit fares, with an optional meal allowance and an amount to hold back. The plan shows that reading in one sentence and lists what it does not cover, such as food.
+- When it matters and the request does not say, such as "$100 for two people", the agent asks one short question.
+- Every price has a status: verified (sourced and recently confirmed, or the listing says it is free), estimated (sourced but stale), a range (counted at its top price), or unknown (never counted as free).
+- An activity without a published price can still go into the plan, and it is never counted as free.
+  With a limit, such a stop makes the budget "not confirmed", because the plan can't be shown to fit.
+  The budget status, verified, estimated, or not confirmed, is kept separate from whether the schedule works.
+- Discounts apply only on their dates and only when the user said they qualify. A deal that needs a reservation, or a pay-what-you-wish with no minimum, is shown but not counted.
+- The agent compares complete feasible day plans, including the fares their routes need, tries a cheaper suitable stop before dropping one, and compares the dates together so the first date does not use up the money. It never rewards spending.
+- Every swap, budget change, and party-size change recalculates the whole plan. A change that would break the limit is refused; the limit is never relaxed by the agent.
 
 ## Running the agent on your computer
 
@@ -79,6 +92,8 @@ python -m planner.ingest.load
 
 On Windows, run the same two modules with `.\.venv\Scripts\python.exe -m ...`.
 The three sources need no credential beyond the Gemini key.
+During planning the agent also fetches listings and checks venue prices live, which needs no credential at all and no search provider.
+Set `PLANNER_LIVE_LOOKUP=0` to plan from the store only.
 
 **Tests.** They use fixtures and make no API calls, even when a key is set:
 

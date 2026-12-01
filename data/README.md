@@ -13,6 +13,8 @@ The store's tables are described in [docs/04](../docs/04-data-model.md).
 | `staging/<source>/manifest.json` | The snapshot used, the record count, and the embedding model, size, and text format |
 | `curated/neighborhoods.csv` | The 33 community districts in Manhattan and Brooklyn that serve as neighborhoods, with display names |
 | `curated/place_aliases.csv` | Neighborhood names and landmarks that users type, each mapped to a neighborhood |
+| `curated/venues.csv` | Visitable venues checked on their own pages: price, price basis, fees, the text the live check looks for, hours, and the dates those hours hold |
+| `curated/discount_rules.csv` | Student, senior, resident, and free-hours rules for those venues, each with its conditions and source |
 | `reference/community_districts.geojson` | NYC community district boundaries with water areas included, from NYC Open Data dataset `6ak9-vek3`, plus each district's land centroid from dataset `5crt-au7u`. Used to place records by coordinates and to find their borough. |
 | `planner.db` | The store, built from `staging/` and `curated/`. It is not committed, because it can be rebuilt in under a second with no API key. |
 
@@ -73,9 +75,10 @@ The 2026-11-24 build holds 259 events and 313 venues.
 | 67 | Permitted events, placed by their community board |
 | 64 | Events longer than 3 hours, loaded as drop-in events, mostly farmers markets |
 | 313 | Wikivoyage venues, all with `visitable` set to 0. 22 have no coordinates and are skipped. |
-| 0 | Visitable venues. These come only from the curated venue file, which is not written yet. |
+| 7 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, date exceptions, and discount rules |
+| 13 | Events whose own listing says they are free. Every other event's price is unknown. |
 
-Until curated venues exist, `search_events` returns events only.
+`search_events` returns events and the curated venues open on the date.
 With a 10:00 to 21:00 window from Midtown, most dates from Nov 24 to Dec 8 have 9 to 16 candidates, about half of them fitness classes, and Saturday Dec 5 has 29.
 After Dec 8 the Parks feed has not published yet, so those dates have almost nothing.
 
@@ -97,7 +100,7 @@ After Dec 8 the Parks feed has not published yet, so those dates have almost not
 - Permitted events have no description and no coordinates, and their titles are often terse.
   The "Special Event" type has 1,434 rows in Manhattan and Brooklyn, mostly private park permits, and is left out until someone filters it by hand.
 - 4 Parks events have neither a park id nor coordinates, so their borough is null and the load skips them.
-- No source gives a price, so every event's price is unknown.
+- No event source gives a price field. An event counts as free only when its own description says so without conditions, and every other event's price is unknown.
 - A recurring event has one record per date, so the same title can fill a raw similarity ranking.
   Retrieval filters by date first, which removes most of this.
 

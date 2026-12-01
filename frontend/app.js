@@ -62,6 +62,9 @@ function clockLabel(minutes) {
 }
 
 function money(cents) {
+  if (cents < 0) {
+    return "-" + money(-cents);
+  }
   if (cents % 100 === 0) {
     return "$" + cents / 100;
   }
@@ -89,20 +92,52 @@ function hostName(url) {
   }
 }
 
+const BUDGET_STATUS_LABELS = {
+  verified: "Verified",
+  estimated: "Estimated",
+  unverified: "Not confirmed",
+  over_limit: "Over limit",
+  no_limit: "No limit",
+};
+
 function priceText(price) {
-  if (price.final_cents === null) {
+  if (price.status === "unknown" || price.planning_cents === null && price.status !== "range") {
     return "Price not published";
   }
-  if (price.final_cents === 0) {
+  if (price.status === "range") {
+    if (price.max_cents === null) {
+      return "From " + money(price.list_cents) + ", top price not published";
+    }
+    return money(price.list_cents) + " to " + money(price.max_cents) + " a ticket, counted at " + money(price.planning_cents);
+  }
+  if (price.planning_cents === 0) {
     return "Free";
   }
+  let text = money(price.planning_cents);
+  if (price.quantity > 1) {
+    text = text + " for " + price.quantity + " (" + money(price.final_cents) + " for you)";
+  }
   if (price.applied_rule) {
-    return money(price.list_cents) + " - " + money(price.applied_discount_cents) + " " + price.applied_rule.label + " = " + money(price.final_cents);
+    text = text + " · " + price.applied_rule.label;
   }
-  if (price.is_from_price) {
-    return "from " + money(price.final_cents);
+  if (price.status === "estimated") {
+    text = text + " · estimate";
   }
-  return money(price.final_cents);
+  return text;
+}
+
+function priceDetails(price) {
+  const parts = [];
+  if (price.basis) {
+    parts.push(price.basis);
+  }
+  if (price.fees_cents > 0) {
+    parts.push("includes " + money(price.fees_cents) + " fee per ticket");
+  }
+  if (price.note) {
+    parts.push(price.note);
+  }
+  return parts.join(" · ");
 }
 
 function deltaText(option) {
@@ -113,7 +148,7 @@ function deltaText(option) {
     return "Already in your plan";
   }
   if (option.blocked_by === "budget") {
-    return money(option.over_budget_cents) + " over budget";
+    return "Would go " + money(option.over_budget_cents) + " over your limit";
   }
   const parts = [];
   const delta = option.delta;
@@ -123,11 +158,14 @@ function deltaText(option) {
   if (delta.travel_min < 0) {
     parts.push(-delta.travel_min + " min less travel");
   }
-  if (delta.price_cents !== null && delta.price_cents !== 0) {
-    parts.push(signedMoney(delta.price_cents));
+  const tripChange = (delta.price_cents || 0) + delta.fare_cents;
+  if (delta.price_cents === null) {
+    parts.push("cost change unknown");
+  } else if (tripChange !== 0) {
+    parts.push("trip total " + signedMoney(tripChange));
   }
   if (delta.fare_cents !== 0) {
-    parts.push(signedMoney(delta.fare_cents) + " fares");
+    parts.push("of which fares " + signedMoney(delta.fare_cents));
   }
   if (parts.length === 0) {
     return "Same travel and cost";
@@ -197,38 +235,110 @@ function renderIntro() {
   messagesElement.appendChild(intro);
 }
 
+function budgetRow(list, label, value, className) {
+  const row = element("div", className ? "budget-row " + className : "budget-row");
+  row.appendChild(element("span", null, label));
+  row.appendChild(element("span", "budget-amount", value));
+  list.appendChild(row);
+}
+
+function overLimitCents(budget) {
+  if (budget.limit_cents === null) {
+    return 0;
+  }
+  return Math.max(0, budget.total_cents - budget.limit_cents);
+}
+
+function unpublishedWarning(budget) {
+  const count = budget.unknown_price_items;
+  const subject = count === 1 ? "1 stop has" : count + " stops have";
+  if (budget.limit_cents === null) {
+    return subject + " no published price, so the total counts only what is published.";
+  }
+  const overCents = overLimitCents(budget);
+  if (overCents > 0) {
+    return subject + " no published price, so the plan may be more than " + money(overCents) + " over your " + money(budget.limit_cents) + " limit.";
+  }
+  return subject + " no published price, so I can't confirm the plan fits your " + money(budget.limit_cents) + " limit.";
+}
+
+function budgetBar(budget) {
+  const bar = element("div", "budget-bar");
+  if (overLimitCents(budget) > 0) {
+    bar.classList.add("over");
+  }
+  const fill = element("span");
+  const share = Math.min(1, budget.total_cents / budget.limit_cents);
+  fill.style.width = (share * 100).toFixed(1) + "%";
+  bar.appendChild(fill);
+  return bar;
+}
+
 function renderBudget(plan) {
   budgetElement.replaceChildren();
   if (!plan) {
     return;
   }
   const budget = plan.budget;
-  let total = "Total " + money(budget.total_cents);
+  const header = element("div", "budget-header");
+  let total = "Planned " + money(budget.total_cents);
   if (budget.limit_cents !== null) {
     total = total + " of " + money(budget.limit_cents);
   }
-  budgetElement.appendChild(element("span", "budget-total", total));
-  const notes = [];
-  if (budget.transport_cents > 0) {
-    notes.push(money(budget.transport_cents) + " in fares");
+  header.appendChild(element("span", "budget-total", total));
+  const badge = element("span", "budget-status status-" + budget.status, BUDGET_STATUS_LABELS[budget.status] || budget.status);
+  badge.title = budget.status_reason;
+  header.appendChild(badge);
+  budgetElement.appendChild(header);
+  if (budget.limit_cents !== null && budget.limit_cents > 0) {
+    budgetElement.appendChild(budgetBar(budget));
   }
+  if (budget.terms) {
+    budgetElement.appendChild(element("div", "budget-terms", "Read as " + budget.terms.text + "."));
+  }
+  const rows = element("div", "budget-rows");
+  budgetRow(rows, "Admissions", money(budget.admissions_cents));
+  budgetRow(rows, "Transit fares", money(budget.transport_cents));
+  if (budget.meals_cents > 0) {
+    budgetRow(rows, "Meal allowance", money(budget.meals_cents));
+  }
+  if (budget.reserve_cents > 0) {
+    budgetRow(rows, "Held back", money(budget.reserve_cents));
+  }
+  if (budget.estimated_cents > 0) {
+    budgetRow(rows, "of which estimated", money(budget.estimated_cents));
+  }
+  const overCents = overLimitCents(budget);
+  if (overCents > 0) {
+    budgetRow(rows, "Over by", money(overCents));
+  } else if (budget.remaining_cents !== null) {
+    budgetRow(rows, "Unallocated", money(budget.remaining_cents));
+  } else if (budget.limit_cents !== null) {
+    budgetRow(rows, "Left for unpublished prices", money(budget.limit_cents - budget.total_cents), "wide");
+  }
+  budgetElement.appendChild(rows);
+  const warnings = [];
   if (budget.unknown_price_items > 0) {
-    const noun = budget.unknown_price_items === 1 ? "price" : "prices";
-    notes.push(budget.unknown_price_items + " " + noun + " not published, not counted");
+    warnings.push(unpublishedWarning(budget));
+  }
+  if (budget.status_reason && budget.status === "estimated") {
+    warnings.push(budget.status_reason);
+  }
+  for (const text of warnings) {
+    budgetElement.appendChild(element("div", "budget-warning", text));
+  }
+  const notes = [];
+  if (budget.terms && budget.terms.excluded.length) {
+    notes.push("Not included: " + budget.terms.excluded.join(", "));
   }
   if (budget.potential_savings_cents > 0) {
-    notes.push("potential -" + money(budget.potential_savings_cents));
+    notes.push("could save " + money(budget.potential_savings_cents) + " more with a reservation, not counted");
+  }
+  if (budget.verified_as_of) {
+    notes.push("prices checked as of " + dateLabel(budget.verified_as_of.slice(0, 10)));
   }
   if (notes.length) {
-    budgetElement.appendChild(element("span", "budget-note", notes.join(" · ")));
-  }
-  if (budget.limit_cents !== null && budget.limit_cents > 0) {
-    const bar = element("div", "budget-bar");
-    const fill = element("span");
-    const share = Math.min(1, budget.total_cents / budget.limit_cents);
-    fill.style.width = (share * 100).toFixed(1) + "%";
-    bar.appendChild(fill);
-    budgetElement.appendChild(bar);
+    budgetElement.appendChild(element("div", "budget-note", notes.join(" · ")));
   }
 }
 
@@ -324,7 +434,7 @@ function optionElement(day, slot, option) {
   button.appendChild(element("span", "option-meta", meta));
   button.appendChild(element("span", "option-price", priceText(option.price)));
   if (option.price.potential_rule) {
-    const potential = "Potential -" + money(option.price.potential_discount_cents) + " with " + option.price.potential_rule.label + " (not guaranteed)";
+    const potential = "Could be " + money(option.price.potential_final_cents) + " with " + option.price.potential_rule.label + ": " + option.price.potential_rule.advance_step + " (not counted)";
     button.appendChild(element("span", "option-potential", potential));
   }
   if (!selected) {
@@ -334,6 +444,30 @@ function optionElement(day, slot, option) {
     chooseOption(day.date, slot.slot_id, option.candidate_id);
   });
   return button;
+}
+
+function sourceLink(url) {
+  const link = element("a", null, hostName(url));
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function priceNotesElement(price) {
+  const countedNotes = price.counted_notes || [];
+  const uncountedConditions = price.conditions || [];
+  if (!countedNotes.length && !uncountedConditions.length) {
+    return null;
+  }
+  const list = element("ul", "slot-conditions");
+  for (const note of countedNotes) {
+    list.appendChild(element("li", null, note));
+  }
+  for (const condition of uncountedConditions) {
+    list.appendChild(element("li", null, condition + " (not counted)"));
+  }
+  return list;
 }
 
 function slotElement(day, slot) {
@@ -353,14 +487,20 @@ function slotElement(day, slot) {
     options.appendChild(element("div", "no-alternatives", "Nothing else fits this time slot."));
   }
   card.appendChild(options);
+  const details = priceDetails(chosen.price);
+  if (details) {
+    card.appendChild(element("div", "slot-basis", details));
+  }
+  const priceNotes = priceNotesElement(chosen.price);
+  if (priceNotes) {
+    card.appendChild(priceNotes);
+  }
   const source = element("div", "slot-source", "Source: ");
-  const link = element("a", null, hostName(chosen.source_url));
-  link.href = chosen.source_url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  source.appendChild(link);
-  if (chosen.price.as_of) {
-    source.appendChild(document.createTextNode(" · as of " + dateLabel(chosen.price.as_of)));
+  source.appendChild(sourceLink(chosen.source_url));
+  if (chosen.price.verified_at) {
+    source.appendChild(document.createTextNode(" · price checked " + dateLabel(chosen.price.verified_at.slice(0, 10))));
+  } else if (chosen.price.as_of) {
+    source.appendChild(document.createTextNode(" · listing from " + dateLabel(chosen.price.as_of)));
   }
   card.appendChild(source);
   return card;
@@ -374,7 +514,11 @@ function renderDay(day) {
   const heading = element("div", "day-heading");
   heading.appendChild(element("h2", null, dateLabel(day.date)));
   if (day.slots.length) {
-    heading.appendChild(element("span", "day-total", "Day total " + money(day.subtotal_cents)));
+    let dayTotal = "Day total " + money(day.subtotal_cents);
+    if (day.limit_cents !== null && day.limit_cents !== undefined) {
+      dayTotal = dayTotal + " of " + money(day.limit_cents);
+    }
+    heading.appendChild(element("span", "day-total", dayTotal));
   }
   dayElement.appendChild(heading);
   if (day.slots.length && day.relax.length) {
@@ -385,7 +529,7 @@ function renderDay(day) {
     dayElement.appendChild(element("div", "day-note", "Few listings fit this day: " + details.join("; ") + "."));
   }
   if (!day.slots.length) {
-    const empty = element("div", "empty-state", "Nothing fit on this day.");
+    const empty = element("div", "empty-state", "Nothing fit on this day within your hours and budget.");
     if (day.relax.length) {
       const list = element("ul", "relax");
       for (const suggestion of day.relax) {
@@ -519,7 +663,28 @@ function rememberedSession() {
   }
 }
 
+async function showSetupProblems() {
+  const banner = document.getElementById("setup-banner");
+  try {
+    const health = await api("GET", "/api/health");
+    const problems = [];
+    if (health.gemini && health.gemini.problem) {
+      problems.push(health.gemini.problem);
+    }
+    if (health.database && health.database.problem) {
+      problems.push(health.database.problem);
+    }
+    if (problems.length) {
+      banner.textContent = problems.join(" ");
+      banner.hidden = false;
+    }
+  } catch (error) {
+    console.warn("Health check failed", error);
+  }
+}
+
 async function start() {
+  showSetupProblems();
   const remembered = rememberedSession();
   if (remembered) {
     try {

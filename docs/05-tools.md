@@ -60,7 +60,7 @@ A date holds a few hundred rows at most, so this costs nothing measurable.
 | Date | Events on that plan date. Visitable venues with hours on that weekday. |
 | Hours | A fixed event must start and end inside the window. A drop-in event's span or a venue's hours, clipped to the window, must leave room for the visit length. |
 | Area | The item's neighborhood is within 60 transit minutes of the start. Every neighborhood in the store is in Manhattan or Brooklyn. |
-| Price | The list price is at or under the cap. Unknown prices pass this filter and are handled in pricing. |
+| Price | The list price, or for a venue the lowest price any of its discounts gives on the date, is at or under the cap. Unknown prices pass this filter and are handled in pricing, which applies only the discounts the user holds. |
 | Age | The item's minimum age is at most the youngest age in the band: 0 for `under_18`, 18 for `18_to_20`, 21 for `21_plus`. An item with a minimum age is excluded when the band is unknown. |
 | Nightlife | The `nightlife` category is excluded unless requested |
 | Exclusions | Not in `exclude_ids` |
@@ -104,6 +104,9 @@ If the embedding call fails, the score falls back to the share of an interest's 
 
 ## 3. `price_items`
 
+**Built on 2026-11-26:** `planner/tools/price_items.py` prices each candidate for the party on the date, with the user's flags, and returns the status, totals, and evidence fields in [04](04-data-model.md#34-price).
+Rules 2 to 6 below are implemented with three refinements: a rule that needs a card covers one ticket in a group; a pay-what-you-wish rule applies at its published minimum and, without one, stays a condition while the full price is counted; and a rule with a time window applies only when the visit's start time is known and inside it.
+
 Returns the three price numbers for each item, for this user, on this date.
 
 **Called by:** `retrieve_and_price`, `update_profile`, `check_plan`, and the model in `answer_question`.
@@ -120,7 +123,7 @@ Returns the three price numbers for each item, for this user, on this date.
 1. Read the list price from the event or the venue.
    If it is unknown, return a price with every amount null and stop.
 2. Collect the discount rules for the venue that match the date: weekday, date range, and time window.
-   When `start_min` is null, rules with a time window are skipped here and handled as separate candidates, as described below.
+   When `start_min` is null, rules with a time window are skipped here and handled by the prices for each start time, as described below.
 3. Keep the rules the user qualifies for: `requires_flag` is null or in `eligibility`.
 4. Among those with `needs_advance_step` set to 0, the one with the lowest resulting price is the **applied** discount.
    Discounts do not stack.
@@ -132,9 +135,12 @@ Returns the three price numbers for each item, for this user, on this date.
 
 A rule with a time window, such as free entry on one evening a week, changes the price only at certain hours.
 Before scheduling, the visit time is not known.
-`retrieve_and_price` therefore adds one extra candidate per such rule, with the id `ven:<id>@<rule id>`, the deal's window as its available time, and the deal's price.
-The scheduler treats it like any open-window item with a narrower window.
-`check_plan` later reprices every pick at its scheduled start time, so a deal price can never survive outside its window.
+
+**Built on 2026-11-30:** `prices_by_start` splits the day at every deal window's edges and prices the venue once for a visit starting in each range.
+`retrieve_and_price` stores the ranges on the candidate as `prices_by_start`, and `price` stays the price for an unknown start, which leaves every time-bound deal as a condition.
+Whenever a stop is placed at a time (scheduling, an alternative's evaluation, a swap, or rebuilding the plan), it takes the price for its start, so a deal applies only inside its window and never survives outside it.
+A deal that needs a ticket in advance becomes a potential saving, and one that does not lowers the counted cost.
+The planned extra candidates with ids `ven:<id>@<rule id>` were not built, so the scheduler does not move a visit into a deal's window.
 
 **Output:** one price object from [04](04-data-model.md#34-price) per item.
 
@@ -161,6 +167,10 @@ Returns the time, mode, and fare between two stops.
 3. Look up the pair and period in `travel_times`.
 4. The mode is `walk` when a walk time exists and is 20 minutes or less, with a fare of 0.
    Otherwise the mode is `transit` with the table's time and fare.
+
+**Built on 2026-11-30:** the user's walking limit (`max_walk_min`, 20 by default) is a ceiling, never a reason to walk.
+A walk within it is taken when it is 20 minutes or less or no slower than transit.
+When the budget cannot pay for a transit round trip for the party on each date, every walk within the limit is taken to save the fares.
 5. If the pair is missing, estimate from the distance between the two centroids and set `estimated` to true.
    `check_plan` turns that into a warning.
 
@@ -239,6 +249,11 @@ The two fields stay separate only so that repair can tell a budget problem from 
 | `END_TIME_ESTIMATED` | An event's end time is a category default, not from the source |
 
 ## 6. `live_search`
+
+**Built:** `planner/live/lookup.py` and `planner/live/fetcher.py`, on 2026-11-26.
+It runs for stale, missing, or thin listings and for stale venue prices, not only for a thin date.
+The triggers, freshness rules, and limits are in [06](06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26).
+The text below is the original proposal.
 
 A fallback for a thin date.
 It queries official sources live, normalizes the results with the same code as the batch pipeline, saves them to the store, and returns them as candidates.

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from planner.budget import committed_cents, is_unresolved
 from planner.config import ARRIVAL_BUFFER_MIN
 from planner.models import Leg, TimeWindow
 
@@ -18,6 +19,14 @@ class DayContext:
     window: TimeWindow
     start_neighborhood_id: str
     travel: object
+    # Everyone in the party pays a fare on every transit leg.
+    party_size: int = 1
+
+
+def party_leg(values, day):
+    values = dict(values)
+    values["fare_cents"] = values["fare_cents"] * day.party_size
+    return Leg(**values)
 
 
 def buffer_before(candidate):
@@ -60,6 +69,19 @@ def reaches_next(candidate, end_min, following, day):
     return ready_min <= following.start_min
 
 
+def priced_at(candidate, start_min):
+    for timed in candidate.prices_by_start:
+        if timed.start_min <= start_min < timed.end_min:
+            if timed.price == candidate.price:
+                return candidate
+            return candidate.model_copy(update={"price": timed.price})
+    return candidate
+
+
+def placed_at(candidate, start_min, end_min):
+    return Placed(priced_at(candidate, start_min), start_min, end_min)
+
+
 def fit_between(candidate, previous, following, day):
     times = visit_times(candidate, arrival_after(previous, candidate, day))
     if times is None:
@@ -67,7 +89,7 @@ def fit_between(candidate, previous, following, day):
     start_min, end_min = times
     if not reaches_next(candidate, end_min, following, day):
         return None
-    return Placed(candidate, start_min, end_min)
+    return placed_at(candidate, start_min, end_min)
 
 
 def neighbors(timeline, index):
@@ -108,6 +130,25 @@ def schedule(picks, day):
     return timeline, unplaced
 
 
+def still_fits_at_its_time(placed, previous, day):
+    candidate = placed.candidate
+    if placed.start_min < arrival_after(previous, candidate, day) + buffer_before(candidate):
+        return False
+    if candidate.kind == "fixed":
+        return placed.start_min == candidate.available.start_min and placed.end_min == candidate.available.end_min
+    return candidate.available.start_min <= placed.start_min and placed.end_min <= candidate.available.end_min
+
+
+def timeline_still_fits(timeline, day):
+    """True when every stop can still happen at its current time with the travel between them."""
+    previous = None
+    for placed in timeline:
+        if not still_fits_at_its_time(placed, previous, day):
+            return False
+        previous = placed
+    return previous is None or previous.end_min <= day.window.end_min
+
+
 def stop_id(placed):
     if placed is None:
         return START
@@ -132,12 +173,12 @@ def leg_into(placed, previous, day):
     else:
         depart_min = previous.end_min
     values = day.travel.leg(stop_id(previous), stop_id(placed), stop_neighborhood(previous, day), placed.candidate.neighborhood_id, depart_min)
-    return Leg(**values)
+    return party_leg(values, day)
 
 
 def leg_out_of(placed, following, day):
     values = day.travel.leg(stop_id(placed), stop_id(following), placed.candidate.neighborhood_id, stop_neighborhood(following, day), placed.end_min)
-    return Leg(**values)
+    return party_leg(values, day)
 
 
 def day_legs(timeline, day):
@@ -152,16 +193,27 @@ def day_legs(timeline, day):
     return legs
 
 
-def known_final_cents(candidate):
-    if candidate.price is None or candidate.price.final_cents is None:
+def admission_cents(candidate):
+    """What this stop commits for the party. An unresolved price adds nothing here; it is counted separately as an
+    unknown, which keeps the budget from being called verified."""
+    value = committed_cents(candidate.price)
+    if value is None:
         return 0
-    return candidate.price.final_cents
+    return value
+
+
+def unresolved_count(timeline):
+    count = 0
+    for placed in timeline:
+        if is_unresolved(placed.candidate.price):
+            count = count + 1
+    return count
 
 
 def day_cost_cents(timeline, legs):
     total = 0
     for placed in timeline:
-        total = total + known_final_cents(placed.candidate)
+        total = total + admission_cents(placed.candidate)
     for leg in legs:
         total = total + leg.fare_cents
     return total

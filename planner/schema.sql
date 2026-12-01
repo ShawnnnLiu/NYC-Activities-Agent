@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS venues (
     fetched_at TEXT,
     verified_at TEXT,
     embedding BLOB,
+    fees_cents INTEGER NOT NULL DEFAULT 0 CHECK (fees_cents >= 0),
+    price_basis TEXT,
+    price_check_text TEXT,
+    hours_valid_from TEXT,
+    hours_valid_to TEXT,
+    price_checked_at TEXT,
+    price_check_status TEXT,
     UNIQUE (source, source_id),
     CHECK (
         visitable = 0
@@ -54,6 +61,15 @@ CREATE TABLE IF NOT EXISTS venue_hours (
     close_min INTEGER NOT NULL,
     PRIMARY KEY (venue_id, weekday),
     CHECK (close_min > open_min)
+);
+
+CREATE TABLE IF NOT EXISTS venue_hour_exceptions (
+    venue_id INTEGER NOT NULL REFERENCES venues (id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    open_min INTEGER,
+    close_min INTEGER,
+    PRIMARY KEY (venue_id, date),
+    CHECK ((open_min IS NULL AND close_min IS NULL) OR close_min > open_min)
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -81,6 +97,7 @@ CREATE TABLE IF NOT EXISTS events (
     list_price_cents INTEGER CHECK (list_price_cents >= 0),
     price_max_cents INTEGER,
     price_note TEXT,
+    price_basis TEXT,
     min_age INTEGER,
     image_url TEXT,
     source_url TEXT NOT NULL,
@@ -134,6 +151,23 @@ CREATE TABLE IF NOT EXISTS embedding_cache (
     vector BLOB NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS live_fetches (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('listings', 'price_check')),
+    url TEXT NOT NULL,
+    subject TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ok', 'failed', 'mismatch')),
+    http_status INTEGER,
+    records INTEGER NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+);
+
+CREATE INDEX IF NOT EXISTS live_fetches_by_source ON live_fetches (source, purpose, started_at);
 
 CREATE TABLE IF NOT EXISTS ingest_runs (
     id INTEGER PRIMARY KEY,

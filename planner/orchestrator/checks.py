@@ -13,6 +13,7 @@ MINUTES_IN_DAY = 1440
 DOLLARS = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{1,2})?)")
 CLOCK_WITH_MINUTES = re.compile(r"\b(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s?m\b\.?)?", re.IGNORECASE)
 CLOCK_HOUR_ONLY = re.compile(r"(?<![:\d])(\d{1,2})\s*([ap])\.?\s?m\b\.?", re.IGNORECASE)
+NO_PRICE_CLAIM = re.compile(r"\b(no published price|price (is )?not published|unknown price|no listed price)\b", re.IGNORECASE)
 BOOKING_CLAIM = re.compile(
     r"\b(booked|purchased|bought|reserved for you|i reserved|i've reserved|have reserved|tickets are secured)\b",
     re.IGNORECASE,
@@ -22,7 +23,10 @@ BOOKING_CLAIM = re.compile(
 def price_amounts(price, amounts):
     if price is None:
         return
-    for value in (price.list_cents, price.final_cents, price.potential_final_cents, price.potential_discount_cents, price.applied_discount_cents):
+    for value in (
+        price.list_cents, price.final_cents, price.potential_final_cents, price.potential_discount_cents,
+        price.applied_discount_cents, price.total_cents, price.planning_cents, price.max_cents,
+    ):
         if value is not None:
             amounts.add(value)
 
@@ -38,10 +42,19 @@ def plan_amounts(plan, constraints):
     if plan is None:
         return amounts
     budget = plan.budget
-    for value in (budget.limit_cents, budget.admissions_cents, budget.transport_cents, budget.total_cents, budget.remaining_cents, budget.potential_savings_cents):
+    for value in (
+        budget.limit_cents, budget.admissions_cents, budget.transport_cents, budget.total_cents, budget.remaining_cents,
+        budget.potential_savings_cents, budget.meals_cents, budget.reserve_cents, budget.known_cents, budget.estimated_cents,
+    ):
         add_total(amounts, value)
+    if budget.limit_cents is not None:
+        add_total(amounts, budget.total_cents - budget.limit_cents)
+    if budget.terms is not None:
+        for value in (budget.terms.amount_cents, budget.terms.day_limit_cents, budget.terms.meal_allowance_cents):
+            add_total(amounts, value)
     for day in plan.days:
         add_total(amounts, day.subtotal_cents)
+        add_total(amounts, day.limit_cents)
         day_fares = 0
         for leg in day.legs:
             add_total(amounts, leg.fare_cents)
@@ -218,6 +231,8 @@ def reply_problems(text, plan, constraints, earlier_reply=None):
             problems.append("the time " + mention + " is not in the plan")
     for snippet in altered_titles(text, plan):
         problems.append("\"" + snippet + "...\" does not match a title in the plan exactly")
+    if plan is not None and plan.budget.unknown_price_items == 0 and NO_PRICE_CLAIM.search(text):
+        problems.append("it says a stop has no published price, but every stop in the plan has one")
     if BOOKING_CLAIM.search(text):
         problems.append("it claims something was booked or bought")
     if repeats_opening(text, earlier_reply):

@@ -49,3 +49,28 @@ def query_vectors(connection, queries, embed_queries):
     for index, text_sha256 in enumerate(hashes):
         matrix[index] = vectors[text_sha256]
     return matrix
+
+
+def document_vectors(connection, texts, embed_documents):
+    """Vectors for formatted document texts, from the cache or one embedding call for the rest."""
+    hashes = []
+    for text in texts:
+        hashes.append(text_hash(text))
+    vectors = cached_vectors(connection, hashes)
+    missing_texts = []
+    missing_hashes = []
+    for text, text_sha256 in zip(texts, hashes, strict=True):
+        if text_sha256 not in vectors and text_sha256 not in missing_hashes:
+            missing_texts.append(text)
+            missing_hashes.append(text_sha256)
+    if missing_texts:
+        new_vectors = embed_documents(missing_texts)
+        new_by_hash = {}
+        for index, text_sha256 in enumerate(missing_hashes):
+            new_by_hash[text_sha256] = new_vectors[index]
+        store_vectors(connection, new_by_hash)
+        vectors.update(new_by_hash)
+    rows = []
+    for text_sha256 in hashes:
+        rows.append(vectors[text_sha256])
+    return rows

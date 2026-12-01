@@ -61,6 +61,7 @@ Steps 3 and 4 are pure code and carry most of the correctness, so they come firs
 
 Each row is something this spec assumed in order to be complete.
 The recommendation is what the docs currently describe.
+A recommendation that starts with "Proposed, awaiting team sign-off" is what the code does today, and the team has not agreed to it yet.
 
 ### 3.1 For the team
 
@@ -83,22 +84,23 @@ The recommendation is what the docs currently describe.
 | 10 | Question route | A bounded tool loop of at most 3 calls | Answer from the current plan only, with no tools |
 | 11 | Repair order | Code first, then one model reselection, cap of 2 per date | Model first |
 | 12 | Selection fallback | Greedy code-only selection when the model fails | Fail the date |
-| 13 | Budget split across dates | A hard day cap with a small reserve for later dates, plus a soft even target | Plan all dates in one model call |
+| 13 | Budget split across dates | Proposed, awaiting team sign-off (since 2026-11-26): split the money only after every date's feasible plans are compared, keeping an empty day as an option, see [03](03-orchestration.md#411-the-per-date-loop-and-the-shared-budget) | A hard day cap with a small reserve for later dates, plus a soft even target, or plan all dates in one model call |
 | 14 | Trip home | Planned, shown, and budgeted, but allowed to end after the free window | Require it inside the window |
 
 ### 3.3 For pricing and data
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
-| 15 | Items with an unknown price | Still open, and it now conflicts with the hard budget: a plan that contains one cannot be proven to be within budget. The docs currently allow them with a warning and leave them out of totals. | Exclude them whenever a budget limit is set, which removes most nightlife |
+| 15 | Items with an unknown price | Proposed, awaiting team sign-off (since 2026-11-30): with or without a limit, an item with no published price can be picked and counts as unknown, never as $0. The selection prompt prefers a priced item when two suit the user equally well. With a limit, the budget status is `unverified` and the reply and the panel say the plan can't be confirmed to fit. | Exclude them whenever a budget limit is set. Tried until 2026-11-30: only 7 venues and 13 free events have prices, so a budgeted day had 3 to 7 options and almost no events. |
 | 16 | Scope of potential discounts | Only programs whose flag the user already has | Also programs the user could get, such as a resident without an IDNYC card |
-| 17 | Ticket price ranges | Budget the cheapest listed ticket and label it "from" | Budget the midpoint |
-| 18 | Party size | One person in v1 | Multiply prices by a party size |
+| 17 | Ticket price ranges | Proposed, awaiting team sign-off (since 2026-11-26): budget a range at its top price for every ticket and show it as a range, because the cheapest ticket is not a confirmed payable price. A range with no top price counts as unknown. | Budget the cheapest listed ticket and label it "from", or budget the midpoint |
+| 18 | Party size | Proposed, awaiting team sign-off (since 2026-11-26): plans cover 1 to 10 people. Every ticket is counted, a personal discount covers the user's ticket only, and a budget for two or more people asks whether it is shared or per person. | One person in v1 |
 | 19 | Start location outside Manhattan and Brooklyn | Ask for a starting point inside the two boroughs | Accept any start and add travel from it |
-| 20 | Events from sources with no price field | Unknown unless a cited page states a source-wide price | Assume free |
+| 20 | Events from sources with no price field | Proposed, awaiting team sign-off (since 2026-11-26): an event is free only when its own listing says so without conditions. Every other event price is unknown. | Also accept a source-wide price that a cited page states, or assume free |
 | 21 | Travel time table | A calibrated estimate first, with its error measured | A routing API in batch |
 | 22 | Profiles | A picker with no accounts | Real sign-in |
 | 23 | A category for sights such as observation decks, bridges, and landmarks | Add `landmark` to the fixed list when the curated venues are written. Today 209 of the 313 Wikivoyage venues fall in `other`, most of them sights. | Leave sights in `other` |
+| 24 | Budget currency and reading | Proposed, awaiting team sign-off (since 2026-11-26): budgets are in US dollars only, and a budget in another currency gets a request for dollars. A budget is read as shared or per person and per date or for the whole plan, with an optional meal allowance and reserve, see [04](04-data-model.md#31-constraints). | Convert other currencies at a stated rate |
 
 ### 3.4 Carried from earlier discussions
 

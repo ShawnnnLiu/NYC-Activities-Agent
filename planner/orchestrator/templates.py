@@ -25,7 +25,9 @@ MISSING_FIELD_TEXT = {
     "dates": "which date or dates (up to 3)",
     "window": "the hours you're free",
     "start": "where you'll start (a Manhattan or Brooklyn neighborhood or landmark)",
-    "budget": "your total budget (or say there's no limit)",
+    "budget": "your total budget in dollars (or say there's no limit)",
+    "budget_scope": "whether the budget is shared by your whole group or is per person",
+    "budget_room": "a bigger budget, or less kept for food or held back",
 }
 
 
