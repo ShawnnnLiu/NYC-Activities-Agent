@@ -1,3 +1,4 @@
+import csv
 import datetime
 import json
 
@@ -19,6 +20,18 @@ def loaded(tmp_path):
     load.load_store(connection, staging, config.CURATED_DIR)
     yield connection
     connection.close()
+
+
+def curated_csv(name):
+    with open(config.CURATED_DIR / name, newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def exception_count():
+    total = 0
+    for row in curated_csv("venues.csv"):
+        total = total + len(parse_exceptions(row["hour_exceptions"]))
+    return total
 
 
 def open_slugs(connection, plan_date):
@@ -66,14 +79,18 @@ def test_hours_parse_every_weekday_and_reject_gaps():
 
 def test_curated_venues_load_with_sources_rules_and_no_vectors_yet(loaded):
     rows = loaded.execute("SELECT source_id, admission_cents, source_url, verified_at, price_check_text, embedding FROM venues WHERE source = 'curated'").fetchall()
-    assert len(rows) == 7
+    assert len(rows) == len(curated_csv("venues.csv"))
+    checked = 0
     for row in rows:
         assert row["source_url"].startswith("https://")
         assert row["verified_at"]
-        assert row["price_check_text"]
         assert not any(row["embedding"])
+        if row["price_check_text"]:
+            checked = checked + 1
+    # A price check text is set only where the page's exact wording was seen.
+    assert checked >= 7
     rules = loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0]
-    assert rules == 18
+    assert rules == len(curated_csv("discount_rules.csv"))
 
 
 def test_date_exceptions_and_seasonal_hours_decide_who_is_open(loaded):
@@ -93,9 +110,9 @@ def test_date_exceptions_and_seasonal_hours_decide_who_is_open(loaded):
 
 def test_reloading_keeps_one_set_of_hours_and_rules(loaded, tmp_path):
     load.load_store(loaded, tmp_path / "staging", config.CURATED_DIR)
-    assert loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0] == 18
-    assert loaded.execute("SELECT COUNT(*) FROM venue_hour_exceptions").fetchone()[0] == 17
-    assert loaded.execute("SELECT COUNT(*) FROM venues WHERE source = 'curated'").fetchone()[0] == 7
+    assert loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0] == len(curated_csv("discount_rules.csv"))
+    assert loaded.execute("SELECT COUNT(*) FROM venue_hour_exceptions").fetchone()[0] == exception_count()
+    assert loaded.execute("SELECT COUNT(*) FROM venues WHERE source = 'curated'").fetchone()[0] == len(curated_csv("venues.csv"))
 
 
 def rules_on(connection, slug, plan_date):
@@ -179,6 +196,8 @@ def test_every_curated_row_was_rechecked_on_2026_11_30(loaded):
 def test_each_price_check_names_its_label_and_the_recorded_price(loaded):
     rows = loaded.execute("SELECT source_id, admission_cents, price_check_text FROM venues WHERE source = 'curated'").fetchall()
     for row in rows:
+        if row["price_check_text"] is None:
+            continue
         label, cents = split_price_check(row["price_check_text"])
         assert label, row["source_id"]
         if row["admission_cents"] == 0:
@@ -201,3 +220,20 @@ def test_the_short_names_visitors_use_for_landmarks_place_a_start(loaded):
     }
     for text, neighborhood_id in expected.items():
         assert resolve_place(text, names).neighborhood_id == neighborhood_id, text
+
+
+def test_seasonal_venues_open_only_on_their_dates(loaded):
+    assert "rockefeller-tree-lighting" in open_slugs(loaded, datetime.date(2026, 12, 2))
+    assert "rockefeller-tree-lighting" not in open_slugs(loaded, datetime.date(2026, 12, 9))
+    assert open_slugs(loaded, datetime.date(2026, 12, 6))["holiday-nostalgia-train"] == (600, 1020)
+    assert "holiday-nostalgia-train" not in open_slugs(loaded, datetime.date(2027, 1, 3))
+    # The rink stays open to midnight through January 3, then closes at 10pm.
+    assert open_slugs(loaded, datetime.date(2026, 12, 12))["bryant-park-rink"] == (480, 1440)
+    assert open_slugs(loaded, datetime.date(2027, 1, 12))["bryant-park-rink"] == (480, 1320)
+    assert "bryant-park-holiday-shops" not in open_slugs(loaded, datetime.date(2027, 1, 4))
+
+
+def test_the_nypl_holiday_week_changes_are_dated_exceptions(loaded):
+    assert open_slugs(loaded, datetime.date(2026, 12, 4))["nypl-schwarzman"] == (750, 1080)
+    assert "nypl-schwarzman" not in open_slugs(loaded, datetime.date(2026, 12, 6))
+    assert open_slugs(loaded, datetime.date(2026, 12, 13))["nypl-schwarzman"] == (780, 1020)

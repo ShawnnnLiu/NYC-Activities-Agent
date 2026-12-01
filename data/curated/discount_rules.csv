@@ -17,3 +17,91 @@ brooklyn-botanic-garden,senior,Seniors 65 and over,senior,fixed,1600,,,,,,0,,htt
 brooklyn-botanic-garden,student,Students 12 and over with ID,student,fixed,1600,,,,,,0,,https://www.bbg.org/visit/hours,2026-11-30,
 brooklyn-botanic-garden,winter_weekdays,Pay what you wish on winter weekdays,,pay_what_you_wish,,"tue,wed,thu,fri",,,2026-11-01,2027-02-28,0,,https://www.bbg.org/visit/hours,2026-11-30,No minimum is published.
 brooklyn-botanic-garden,lightscape_daytime,Pay what you wish for daytime admission while Lightscape is installed,,pay_what_you_wish,,,,,,2027-01-15,0,,https://www.bbg.org/visit/hours,2026-11-30,No minimum is published.
+met-cloisters,resident_pwyw,New York State residents pay what they wish,nyc_resident,pay_what_you_wish,,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,Open to all NY State residents; $0.01 minimum.  Online purchase needs a NY State billing address.
+met-cloisters,student,Students,student,fixed,1700,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,"NY, NJ, and CT students may pay what they wish instead."
+met-cloisters,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,
+whitney,free_day,Free Second Sunday,,free,,sun,,,2026-12-13,2026-12-13,1,Reserve a free ticket online; tickets are required.,https://whitney.org/free-days-and-nights,2026-11-30,Second Sunday of the month.
+whitney,free_day,Free Second Sunday,,free,,sun,,,2027-01-10,2027-01-10,1,Reserve a free ticket online; tickets are required.,https://whitney.org/free-days-and-nights,2026-11-30,Second Sunday of the month.
+amnh,resident_pwyw,New York State residents pay what they wish for General Admission,nyc_resident,pay_what_you_wish,,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Requires ID. Applies to General Admission only.
+amnh,idnyc,IDNYC members get complimentary General Admission,idnyc,free,,,,,,,1,Reserve a timed-entry ticket online with the IDNYC option before the visit.,https://www.amnh.org/plan-your-visit,2026-11-30,
+amnh,student,Students,student,fixed,3000,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Standard price for visitors from outside NY State.
+amnh,senior,Seniors,senior,fixed,3000,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Standard price for visitors from outside NY State.
+frick,pay_what_you_wish,Pay-what-you-wish Wednesday afternoons,,pay_what_you_wish,500,wed,13:30,17:30,,,0,,https://www.frick.org/tickets/discounted_free,2026-11-30,Online reservations need a $5 minimum and guarantee entry; onsite tickets are not guaranteed.
+frick,student,Students with ID,student,fixed,1700,,,,,,0,,https://frick.org/tickets,2026-11-30,
+frick,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://frick.org/tickets,2026-11-30,
+morgan,free_hours,Free Fridays,,free,,fri,17:00,20:00,,,1,Reserve a free ticket online; tickets are released one week in advance.,https://www.themorgan.org/visit,2026-11-30,
+morgan,student,Students with current ID,student,fixed,1300,,,,,,0,,https://www.themorgan.org/visit,2026-11-30,
+morgan,senior,Seniors 65 and over,senior,fixed,1700,,,,,,0,,https://www.themorgan.org/visit,2026-11-30,
+cooper-hewitt,pay_what_you_wish,"Pay what you wish, daily",,pay_what_you_wish,,,17:00,18:00,,,0,,https://cooperhewitt.org/visit/hours-admission,2026-11-30,Admission is currently reduced; the page gives no end date.
+cooper-hewitt,student,Students with ID,student,fixed,600,,,,,,0,,https://cooperhewitt.org/visit/hours-admission,2026-11-30,Reduced pricing during an exhibition changeover.
+cooper-hewitt,senior,Seniors 62 and over,senior,fixed,1200,,,,,,0,,https://cooperhewitt.org/visit/hours-admission,2026-11-30,Reduced pricing during an exhibition changeover.
+neue-galerie,student,Students and educators,student,fixed,1500,,,,,,0,,https://neuegalerie.org/VISIT,2026-11-30,
+neue-galerie,senior,Seniors,senior,fixed,1800,,,,,,0,,https://neuegalerie.org/VISIT,2026-11-30,
+intrepid,resident,NYC residents get 50% off general admission,nyc_resident,percent_off,50,,,,,,0,,https://intrepidmuseum.org/ticket-information,2026-11-30,Show a government-issued photo ID with a five-borough address.
+intrepid,culture_pass,Free with a library Culture Pass,library_card,free,,,,,,,1,Reserve an Intrepid pass at culturepass.nyc with your NYC library card before the visit.,https://intrepidmuseum.org/ticket-information,2026-11-30,Bring the Culture Pass and a photo ID.
+intrepid,student,College students with valid ID,student,fixed,3600,,,,,,0,,https://intrepidmuseum.org/ticket-information,2026-11-30,
+intrepid,senior,Seniors 65 and over,senior,fixed,3600,,,,,,0,,https://intrepidmuseum.org/ticket-information,2026-11-30,
+911-museum,free_hours,Free Admission Mondays,,free,,mon,17:30,19:00,,,1,"Get a free ticket on the museum website; they are released each Monday at 7 a.m. ET, first come, first served.",https://m.911memorial.org/visit-museum-1,2026-11-30,Last entry is 5:30 p.m.
+mcny,free_day,Free Wednesdays for everyone,,free,,wed,,,,,0,,https://www.mcny.org/visit,2026-11-30,Free Wednesday tickets are only available at the ticket counter.
+mcny,resident_pwyw,NYC residents pay what they can,nyc_resident,pay_what_you_wish,,,,,,,0,,https://www.mcny.org/visit,2026-11-30,No minimum is published.
+mcny,student,Students 19 and over with ID,student,fixed,1400,,,,,,0,,https://www.mcny.org/visit,2026-11-30,
+mcny,senior,Seniors 65 and over with ID,senior,fixed,1800,,,,,,0,,https://www.mcny.org/visit,2026-11-30,
+jewish-museum,free_day,Free Saturdays,,free,,sat,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
+jewish-museum,free_hours,Free Third Thursday evening,,free,,thu,17:00,20:00,2026-12-17,2026-12-17,0,,https://thejewishmuseum.org/visit,2026-11-30,Third Thursday of the month.
+jewish-museum,free_hours,Free Third Thursday evening,,free,,thu,17:00,20:00,2027-01-21,2027-01-21,0,,https://thejewishmuseum.org/visit,2026-11-30,Third Thursday of the month.
+jewish-museum,student,Students,student,fixed,1000,,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
+jewish-museum,senior,Seniors 65 and over,senior,fixed,1400,,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
+brooklyn-museum,pay_what_you_can,Pay what you can at the Admissions Desk,,pay_what_you_wish,,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,The listed price is suggested. Online and kiosk tickets charge the full suggested amount.
+brooklyn-museum,student,Students 20 and over with ID,student,fixed,1400,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,
+brooklyn-museum,senior,Adults 65 and over,senior,fixed,1400,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,
+brooklyn-botanic-garden,culture_pass,Free with a library Culture Pass,library_card,free,,,,,,,1,Reserve a Brooklyn Botanic Garden pass at culturepass.nyc with your NYC library card before the visit.,https://bbg.org/visit/hours,2026-11-30,
+transit-museum,senior,Seniors 62 and over,senior,fixed,500,,,,,,0,,https://www.nytransitmuseum.org/visit,2026-11-30,
+mad,pay_what_you_wish,Pay what you wish on the first Wednesday evening,,pay_what_you_wish,,wed,17:00,20:00,2026-12-02,2026-12-02,0,,https://www.madmuseum.org/visit,2026-11-30,First Wednesday of the month. Tickets only in person.
+mad,pay_what_you_wish,Pay what you wish on the first Wednesday evening,,pay_what_you_wish,,wed,17:00,20:00,2027-01-06,2027-01-06,0,,https://www.madmuseum.org/visit,2026-11-30,First Wednesday of the month. Tickets only in person.
+mad,student,Students,student,fixed,1400,,,,,,0,,https://www.madmuseum.org/visit,2026-11-30,
+mad,senior,Seniors,senior,fixed,1600,,,,,,0,,https://www.madmuseum.org/visit,2026-11-30,
+el-museo,pay_what_you_can,Pay what you can,,pay_what_you_wish,,,,,,,0,,https://elmuseo.org/plan-your-visit/,2026-11-30,The $9 adult price is suggested.
+el-museo,student,Students,student,fixed,500,,,,,,0,,https://elmuseo.org/plan-your-visit/,2026-11-30,Suggested.
+el-museo,senior,Seniors,senior,fixed,500,,,,,,0,,https://elmuseo.org/plan-your-visit/,2026-11-30,Suggested.
+studio-museum,free_day,Studio Sundays: free for everyone,,free,,sun,,,,,0,,https://www.studiomuseum.org/visit,2026-11-30,Tickets are required; reserving in advance is recommended.
+studio-museum,idnyc,Free one-year membership for IDNYC holders,idnyc,free,,,,,,,1,Sign up for the free IDNYC membership at studiomuseum.org/membership before the visit.,https://www.studiomuseum.org/membership,2026-11-30,
+studio-museum,student,Students,student,fixed,900,,,,,,0,,https://www.studiomuseum.org/visit,2026-11-30,Suggested.
+studio-museum,senior,Seniors 65 and over,senior,fixed,900,,,,,,0,,https://www.studiomuseum.org/visit,2026-11-30,Suggested.
+seaport-museum,student,Students,student,fixed,1500,,,,,,0,,https://southstreetseaportmuseum.org/admission/,2026-11-30,
+seaport-museum,senior,Seniors,senior,fixed,1500,,,,,,0,,https://southstreetseaportmuseum.org/admission/,2026-11-30,
+asia-society,free_day,Free admission on Fridays,,free,,fri,,,,,0,,https://asiasociety.org/new-york/plan-your-visit,2026-11-30,
+asia-society,student,Students,student,fixed,1000,,,,,,0,,https://asiasociety.org/new-york/plan-your-visit,2026-11-30,
+asia-society,senior,Seniors,senior,fixed,1000,,,,,,0,,https://asiasociety.org/new-york/plan-your-visit,2026-11-30,
+ny-historical,pay_what_you_wish,Pay as you wish on Friday evenings,,pay_what_you_wish,,fri,17:00,20:00,,,0,,https://www.nyhistory.org/visit,2026-11-30,No minimum is published.
+ny-historical,culture_pass,Free with a library Culture Pass,library_card,free,,,,,,,1,Reserve a New York Historical pass at culturepass.nyc with your NYC library card before the visit.,https://www.nyhistory.org/visit,2026-11-30,
+ny-historical,student,Students,student,fixed,1300,,,,,,0,,https://www.nyhistory.org/visit,2026-11-30,
+ny-historical,senior,"Seniors, educators, and active military",senior,fixed,1900,,,,,,0,,https://www.nyhistory.org/visit,2026-11-30,
+momath,student,Full-time students with ID,student,fixed,2200,,,,,,0,,https://momath.org/visit,2026-11-30,Advance purchase price.
+momath,senior,Seniors 60 and over with ID,senior,fixed,2200,,,,,,0,,https://momath.org/visit,2026-11-30,Advance purchase price.
+mjh,free_hours,Free admission on Thursday evenings,,free,,thu,16:00,20:00,,,1,Reserve a free ticket on the museum's ticketing calendar: pick a Thursday and the 4 pm time slot.,https://mjhnyc.org/visit,2026-11-30,
+mjh,student,Students with school ID,student,fixed,1200,,,,,,0,,https://mjhnyc.org/visit,2026-11-30,
+mjh,senior,Seniors,senior,fixed,1200,,,,,,0,,https://mjhnyc.org/visit,2026-11-30,
+brooklyn-childrens-museum,free_hours,Free Community Access Thursdays,,free,,thu,14:00,17:00,,,1,Get a free Community Access Thursday ticket on the museum website.,https://www.brooklynkids.org/faq/,2026-11-30,
+brooklyn-childrens-museum,idnyc,Free general admission for one IDNYC cardholder age 18 and over,idnyc,free,,,,,,,1,Sign up for the free IDNYC membership with the museum before the visit.,https://www.brooklynkids.org/faq/,2026-11-30,
+prospect-park-zoo,senior,Seniors 65 and over,senior,fixed,895,,,,,,0,,https://prospectparkzoo.com/tickets,2026-11-30,
+ny-aquarium,free_hours,Free Wednesday afternoon admission,,free,,wed,15:00,16:30,,,1,"Reserve free Wednesday tickets online; they are released at 3 pm the Monday before, at most 4 per order.",https://nyaquarium.com/visitor-info/faqs,2026-11-30,
+ny-aquarium,senior,Seniors 65 and over,senior,fixed,2795,,,,,,0,,https://nyaquarium.com/hours,2026-11-30,Off-peak price; peak days are $29.95.
+cmom,senior,Seniors 65 and over with ID,senior,fixed,1500,,,,,,0,,https://cmom.org/?p=47,2026-11-30,In-person price; $14 online.
+cmom,culture_pass,Free with a library Culture Pass,library_card,free,,,,,,,1,Reserve a Children's Museum of Manhattan pass at culturepass.nyc with your NYC library card before the visit.,https://cmom.org/?p=268,2026-11-30,Up to 4 tickets per pass.
+st-john-the-divine,senior,Seniors,senior,fixed,1200,,,,,,0,,https://www.stjohndivine.org/visit/hours-admission,2026-11-30,
+st-john-the-divine,student,Students,student,fixed,1200,,,,,,0,,https://www.stjohndivine.org/visit/hours-admission,2026-11-30,Hours & Admission page says $12; some other pages on the site say $10.
+poster-house,student,Students and educators,student,fixed,1000,,,,,,0,,https://posterhouse.org/visit/,2026-11-30,
+poster-house,senior,Seniors 65 and over,senior,fixed,1000,,,,,,0,,https://posterhouse.org/visit/,2026-11-30,
+poster-house,free_day,Free Fridays,,free,,fri,,,,,0,,https://posterhouse.org/visit/,2026-11-30,Walk-in only.
+poster-house,free_day,Free third Sunday,,free,,sun,,,2026-12-20,2026-12-20,0,,https://posterhouse.org/visit/,2026-11-30,Third Sunday of the month.
+poster-house,free_day,Free third Sunday,,free,,sun,,,2027-01-17,2027-01-17,0,,https://posterhouse.org/visit/,2026-11-30,Third Sunday of the month.
+poster-house,free_day,Free third Sunday,,free,,sun,,,2027-02-21,2027-02-21,0,,https://posterhouse.org/visit/,2026-11-30,Third Sunday of the month.
+poster-house,free_day,Free third Sunday,,free,,sun,,,2027-03-21,2027-03-21,0,,https://posterhouse.org/visit/,2026-11-30,Third Sunday of the month.
+moca,senior,Seniors over 55,senior,fixed,1000,,,,,,0,,https://www.mocanyc.org/visit/plan-your-visit/,2026-11-30,MOCA counts seniors as over 55.
+moca,student,Students with valid ID,student,fixed,1000,,,,,,0,,https://www.mocanyc.org/visit/plan-your-visit/,2026-11-30,
+moca,resident,Pay what you wish for NYC residents,nyc_resident,pay_what_you_wish,,,,,,,1,Buy in person at the front desk and show proof of NYC residency.,https://www.mocanyc.org/visit/plan-your-visit/,2026-11-30,In person only.
+fraunces-tavern,senior,Seniors 65 and over,senior,fixed,500,,,,,,0,,https://www.frauncestavernmuseum.org/admissions,2026-11-30,
+fraunces-tavern,student,Students with valid ID,student,fixed,500,,,,,,0,,https://www.frauncestavernmuseum.org/admissions,2026-11-30,
+city-reliquary,resident,NYC residents with valid ID,nyc_resident,fixed,800,,,,,,0,,https://www.cityreliquary.org/?p=476,2026-11-30,
+city-reliquary,student,College students and educators with ID,student,fixed,500,,,,,,0,,https://www.cityreliquary.org/?p=476,2026-11-30,
+city-reliquary,senior,Seniors 65 and over,senior,fixed,500,,,,,,0,,https://www.cityreliquary.org/?p=476,2026-11-30,

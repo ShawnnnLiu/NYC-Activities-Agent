@@ -1,4 +1,6 @@
+import csv
 import datetime
+import shutil
 
 import pytest
 
@@ -121,13 +123,34 @@ def test_a_solo_budget_needs_no_scope_question():
 
 # Prices ------------------------------------------------------------------------
 
+# The price tests pick these venues by name. Loading only them keeps the tests about pricing, not about which of the
+# fifty curated venues the prompt's per-category cap lets through.
+PRICE_TEST_VENUES = {"met-fifth-avenue", "moma", "guggenheim", "whitney", "brooklyn-botanic-garden", "nmai-new-york", "high-line"}
+
+
+def copy_curated_subset(directory, slugs):
+    directory.mkdir()
+    for name in ("neighborhoods.csv", "place_aliases.csv"):
+        shutil.copy(config.CURATED_DIR / name, directory / name)
+    for name, key in (("venues.csv", "slug"), ("discount_rules.csv", "venue_slug")):
+        with open(config.CURATED_DIR / name, newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            rows = [row for row in reader if row[key] in slugs]
+            fields = reader.fieldnames
+        with open(directory / name, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+    return directory
+
+
 @pytest.fixture
 def curated(tmp_path, monkeypatch):
     monkeypatch.setenv("PLANNER_TODAY", TODAY)
     connection = db.connect(tmp_path / "store.db")
     staging = tmp_path / "staging"
     staging.mkdir()
-    load.load_store(connection, staging, config.CURATED_DIR)
+    load.load_store(connection, staging, copy_curated_subset(tmp_path / "curated", PRICE_TEST_VENUES))
     ids = {}
     for row in connection.execute("SELECT id, source_id FROM venues WHERE source = 'curated'"):
         ids[row["source_id"]] = "ven:" + str(row["id"])
