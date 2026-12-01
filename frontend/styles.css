@@ -188,6 +188,7 @@ button {
 .plan {
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 16px 24px 32px;
 }
 
@@ -202,6 +203,22 @@ button {
   display: flex;
   align-items: baseline;
   gap: 10px;
+}
+
+.preferences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 12px;
+  font-size: 13px;
+}
+
+.preferences[hidden] {
+  display: none;
+}
+
+.preferences-label {
+  color: var(--muted);
 }
 
 .budget-status {

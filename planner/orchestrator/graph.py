@@ -13,7 +13,10 @@ from planner.orchestrator.nodes.retrieve_and_price import (
     retrieve_and_price,
 )
 from planner.orchestrator.nodes.rewrite_request import after_rewrite, rewrite_request
-from planner.orchestrator.nodes.schedule_and_validate import allocate_budget, schedule_and_validate
+from planner.orchestrator.nodes.schedule_and_validate import (
+    allocate_budget,
+    schedule_and_validate,
+)
 from planner.orchestrator.nodes.select_into_slots import select_into_slots
 from planner.orchestrator.state import Services, TurnState
 

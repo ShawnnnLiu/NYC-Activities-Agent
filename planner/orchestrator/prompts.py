@@ -107,6 +107,9 @@ Return null for every field the request does not mention.
 - interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art".
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.
+- avoid_categories: kinds of activity the user says they do not want, from the category names, such as ["museum"] for "no museums" or ["fitness"] for "no workout classes". Only kinds named in this message.
+- prefer_categories: kinds the user asks for more of, such as ["market_food"] for "more markets".
+- allow_categories: kinds the user says are fine again after leaving them out, such as ["museum"] for "museums are ok now".
 - refresh: only when the user asks for the latest or refreshed listings or prices, otherwise null. "dates" lists the ISO dates to refresh, or is empty for every planned date. Asking to refresh a date does not change the dates field: leave dates null unless the user also adds, replaces, or drops a date.
 - change: only when a plan exists and the user asks to change it. "dates" lists the ISO dates it applies to, or is empty for every planned date. "instruction" is the change in the user's words.
 
@@ -127,7 +130,7 @@ The user's exact words:
 >>>"""
 
 
-def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interests, picked_elsewhere, instruction, current_picks, problem):
+def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interests, preferred, picked_elsewhere, instruction, current_picks, problem):
     interest_text = ", ".join(interests) if interests else "none given, so pick a varied day"
     target_text = "no limit"
     if day_target_cents is not None:
@@ -137,6 +140,7 @@ def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interes
         "",
         f"Date: {date_label(plan_date)}. Free from {clock_24(window.start_min)} to {clock_24(window.end_min)}.",
         f"Interests: {interest_text}.",
+        f"Kinds of activity the user asked for more of: {preferred or 'none'}.",
         f"Spending target: {target_text}.",
         f"Aim to fill the free window with up to {slot_limit} activities.",
         "",
@@ -173,7 +177,7 @@ def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interes
 # Relevance and quantity rules from Grice's cooperative principle as applied in Google's conversation design guidance: https://developers.google.com/assistant/conversation-design/learn-about-conversation
 VOICE = """How to sound:
 - Sound like a friend who knows the city: warm and natural, with plain words, "you", and contractions, but no slang or hype.
-- Answer what this message asked first. If they added a day, talk about that day. If they changed a day, say what changed. Do not re-describe days that did not change.
+- Answer what this message asked first. If they added a day, talk about that day. If they changed a day, say what changed, naming any stop that was removed. Do not re-describe days that did not change.
 - Say only what is new to them. Do not repeat anything from your previous reply.
 - Name one or two stops with their start times instead of listing every stop.
 - Keep it to 1 to 3 short sentences, and stop when the useful part is said. No filler or generic advice such as "explore at your own pace".
@@ -192,8 +196,11 @@ def explain_prompt(context, problems):
         "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
         "- Never say anything is booked, reserved, or purchased.",
         "- A stop with no published price is not free. Never call it free or $0.",
+        "- Pass on the notes in your own words, but never claim more than they and \"What changed this turn\" say. Do not say you removed, added, or rearranged anything they do not mention.",
+        "- If nothing in the plan changed this turn, pass on the notes, then say so in a few words instead of describing the plan again.",
+        "- Say a stop fits what the user likes only when its title or kind clearly does. If no stop fits one of their interests, say plainly that few listings matched it.",
         "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
-        "- If a day is empty or mostly free, say plainly that few listings fit that day. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
+        "- If a day is empty or mostly free, say plainly why, as its note does, such as few listings fitting or the budget running out. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
     ]
     if context["first_plan"]:
         sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if some stops have no published price and there is no budget limit, that the total leaves those stops out.")
@@ -209,6 +216,11 @@ def explain_prompt(context, problems):
         "",
         "What the user asked: " + context["request"],
         "What changed this turn: " + context["changed"],
+        "What the user likes: " + context["interests"],
+    ])
+    if context.get("interest_matches"):
+        sections.append("Stops on the changed days whose title or kind names each: " + context["interest_matches"])
+    sections.extend([
         "Your previous reply: " + context["previous_reply"],
         "",
         "Plan:",

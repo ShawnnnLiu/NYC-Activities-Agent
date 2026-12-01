@@ -11,11 +11,13 @@ from planner.models import (
 )
 from planner.orchestrator.constraints import (
     dates_to_plan,
+    load_place_names,
     merge_patch,
     missing_fields,
     resolve_place,
     resolve_window,
 )
+from tests.planner_store import add_landmark, seeded_store
 
 TODAY = datetime.date(2026, 12, 1)
 COVERAGE = (datetime.date(2026, 11, 24), datetime.date(2026, 12, 20))
@@ -97,6 +99,31 @@ def test_the_longest_place_name_in_the_text_wins():
     assert resolve_place("I'm in Williamsburg!", PLACE_NAMES).neighborhood_id == "bk-01"
     assert resolve_place("Upper East", PLACE_NAMES).neighborhood_id == "mn-08"
     assert resolve_place("Astoria", PLACE_NAMES) is None
+
+
+def test_venue_names_place_a_start_unless_they_are_ambiguous_or_a_single_common_word(tmp_path):
+    connection, _ids = seeded_store(tmp_path / "store.db")
+    add_landmark(connection, "The Museum of Modern Art (MoMA)", "mn-05")
+    add_landmark(connection, "Whitney Museum of American Art", "mn-02")
+    add_landmark(connection, "Grand Army Plaza", "mn-02")
+    add_landmark(connection, "Grand Army Plaza", "mn-07")
+    add_landmark(connection, "The Pool", "mn-07")
+    add_landmark(connection, "Poster House (Museum)", "mn-04")
+    add_landmark(connection, "Miniature World (Temporarily Closed)", "mn-05")
+    add_landmark(connection, "Adventurer’s Park", "mn-04")
+    add_landmark(connection, "Times Square", "mn-02")
+    names = load_place_names(connection)
+    assert resolve_place("from the Museum of Modern Art", names).neighborhood_id == "mn-05"
+    assert resolve_place("Museum of Modern Art", names).neighborhood_id == "mn-05"
+    assert resolve_place("MoMA", names).neighborhood_id == "mn-05"
+    assert resolve_place("the Whitney", names).neighborhood_id == "mn-02"
+    assert resolve_place("Adventurer's Park", names).neighborhood_id == "mn-04"
+    assert resolve_place("Times Square", names).neighborhood_id == "mn-05"
+    assert resolve_place("near Grand Army Plaza", names) is None
+    assert resolve_place("by the pool", names) is None
+    assert "museum" not in names
+    assert "temporarily closed" not in names
+    assert resolve_place("Miniature World", names).neighborhood_id == "mn-05"
 
 
 def test_an_unplaceable_start_and_a_typo_budget_are_missing():

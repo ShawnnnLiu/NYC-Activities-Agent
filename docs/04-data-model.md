@@ -43,6 +43,7 @@ The boundaries and the land centroids are in `data/reference/community_districts
 Maps what users type to a neighborhood.
 It covers neighborhood names, common spellings, and landmarks such as "Times Square".
 The first version holds the neighborhoods and landmarks that Wikipedia's lists of community boards name for each district.
+It also holds the short names Wikipedia's articles give for a few landmarks, such as "the Met" and "Grand Central", each with that article's revision.
 A neighborhood split across districts, such as Chinatown, maps to the district where it is listed without "part of".
 
 | Column | Type | Notes |
@@ -436,7 +437,7 @@ A potential discount, one that needs a reservation or sign-up, is never in `tota
 
 `from` and `to` are candidate ids, or `start` for the user's starting point.
 `mode` is `walk` or `transit`.
-`estimated` is true when the pair was missing from the table and the time came from the distance fallback.
+`estimated` is true when the pair was missing from the table and the time came from the distance fallback, and for the fixed short walk between two places in the same neighborhood.
 
 ### 3.6 Plan
 

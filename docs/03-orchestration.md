@@ -186,10 +186,11 @@ Resolution and validation rules:
 | Dates | The model sometimes returns the right month and day in the wrong year, such as 2026-01-02 for "Jan 2" asked on 2026-12-30. When a returned date has passed and the user's words name no year, code moves it to the year that puts its month and day nearest to today, so a date that passed a few days ago still reads as passed. A year the user typed is kept. |
 | Dates | Each date must be today or later and inside the store's coverage. At most 3 dates. |
 | Free window | Start and end as clock times. An end earlier than the start means it runs past midnight. The window must be at least 60 minutes. |
-| Start location | Code matches the text against `place_aliases` to get a neighborhood. No match, or a place outside Manhattan and Brooklyn, makes the field missing. |
+| Start location | Code matches the text against `place_aliases`, neighborhood names, and venue names, in that order, to get a neighborhood. A venue name counts without a leading "the" and with a short name in parentheses such as "MoMA"; a name of one word, or one that two neighborhoods share, is left out. No match, or a place outside Manhattan and Brooklyn, makes the field missing. |
 | Budget | A positive amount in dollars, or an explicit "no limit". An amount over $10,000 is treated as a likely typo and confirmed. |
 | Eligibility | Only flags from the known list are kept. |
 | Age band | Needed only when nightlife is requested. |
+| Kinds to avoid or favour | The model maps "no museums" or "more markets" onto the fixed category list. A kind the user avoids is never also favoured, and "museums are fine again" removes it from the avoided list. Both lists stay with the session and are confirmed once in the reply. |
 
 Required fields are the dates, the free window, the start location, and the budget.
 If any are missing, the node writes one clarifying question that lists all of them, and the turn ends with the `clarify` outcome.
@@ -197,6 +198,7 @@ Eligibility is not required: it defaults to none, and the reply mentions that di
 
 For a revision, the patch also carries a `change` object with the dates it applies to and the instruction in the user's words.
 The dates to replan are the dates named in the change, plus any date that a changed constraint makes invalid.
+A newly avoided kind replans every date whose plan holds it, and a newly favoured kind replans every date.
 Dates that are still valid are left untouched.
 
 Failure: if the call fails or returns an invalid patch after one retry, the turn ends with the `error` outcome.
@@ -209,7 +211,7 @@ Steps:
 
 **Built on 2026-11-26** as follows.
 
-1. Let `live_search` refresh the listings first when they are stale or missing for the date, then call `search_events` with the date, the free window, the start location, the cap from 4.11, the interests, the age band, and the ids to exclude.
+1. Let `live_search` refresh the listings first when they are stale or missing for the date, then call `search_events` with the date, the free window, the start location, the cap from 4.11, the interests, the age band, the ids to exclude, and the kinds the user avoids.
 2. If fewer than 12 candidates come back, let `live_search` fetch once more for that date and search again.
    Then confirm on their own pages the prices of curated venues whose evidence is older than 14 days.
 3. Call `price_items` for the candidates, for the party size, the date, and the user's flags.
@@ -246,7 +248,7 @@ Code check after the call:
 
 - Drop ids that are not in the candidate list.
 - Drop duplicates.
-- Trim to the slot limit for the pace: 3 for relaxed, 4 for normal, 6 for packed.
+- Trim to the stop limit: one stop per 150, 100, or 75 minutes of free window for a relaxed, normal, or packed pace, never fewer than 3, 4, or 6 and never more than 8.
 - If no valid pick is left, retry once with the problem stated.
 - If the retry also fails, use the greedy fallback.
 
@@ -262,6 +264,9 @@ The fallback means a model outage degrades the plan's quality but not its validi
 
 1. Weight each candidate: the model's picks highest, then their alternatives, then the rest by interest score, and a must-do activity above all.
 2. Search combinations of the 14 best-weighted candidates, at most as many stops as the model picked, with at most 2 per category and no repeated activity.
+   When the best of those plans leaves the day mostly free, or leaves two or more hours free in one stretch, insert more stops around it up to the stop limit, keeping every stop it has, so a thin pick list does not leave hours empty.
+   That search looks first at the listings that still fit into the plan within the day's cap, then at the rest, so a tight budget does not leave it holding only stops it cannot afford.
+   A kind the user asked for more of adds to a candidate's weight, and each stop without a published price costs a little, so a priced stop wins a tie.
    The search is depth-first, stops after 20,000 combinations, and skips any combination whose admissions alone pass the cap.
 3. Schedule each combination with the rules in 4.8, add the legs it needs with the user's walking limit, and keep it only if admissions plus fares fit the cap.
 4. Score it: the weights of its stops, plus variety and useful time, minus travel minutes.
@@ -279,6 +284,10 @@ The fallback means a model outage degrades the plan's quality but not its validi
 2. Build each day, attach alternatives with the rules in 4.9, and recompute the whole plan with `refresh_plan`.
 3. Note each pick that was replaced or dropped, in plain words, for the reply, with its real reason: it is planned on another date, it does not fit the schedule with the other picks, the picks cost more than the money left for the date, or the day scores better without it.
    The budget is named only when there is a limit and it was the reason.
+   Stops added to fill free time are noted too, and a day that comes back with the same stops and times gets no notes.
+   A dropped pick's replacement is one of its alternatives, then a stop of its kind; when the day also gained stops to fill free time, no other stop is called its replacement.
+4. A day that is mostly free gets a note, "Few listings fit this day", naming the kinds the user left out when they removed listings, and only suggestions that would add options inside the free window: never longer hours, and never a kind the user left out.
+   When other listings fit the free time but none fits the money left for the day, travel included, the note names the budget instead, with the amount left, and those listings count toward the "higher budget" suggestion.
 
 Because a plan with a cheaper stop scores the same as one with the expensive stop, minus travel, a cheaper suitable substitute is always tried before a stop is dropped.
 A cheaper admission that needs a transit fare can cost more than the original, and the cost check includes the fares, so that is caught.
@@ -297,6 +306,8 @@ Inputs: the picks, the free window as start and end minutes, the start location,
    For each one, try the gaps in time order: before the first fixed pick, between fixed picks, and after the last.
 4. Place the pick in the first gap where it fits.
    It fits when arrival, visit length, and the trip to the next item all fall inside the gap and inside the venue's hours.
+   A venue whose price changes during the day (`prices_by_start`) goes in the gap, and at the start time, where it costs least: the lowest counted price, then the lowest price a deal that needs a booking would give, then the earliest start.
+   Its start times to try are the earliest one and the start of each later price range, while the visit still ends by closing.
 5. A pick that fits nowhere gets a `NO_FIT` mark.
 6. Add a leg from the start location to the first item, a leg between each pair of consecutive items, and a leg from the last item back to the start location.
 
@@ -306,7 +317,7 @@ Timing rules:
 |---|---|
 | Leaving the start location | No earlier than the start of the free window |
 | Arrival buffer before a fixed-start event | 10 minutes |
-| Start of an open-window visit | The later of arrival and opening time |
+| Start of an open-window visit | The later of arrival and opening time, or the start of a cheaper price range later in the same gap |
 | End of an open-window visit | Start plus the venue's typical visit length, and no later than closing |
 | Last item | Must end by the end of the free window |
 | Trip home | Shown and counted in the budget, but allowed to end after the free window |
@@ -392,12 +403,16 @@ The voice rules follow Grice's cooperative principle as Google's [conversation d
 With a limit, the reply gives the budget's reading on the first plan and when the reading changes, and the budget's status on the first plan, when it changes, and whenever it is not verified, such as "One stop has no published price, so I can't confirm the plan fits your budget."
 With no limit, the note that the total leaves out stops without a published price appears on the first plan only.
 The tip about switching choices appears on the first plan only.
-A day whose stops fill less than a third of its free window is marked mostly free, and its "what to relax" suggestions are passed on.
+A day whose stops fill less than a third of its free window is marked mostly free, and its note and "what to relax" suggestions are passed on.
+The call also receives what the user likes, and is told to say plainly when no stop fits an interest, to say so when nothing changed, and never to claim a change that the notes and the changed dates do not show.
+Each stop in the plan text carries its kind, such as "kind museum", and code lists for each interest the stops on the changed days whose title or kind names it, or "none of them", so the reply never has to guess whether a day suits what the user likes.
+For each replanned date that existed before, "What changed this turn" names the stops it gained, lost, moved (with the new start), and kept, so a stop that left the plan is a fact the reply can pass on rather than something it has to notice.
 
 Code check after the call:
 
 - Every dollar amount in the reply appears in the plan.
 - Every clock time in the reply appears in the plan.
+- A time written right after a stop's name, as in "MoMA at 10:30 AM" or "MoMA from 10:30 AM to 1:00 PM", is that stop's start or end, not a leave time from a leg, unless the reply names the stop as where the user is heading, as in "head to MoMA at 10:20 AM".
 - Every item title in the reply appears in the plan.
 - The reply does not claim a booking, a purchase, or a reservation.
 - A potential discount is not described as guaranteed.
@@ -554,7 +569,7 @@ All of these are starting values in `planner/config.py`.
 | Minimum candidates before `live_search` | 12 |
 | Candidates in the selection prompt | 30 |
 | Candidates per category in the prompt | 8 |
-| Slots per day | 3, 4, or 6 by pace |
+| Stops per day | One per 150, 100, or 75 free minutes by pace, at least 3, 4, or 6, at most 8 |
 | Alternatives per slot | 2, so three options with the pick |
 | Repair attempts per date | 2 |
 | Model calls per turn | 10 |

@@ -193,7 +193,18 @@ def test_filter_counts_only_count_items_blocked_by_one_filter(connection):
     result = search_events(connection, request(max_price_cents=1000, exclude_ids=[excluded]), FakeEmbedder())
     assert result.candidates == []
     assert result.ranking == "none"
-    assert result.filter_counts == {"hours": 0, "area": 0, "price": 0, "age": 0, "nightlife": 0, "excluded": 1}
+    assert result.filter_counts == {"hours": 0, "area": 0, "price": 0, "age": 0, "nightlife": 0, "category": 0, "excluded": 1}
+
+
+def test_an_avoided_kind_is_never_a_candidate_and_is_counted(connection):
+    add_event(connection, "Jazz", axis_vector(JAZZ_AXIS))
+    add_event(connection, "Spin class", axis_vector(JAZZ_AXIS), category="fitness")
+    result = search_events(connection, request(exclude_categories=["fitness"]), FakeEmbedder())
+    titles = []
+    for candidate in result.candidates:
+        titles.append(candidate.title)
+    assert titles == ["Jazz"]
+    assert result.filter_counts["category"] == 1
 
 
 def test_each_item_is_scored_by_its_closest_interest(connection):

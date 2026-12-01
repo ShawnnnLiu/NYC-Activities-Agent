@@ -17,6 +17,7 @@ from planner.memory.session import (
     load_session,
     load_turns,
 )
+from planner.orchestrator.formatting import preference_lines
 from planner.orchestrator.swap import SwapRejected, apply_swap, parse_date
 from planner.orchestrator.turn import run_turn
 
@@ -113,6 +114,7 @@ def read_session(session_id: str):
         return {
             "session_id": session_id,
             "constraints": dump(session["constraints"]),
+            "preferences": preference_lines(session["constraints"]),
             "plan": dump(session["plan"]),
             "turns": turns,
         }
@@ -143,6 +145,7 @@ def send_message(session_id: str, request: MessageRequest):
         "text": result["reply"],
         "plan": dump(result["plan"]),
         "constraints": dump(result["constraints"]),
+        "preferences": preference_lines(result["constraints"]),
         "events": event_dumps(result["events"]),
     }
 

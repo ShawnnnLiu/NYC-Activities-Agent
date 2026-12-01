@@ -1,15 +1,22 @@
 from dataclasses import dataclass
 
-from planner.budget import budget_status, budget_terms, caps_for, is_estimate, is_unresolved, meals_cents
+from planner.budget import (
+    budget_status,
+    budget_terms,
+    caps_for,
+    is_estimate,
+    is_unresolved,
+    meals_cents,
+)
 from planner.models import Budget, Day, OptionDelta, Plan, Slot, SlotOption, TimeWindow
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.scheduler import (
     DayContext,
+    admission_cents,
     day_cost_cents,
     day_legs,
     fit_between,
-    admission_cents,
     leg_into,
     leg_out_of,
     placed_at,
@@ -280,6 +287,7 @@ def refresh_plan(plan, context, version):
             subtotal_cents=subtotal,
             limit_cents=day_cap,
             relax=day.relax,
+            note=day.note,
             slots=refreshed_slots(day, timeline, legs, totals, day_context, context, all_selected_keys),
             legs=legs,
         ))
@@ -294,7 +302,7 @@ def draft_option(candidate):
     return option_from(candidate, None, None, False, "schedule", None, None)
 
 
-def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax):
+def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax, note=None):
     slots = []
     for index, placed in enumerate(timeline):
         options = [current_option(placed)]
@@ -308,7 +316,7 @@ def draft_day(plan_date, window, timeline, alternatives_by_slot, status, relax):
             options=options,
         ))
     return Day(
-        date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, slots=slots, legs=[],
+        date=plan_date, status=status, window=window, subtotal_cents=0, relax=relax, note=note, slots=slots, legs=[],
     )
 
 

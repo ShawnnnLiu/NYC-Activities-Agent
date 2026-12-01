@@ -413,8 +413,8 @@ def test_a_visit_scheduled_inside_a_friday_night_deal_gets_the_deal(curated):
 def test_a_visit_scheduled_before_the_deal_starts_keeps_it_as_a_condition(curated):
     connection, ids = curated
     session_id = create_session(connection)
-    model = friday_evening_model(ids, window={"start": "10:00", "end": "22:00"})
-    result = run_turn(connection, session_id, "Friday 10 am to 10 pm from Chelsea, no limit", model, no_embedding, live=None)
+    model = friday_evening_model(ids, window={"start": "10:00", "end": "16:30"})
+    result = run_turn(connection, session_id, "Friday 10 am to 4:30 pm from Chelsea, no limit", model, no_embedding, live=None)
     whitney = selected_whitney(result["plan"], ids)
     assert whitney.start_min < 17 * 60
     assert whitney.price.potential_rule is None
@@ -436,8 +436,35 @@ def test_a_deal_that_needs_no_ticket_lowers_the_counted_cost_only_inside_its_hou
     assert whitney.price.applied_rule.label == "Free late hours"
     assert whitney.price.planning_cents == 0
     assert late["plan"].budget.admissions_cents == 0
-    early = run_turn(connection, create_session(connection), "Friday 5 to 10 pm", friday_evening_model(ids), no_embedding, live=None)
+    early = run_turn(connection, create_session(connection), "Friday 5 to 8 pm", friday_evening_model(ids, window={"start": "17:00", "end": "20:00"}), no_embedding, live=None)
     assert selected_whitney(early["plan"], ids).price.planning_cents == 3000
+
+
+def test_an_open_visit_waits_for_a_cheaper_window_later_in_the_same_free_time(curated):
+    connection, ids = curated
+    whitney_id = int(ids["whitney"].split(":")[1])
+    connection.execute(
+        "INSERT INTO discount_rules (venue_id, program, label, price_type, weekdays, start_min, end_min, source_url, verified_at) "
+        "VALUES (?, 'late_hours', 'Free late hours', 'free', '[4]', 1140, 1320, 'https://example.org', '2026-11-30')",
+        (whitney_id,),
+    )
+    connection.commit()
+    result = run_turn(connection, create_session(connection), "Friday 5 to 10 pm", friday_evening_model(ids), no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney.start_min == 1140
+    assert whitney.price.planning_cents == 0
+    assert result["plan"].budget.admissions_cents == 0
+
+
+def test_an_open_visit_starts_inside_a_deal_it_can_use_by_booking_when_nothing_cheaper_fits(curated):
+    connection, ids = curated
+    session_id = create_session(connection)
+    model = friday_evening_model(ids, window={"start": "10:00", "end": "22:00"})
+    result = run_turn(connection, session_id, "Friday 10 am to 10 pm from Chelsea, no limit", model, no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney.start_min >= 17 * 60
+    assert whitney.price.potential_final_cents == 0
+    assert result["plan"].budget.potential_savings_cents == 3000
 
 
 def test_a_discount_the_user_holds_brings_a_venue_with_a_higher_list_price_into_the_plan(curated):

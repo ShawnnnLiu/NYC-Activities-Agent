@@ -89,6 +89,9 @@ A day with a per-day limit shows "Day total $X of $Y".
 When the total is over the limit, the bar turns red and an "Over by" row replaces "Unallocated" or "Left for unpublished prices".
 If a stop also has no published price, the red line says the plan may be more than that amount over the limit.
 A budget status of `over_limit` shows the badge "Over limit".
+Under the budget, a "Remembered:" line lists the kinds of activity the planner leaves out or favours, such as "Leaving out museums · Favouring markets and food".
+The message and session responses carry these lines as `preferences`.
+A mostly free day shows its note, such as "Few listings fit this day after leaving out museums." or, when the money left is what stops it, "Other listings fit the free time, but each would cost more than the $2 left in the budget for this day, travel included.", followed by any suggestions as "To get more options: ...".
 When the health check reports a missing key or an empty store, a banner at the top says how to fix it.
 
 ### 2.4 Step log (Decided)

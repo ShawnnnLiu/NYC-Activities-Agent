@@ -101,6 +101,12 @@ Set `PLANNER_LIVE_LOOKUP=0` to plan from the store only.
 python -m pytest
 ```
 
+**Lint.** `ruff.toml` pins ruff 0.17, so everyone gets the same default rules:
+
+```bash
+uvx ruff@0.17.6 check .
+```
+
 ## The idea in four lines
 
 - The user says when they are free, where they are, their budget, and which discount cards they have.

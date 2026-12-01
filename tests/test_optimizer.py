@@ -105,6 +105,14 @@ def test_with_a_limit_an_unknown_price_can_still_be_planned():
     assert ids(best(options)) == ["evt:1"]
 
 
+def test_a_favoured_kind_wins_over_an_equal_one():
+    music = priced("evt:1", 0, 660, category="music", title="Concert")
+    market = priced("evt:2", 0, 660, category="market_food", title="Market")
+    assert ids(best(day_options([music, market], [], {}, 1, None, context()))) == ["evt:1"]
+    favoured = day_options([music, market], [], {}, 1, None, context(), preferred_categories=["market_food"])
+    assert ids(best(favoured)) == ["evt:2"]
+
+
 def test_a_kept_day_wins_over_a_searched_plan_the_weights_prefer():
     pick = priced("evt:1", 0, 660, category="art")
     swapped_in = priced("evt:2", 0, 660, category="music")
@@ -150,6 +158,25 @@ def test_a_zero_budget_plans_free_stops_reached_on_foot():
 class EmptyTable:
     def execute(self, query, values=()):
         return []
+
+
+def test_topping_up_a_day_on_a_tight_budget_looks_first_at_stops_it_can_still_afford():
+    neighborhoods = {
+        "mn-05": {"lat": 40.7523, "lon": -73.9841},
+        "mn-12": {"lat": 40.8677, "lon": -73.9212},
+    }
+    day = DayContext(window=WINDOW, start_neighborhood_id="mn-05", travel=Travel(EmptyTable(), neighborhoods))
+    pick = priced("evt:pick", 0, 660, category="art", title="Morning Sketching")
+    far_away = []
+    for number in range(15):
+        far_away.append(priced("evt:far" + str(number).rjust(2, "0"), 0, 780 + number * 10, title="Uptown Talk " + str(number), category="tour_talk", neighborhood_id="mn-12"))
+    nearby = priced("ven:near", 0, 600, length=600, kind="open", title="Nearby Garden", category="outdoors").model_copy(update={"duration_min": 60})
+    candidates = [pick] + far_away + [nearby]
+    options = day_options(candidates, ["evt:pick"], {}, 1, 0, day)
+    topped_up = optimizer.topped_up_options(options, candidates, ["evt:pick"], {}, 6, 0, day)
+    chosen = best(topped_up)
+    assert "ven:near" in ids(chosen)
+    assert chosen.cost_cents == 0
 
 
 def test_two_dates_share_sixty_dollars_instead_of_spending_it_all_on_the_first():
@@ -245,7 +272,10 @@ def test_reducing_the_budget_replans_the_trip_and_rechecks_every_alternative(sto
     plan = second["plan"]
     assert plan.budget.limit_cents == 1200
     assert plan.budget.total_cents <= 1200
-    assert plan.budget.status == "verified"
+    if plan.budget.unknown_price_items:
+        assert plan.budget.status == "unverified"
+    else:
+        assert plan.budget.status == "verified"
     for plan_date, slot_id, option in swap_safe_options(plan):
         swapped = apply_swap(connection, session_id, plan_date, slot_id, option.candidate_id, load_session(connection, session_id)["plan"].version)
         assert swapped.budget.total_cents <= 1200
@@ -443,7 +473,8 @@ def test_when_the_picks_fit_together_a_day_with_many_options_keeps_them(store):
     slots = []
     for candidate_id in picks:
         slots.append({"pick": candidate_id, "alternatives": []})
-    model = model_for(store_ids, ConstraintsPatch=patch(budget_usd=None, budget_no_limit=True), SelectionResult={"reason": "These four.", "slots": slots})
+    extracted = patch(pace="relaxed", budget_usd=None, budget_no_limit=True)
+    model = model_for(store_ids, ConstraintsPatch=extracted, SelectionResult={"reason": "These four.", "slots": slots})
     plan = run_turn(connection, create_session(connection), "plan Saturday, no limit", model, no_embedding, live=None)["plan"]
     chosen = []
     for slot in plan.days[0].slots:
@@ -479,6 +510,28 @@ def test_a_pick_replaced_to_fit_the_limit_says_it_was_the_budget(store):
     connection, store_ids = store
     result, _show = broadway_night(connection, store_ids, {"budget_usd": 100, "budget_per_person": False}, ticket_cents=4500)
     assert "I chose Free Improv Night instead of Broadway Musical to stay inside the budget." in result["reply"]
+
+
+def titles_of(pairs):
+    found = []
+    for old, new in pairs:
+        found.append((old.title, new.title))
+    return found
+
+
+def test_a_dropped_pick_is_paired_with_its_own_stand_in_not_a_stop_added_for_free_time():
+    by_id = {}
+    for candidate_id, category in (("show", "theater"), ("jazz", "music"), ("market", "market_food"), ("tour", "tour_talk"), ("improv", "theater")):
+        by_id[candidate_id] = candidate(candidate_id, "fixed", 600, 660, category=category, title=candidate_id.title())
+    chosen = ["jazz", "market", "tour", "improv"]
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], chosen, by_id, {"show": ["improv"]})
+    assert (titles_of(pairs), dropped, added) == ([("Show", "Improv")], [], ["market", "tour"])
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], chosen, by_id)
+    assert (titles_of(pairs), dropped, added) == ([("Show", "Improv")], [], ["market", "tour"])
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], ["jazz", "market", "tour"], by_id)
+    assert (titles_of(pairs), dropped, added) == ([], ["show"], ["market", "tour"])
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], ["jazz", "market"], by_id)
+    assert (titles_of(pairs), dropped, added) == ([("Show", "Market")], [], [])
 
 
 def test_a_pick_moved_to_another_date_says_so_and_not_the_budget():

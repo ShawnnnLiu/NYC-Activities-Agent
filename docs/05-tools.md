@@ -139,6 +139,7 @@ Before scheduling, the visit time is not known.
 **Built on 2026-11-30:** `prices_by_start` splits the day at every deal window's edges and prices the venue once for a visit starting in each range.
 `retrieve_and_price` stores the ranges on the candidate as `prices_by_start`, and `price` stays the price for an unknown start, which leaves every time-bound deal as a condition.
 Whenever a stop is placed at a time (scheduling, an alternative's evaluation, a swap, or rebuilding the plan), it takes the price for its start, so a deal applies only inside its window and never survives outside it.
+The scheduler tries the start of each later range too, so an open visit waits for a cheaper window in the same free time instead of starting as early as it can.
 A deal that needs a ticket in advance becomes a potential saving, and one that does not lowers the counted cost.
 The planned extra candidates with ids `ven:<id>@<rule id>` were not built, so the scheduler does not move a visit into a deal's window.
 
@@ -163,7 +164,7 @@ Returns the time, mode, and fare between two stops.
 **Rules**
 
 1. The period is `late` when the departure is at or after 23:00 or before 05:00, and `day` otherwise.
-2. Within one neighborhood, return a fixed short walk.
+2. Within one neighborhood, return a fixed short walk and set `estimated` to true, because the stops' exact places are not used.
 3. Look up the pair and period in `travel_times`.
 4. The mode is `walk` when a walk time exists and is 20 minutes or less, with a fare of 0.
    Otherwise the mode is `transit` with the table's time and fare.
@@ -242,7 +243,7 @@ The two fields stay separate only so that repair can tell a budget problem from 
 | Code | Meaning |
 |---|---|
 | `UNKNOWN_PRICE` | A pick's price is not published, so the totals leave it out |
-| `ESTIMATED_TRAVEL` | A leg came from the distance fallback |
+| `ESTIMATED_TRAVEL` | A leg came from the distance fallback or the fixed walk inside one neighborhood |
 | `TIGHT_CONNECTION` | Less than 10 minutes of slack before a fixed event, beyond the buffer |
 | `LATE_RETURN` | The trip home departs in the late period |
 | `STALE_DATA` | A pick's data is more than 7 days old |

@@ -1,12 +1,13 @@
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langgraph.runtime import Runtime
 
-from planner.config import MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT, SLOTS_BY_PACE
+from planner.config import FREE_STRETCH_MIN, MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT
 from planner.orchestrator.formatting import (
     MOSTLY_FREE_SHARE,
     activity_key,
+    category_list,
     date_label,
     money,
     stop_count,
@@ -20,8 +21,11 @@ from planner.orchestrator.itinerary import (
 from planner.orchestrator.optimizer import (
     AUDIENCE_SPECIFIC_CATEGORIES,
     allocate,
+    best_of,
     day_options,
     substitutions,
+    suitable_candidates,
+    topped_up_options,
 )
 from planner.orchestrator.plan_updates import day_on, with_day
 from planner.orchestrator.scheduler import (
@@ -32,7 +36,7 @@ from planner.orchestrator.scheduler import (
     schedule,
     timeline_still_fits,
 )
-from planner.orchestrator.selection import relax_suggestions
+from planner.orchestrator.selection import relax_suggestions, stop_limit
 
 
 def candidates_in_order(candidate_ids, candidates_by_id):
@@ -222,6 +226,21 @@ def mostly_free(timeline, window):
     return busy_minutes * MOSTLY_FREE_SHARE < window.end_min - window.start_min
 
 
+def longest_free_stretch(timeline, window):
+    ordered = sorted(timeline, key=lambda placed: placed.start_min)
+    longest = 0
+    free_from = window.start_min
+    for placed in ordered:
+        longest = max(longest, placed.start_min - free_from)
+        free_from = max(free_from, placed.end_min)
+    return max(longest, window.end_min - free_from)
+
+
+def leaves_time_free(timeline, window):
+    """Whether the day is mostly free or has a long stretch with nothing planned, such as an empty evening."""
+    return mostly_free(timeline, window) or longest_free_stretch(timeline, window) >= FREE_STRETCH_MIN
+
+
 def kept_day(services, selection, candidates, day_context):
     """The day as the user left it: kept picks at their times when they still fit, and a replacement for each pick that is gone or no longer fits."""
     candidates_by_id = {}
@@ -262,13 +281,19 @@ def schedule_and_validate(state, runtime: Runtime):
     day_context = context.day_context(plan_date)
     selection = state["selection"]
     gone = selection.get("gone", [])
-    # The model decides how full the day should be; the search may substitute stops but never adds more.
-    slot_limit = min(SLOTS_BY_PACE[constraints.pace], max(1, len(selection["picks"]) + len(gone)))
+    window = constraints.windows[plan_date]
+    pace_limit = stop_limit(constraints.pace, window)
+    slot_limit = min(pace_limit, max(1, len(selection["picks"]) + len(gone)))
     must_do = must_do_ids(constraints, candidates)
     kept = None
     if selection["source"] == "kept":
         kept = kept_day(services, selection, candidates, day_context)
-    options = day_options(candidates, selection["picks"], selection["alternatives"], slot_limit, state["day_cap"], day_context, must_do, kept)
+    preferred = constraints.prefer_categories
+    options = day_options(candidates, selection["picks"], selection["alternatives"], slot_limit, state["day_cap"], day_context, must_do, kept, preferred)
+    if kept is None and slot_limit < pace_limit and leaves_time_free(best_of(options).timeline, window):
+        options = topped_up_options(options, candidates, selection["picks"], selection["alternatives"], pace_limit, state["day_cap"], day_context, must_do, preferred)
+        detail = {"date": plan_date.isoformat(), "picked": len(selection["picks"]), "slot_limit": pace_limit}
+        services.log.add("schedule_and_validate", "code", "ok", "Looked for more stops because the picks left hours of " + date_label(plan_date) + " free", detail)
     detail = {
         "date": plan_date.isoformat(),
         "feasible_plans": len(options),
@@ -313,6 +338,7 @@ class DayChoice:
     candidates: list
     day_context: object
     money_left: int | None
+    alternatives: dict = field(default_factory=dict)
 
 
 def date_with_activity(candidate, iso, chosen):
@@ -383,13 +409,94 @@ def substitution_notes(day, chosen):
     by_id = {}
     for candidate in day.candidates:
         by_id[candidate.candidate_id] = candidate
-    swapped, dropped, _added = substitutions(day.picks, day.option.candidate_ids, by_id)
+    swapped, dropped, added = substitutions(day.picks, day.option.candidate_ids, by_id, day.alternatives)
     notes = []
     for old, new in swapped:
         notes.append(substitution_note(old, new, day, chosen, by_id))
     for old_id in dropped:
         notes.append(substitution_note(by_id[old_id], None, day, chosen, by_id))
+    if added:
+        titles = []
+        for candidate_id in added:
+            titles.append(by_id[candidate_id].title)
+        notes.append("I added " + ", ".join(titles) + " to fill more of your free time on " + date_label(option_date(day.iso)) + ".")
     return notes
+
+
+def same_stops(previous_day, timeline):
+    """Whether a day came back with the stops and times it had, so notes about how it was built would only repeat."""
+    if previous_day is None:
+        return False
+    before = []
+    for slot in previous_day.slots:
+        for option in slot.options:
+            if option.candidate_id == slot.selected:
+                before.append((option.candidate_id, option.start_min, option.end_min))
+    after = []
+    for placed in timeline:
+        after.append((placed.candidate.candidate_id, placed.start_min, placed.end_min))
+    return before == after
+
+
+def budget_note(money_left_cents):
+    if money_left_cents <= 0:
+        return "The budget for this day is used up, so other listings that fit the free time were left out."
+    return "Other listings fit the free time, but each would cost more than the " + money(money_left_cents) + " left in the budget for this day, travel included."
+
+
+def few_listings_note(filter_counts, constraints):
+    note = "Few listings fit this day"
+    if filter_counts.get("category", 0) > 0 and constraints.avoid_categories:
+        note = note + " after leaving out " + category_list(constraints.avoid_categories)
+    return note + "."
+
+
+def day_hints(status, idle, filter_counts, constraints, money_left_cents=None, listings_over_budget=0, listings_within_budget=0):
+    """Suggestions that would add options, and a note on why the day is thin: the budget when listings fit the free
+    time but none fits the money left, otherwise few listings. Longer hours cannot fill a day that already has hours
+    free, and a kind the user left out is never suggested back."""
+    if status == "valid" and not idle:
+        return [], None
+    skip = set()
+    if idle:
+        skip.add("hours")
+    counts = dict(filter_counts)
+    counts["price"] = counts.get("price", 0) + listings_over_budget
+    relax = relax_suggestions(counts, skip)
+    note = None
+    if idle and listings_over_budget > 0 and listings_within_budget == 0:
+        note = budget_note(money_left_cents)
+    elif idle:
+        note = few_listings_note(filter_counts, constraints)
+    return relax, note
+
+
+def keys_on_other_dates(iso, chosen):
+    keys = set()
+    for other_iso, option in chosen.items():
+        if other_iso != iso:
+            keys.update(option.keys)
+    return keys
+
+
+def listings_left_out(timeline, entry, candidates, taken_keys, room_for_more, day_context, money_left, constraints):
+    """Listings that would still fit the day's free time, counted as within the money left for the day or past it."""
+    within = 0
+    over = 0
+    if money_left is None or not room_for_more:
+        return within, over
+    must_do = must_do_ids(constraints, candidates)
+    for candidate in suitable_candidates(candidates, set(entry["picks"]), entry["alternatives"], must_do):
+        if activity_key(candidate.title) in taken_keys or category_full(timeline, candidate.category):
+            continue
+        longer = insert(timeline, candidate, day_context)
+        if longer is None:
+            continue
+        if day_cost_cents(longer, day_legs(longer, day_context)) > money_left:
+            over = over + 1
+        else:
+            within = within + 1
+    return within, over
 
 
 def money_left_for(iso, chosen, trip_cap, day_cap):
@@ -429,13 +536,19 @@ def allocate_budget(state, runtime: Runtime):
         candidates = state["candidates"][iso]
         window = constraints.windows[plan_date]
         status = day_status(option.timeline, entry["picks"] + entry["gone"])
-        relax = []
-        if status != "valid" or mostly_free(option.timeline, window):
-            relax = relax_suggestions(state.get("filter_counts_by_date", {}).get(iso, {}))
-        plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax)), context, plan.version)
-        if entry["source"] == "model":
-            money_left = money_left_for(iso, chosen, cap, day_cap)
-            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left)
+        counts = state.get("filter_counts_by_date", {}).get(iso, {})
+        idle = leaves_time_free(option.timeline, window)
+        money_left = money_left_for(iso, chosen, cap, day_cap)
+        within, over = 0, 0
+        if status != "valid" or idle:
+            taken_keys = timeline_keys(option.timeline) | keys_on_other_dates(iso, chosen)
+            room_for_more = len(option.timeline) < stop_limit(constraints.pace, window)
+            within, over = listings_left_out(option.timeline, entry, candidates, taken_keys, room_for_more, context.day_context(plan_date), money_left, constraints)
+        unspent = None if money_left is None else money_left - option.cost_cents
+        relax, note = day_hints(status, idle, counts, constraints, unspent, over, within)
+        plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax, note)), context, plan.version)
+        if entry["source"] == "model" and not same_stops(day_on(state.get("previous_plan"), plan_date), option.timeline):
+            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left, entry["alternatives"])
             notes.extend(substitution_notes(day, chosen))
         elif entry["source"] == "kept":
             notes.extend(recheck_notes(day_on(state["previous_plan"], plan_date), option.timeline, entry["gone"], plan_date))
@@ -449,7 +562,7 @@ def allocate_budget(state, runtime: Runtime):
         for placed in option.timeline:
             pools.append(ranked_pool(placed.candidate.candidate_id, placed.candidate.category, entry["alternatives"], candidates))
         alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
-        rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax)
+        rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax, day.note)
         plan = refresh_plan(with_day(plan, rebuilt), context, plan.version)
     detail = {"cap_cents": cap, "spent_by_date": spent}
     label = "Split the budget across " + str(len(chosen)) + (" date" if len(chosen) == 1 else " dates")

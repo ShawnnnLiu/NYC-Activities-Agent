@@ -9,12 +9,14 @@ from planner.budget import (
 )
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
-from planner.orchestrator.formatting import date_label
+from planner.orchestrator.formatting import category_list, date_label
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
 YEAR_IN_TEXT = re.compile(r"\b(?:19|20)\d{2}\b")
 NOT_A_PLACE_CHARACTER = re.compile(r"[^a-z0-9'\- ]+")
+PARENTHESES = re.compile(r"\(([^)]*)\)")
+LEADING_ARTICLE = "the "
 MINUTES_IN_DAY = 1440
 MIN_PREFIX_CHARS = 4
 
@@ -114,16 +116,59 @@ def resolve_window(clock_window):
 
 
 def place_text(text):
-    cleaned = NOT_A_PLACE_CHARACTER.sub(" ", text.lower())
+    cleaned = NOT_A_PLACE_CHARACTER.sub(" ", text.lower().replace("\u2019", "'"))
     return " ".join(cleaned.split())
 
 
+def without_article(text):
+    if text.startswith(LEADING_ARTICLE):
+        return text[len(LEADING_ARTICLE):]
+    return text
+
+
+def is_abbreviation(text):
+    capitals = 0
+    for character in text:
+        if character.isupper():
+            capitals = capitals + 1
+    return " " not in text and capitals >= 2
+
+
+def venue_place_names(name):
+    """The names a venue can be found by: its name without a leading "the" or a note in parentheses, kept only when
+    it has two or more words, and a short name in parentheses such as "MoMA"."""
+    names = []
+    for inside in PARENTHESES.findall(name):
+        if is_abbreviation(inside.strip()):
+            names.append(place_text(inside))
+    full = without_article(place_text(PARENTHESES.sub(" ", name)))
+    if len(full.split()) >= 2:
+        names.append(full)
+    return names
+
+
+def unambiguous_venue_names(connection):
+    neighborhoods_by_name = {}
+    for row in connection.execute("SELECT name, neighborhood_id FROM venues"):
+        for name in venue_place_names(row["name"]):
+            neighborhoods_by_name.setdefault(name, set()).add(row["neighborhood_id"])
+    names = {}
+    for name, neighborhood_ids in neighborhoods_by_name.items():
+        if len(neighborhood_ids) == 1:
+            names[name] = next(iter(neighborhood_ids))
+    return names
+
+
 def load_place_names(connection):
+    """Place names and the neighborhood each is in: the curated aliases first, then neighborhood names, then venue
+    names that point to a single neighborhood."""
     names = {}
     for row in connection.execute("SELECT alias, neighborhood_id FROM place_aliases"):
         names[place_text(row["alias"])] = row["neighborhood_id"]
     for row in connection.execute("SELECT id, name FROM neighborhoods"):
         names.setdefault(place_text(row["name"]), row["id"])
+    for name, neighborhood_id in unambiguous_venue_names(connection).items():
+        names.setdefault(name, neighborhood_id)
     return names
 
 
@@ -137,11 +182,12 @@ def resolve_place(text, place_names):
             best_name = name
     if best_name is not None:
         return StartPlace(text=text, neighborhood_id=place_names[best_name])
-    if len(wanted) < MIN_PREFIX_CHARS:
+    start = without_article(wanted)
+    if len(start) < MIN_PREFIX_CHARS:
         return None
     matches = set()
     for name, neighborhood_id in place_names.items():
-        if name.startswith(wanted):
+        if name.startswith(start):
             matches.add(neighborhood_id)
     if len(matches) == 1:
         return StartPlace(text=text, neighborhood_id=matches.pop())
@@ -230,6 +276,43 @@ def merged_list(existing, added):
     return merged
 
 
+def without(values, removed):
+    kept = []
+    for value in values:
+        if value not in removed:
+            kept.append(value)
+    return kept
+
+
+def resolve_categories(constraints, patch):
+    """The kinds of activity to leave out and to favour, after this message. A kind is never in both lists."""
+    avoid = list(constraints.avoid_categories)
+    prefer = list(constraints.prefer_categories)
+    if patch.avoid_categories:
+        avoid = merged_list(avoid, patch.avoid_categories)
+        prefer = without(prefer, patch.avoid_categories)
+    if patch.prefer_categories:
+        prefer = merged_list(prefer, patch.prefer_categories)
+        avoid = without(avoid, patch.prefer_categories)
+    if patch.allow_categories:
+        avoid = without(avoid, patch.allow_categories)
+    return avoid, prefer
+
+
+def preference_notes(constraints, avoid, prefer):
+    notes = []
+    newly_avoided = without(avoid, constraints.avoid_categories)
+    allowed_again = without(constraints.avoid_categories, avoid)
+    newly_preferred = without(prefer, constraints.prefer_categories)
+    if newly_avoided:
+        notes.append("I'll leave out " + category_list(newly_avoided) + " from now on.")
+    if allowed_again:
+        notes.append("I'll stop leaving out " + category_list(allowed_again) + ". Ask me to rework a day if you want them added.")
+    if newly_preferred:
+        notes.append("I'll favour " + category_list(newly_preferred) + " from now on.")
+    return notes
+
+
 def normalized_interests(interests):
     cleaned = []
     for interest in interests:
@@ -281,6 +364,10 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         updates["include_nightlife"] = patch.include_nightlife
     if patch.pace is not None:
         updates["pace"] = patch.pace
+    avoid, prefer = resolve_categories(constraints, patch)
+    notes.extend(preference_notes(constraints, avoid, prefer))
+    updates["avoid_categories"] = avoid
+    updates["prefer_categories"] = prefer
     values = constraints.model_dump()
     values.update(updates)
     return Constraints.model_validate(values), notes
@@ -304,7 +391,7 @@ def missing_fields(constraints):
 
 
 def planning_settings(constraints):
-    settings = constraints.model_dump(mode="json", exclude={"dates", "windows"})
+    settings = constraints.model_dump(mode="json", exclude={"dates", "windows", "avoid_categories", "prefer_categories"})
     window_values = []
     for window in constraints.windows.values():
         value = (window.start_min, window.end_min)
@@ -337,9 +424,20 @@ def refresh_dates(refresh, constraints):
 
 
 def dates_to_plan(previous_constraints, constraints, plan, change):
-    all_dates = list(constraints.dates)
+    """The dates to plan again this turn: what the user changed, plus any date holding a kind they now leave out."""
     if plan is None:
-        return all_dates
+        return list(constraints.dates)
+    requested = requested_dates(previous_constraints, constraints, plan, change)
+    newly_avoided = without(constraints.avoid_categories, previous_constraints.avoid_categories)
+    chosen = []
+    for plan_date in constraints.dates:
+        if plan_date in requested or holds_category(plan, plan_date, newly_avoided):
+            chosen.append(plan_date)
+    return chosen
+
+
+def requested_dates(previous_constraints, constraints, plan, change):
+    all_dates = list(constraints.dates)
     planned = set()
     for day in plan.days:
         planned.add(day.date)
@@ -360,4 +458,19 @@ def dates_to_plan(previous_constraints, constraints, plan, change):
         return all_dates
     if planning_settings(previous_constraints) != planning_settings(constraints):
         return all_dates
+    if without(constraints.prefer_categories, previous_constraints.prefer_categories):
+        return all_dates
     return unplanned
+
+
+def holds_category(plan, plan_date, categories):
+    if not categories:
+        return False
+    for day in plan.days:
+        if day.date != plan_date:
+            continue
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id == slot.selected and option.category in categories:
+                    return True
+    return False

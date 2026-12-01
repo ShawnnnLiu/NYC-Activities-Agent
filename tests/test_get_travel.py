@@ -29,9 +29,9 @@ def test_the_late_period_runs_from_eleven_at_night_to_five_in_the_morning():
     assert period_for(1440 + 5 * 60) == "day"
 
 
-def test_a_trip_inside_one_neighborhood_is_a_short_free_walk():
+def test_a_trip_inside_one_neighborhood_is_a_short_free_walk_marked_as_an_estimate():
     trip = Travel(EmptyTable(), NEIGHBORHOODS).trip("mn-02", "mn-02", 600)
-    assert trip == {"mode": "walk", "minutes": SAME_NEIGHBORHOOD_WALK_MIN, "fare_cents": 0, "period": "day", "estimated": False}
+    assert trip == {"mode": "walk", "minutes": SAME_NEIGHBORHOOD_WALK_MIN, "fare_cents": 0, "period": "day", "estimated": True}
 
 
 def test_nearby_neighborhoods_walk_and_distant_ones_take_estimated_transit():

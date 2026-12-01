@@ -12,7 +12,12 @@ from dataclasses import dataclass, field
 from planner.budget import is_unresolved
 from planner.config import MAX_PICKS_PER_CATEGORY
 from planner.orchestrator.formatting import activity_key
-from planner.orchestrator.scheduler import admission_cents, day_cost_cents, day_legs, insert
+from planner.orchestrator.scheduler import (
+    admission_cents,
+    day_cost_cents,
+    day_legs,
+    insert,
+)
 
 AUDIENCE_SPECIFIC_CATEGORIES = {"fitness", "family"}
 POOL_SIZE = 14
@@ -22,6 +27,7 @@ WEIGHT_PICK = 3.0
 WEIGHT_ALTERNATIVE = 2.0
 WEIGHT_OTHER = 1.0
 WEIGHT_MUST_DO = 10.0
+PREFERRED_CATEGORY_BONUS = 1.0
 SCORE_WEIGHT = 1.0
 VARIETY_BONUS = 0.4
 USEFUL_HOUR_BONUS = 0.15
@@ -41,8 +47,9 @@ class DayOption:
     keys: frozenset = frozenset()
 
 
-def candidate_weights(candidates, picks, alternatives, must_do_ids):
-    """How much the user would want each candidate: the model's pick, then its alternatives, then the rest by rank."""
+def candidate_weights(candidates, picks, alternatives, must_do_ids, preferred_categories=()):
+    """How much the user would want each candidate: the model's pick, then its alternatives, then the rest by rank,
+    with a bonus for the kinds of activity the user asked for more of."""
     alternative_ids = set()
     for options in alternatives.values():
         alternative_ids.update(options)
@@ -56,6 +63,8 @@ def candidate_weights(candidates, picks, alternatives, must_do_ids):
             weight = WEIGHT_ALTERNATIVE
         else:
             weight = WEIGHT_OTHER
+        if candidate.category in preferred_categories:
+            weight = weight + PREFERRED_CATEGORY_BONUS
         weights[candidate.candidate_id] = weight + SCORE_WEIGHT * max(0.0, candidate.score)
     return weights
 
@@ -73,11 +82,15 @@ def suitable_candidates(candidates, picks, alternatives, must_do_ids):
             pick_categories.add(candidate.category)
     suitable = []
     for candidate in candidates:
-        if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
-            suitable.append(candidate)
-        elif candidate.candidate_id in chosen or candidate.category in pick_categories:
+        if suits_the_day(candidate, chosen, pick_categories):
             suitable.append(candidate)
     return suitable
+
+
+def suits_the_day(candidate, chosen, pick_categories):
+    if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
+        return True
+    return candidate.candidate_id in chosen or candidate.category in pick_categories
 
 
 def shortlist(candidates, weights, size=POOL_SIZE):
@@ -240,9 +253,9 @@ def kept_option(timeline, weights, cap_cents, day_context):
     return DayOption(timeline, cost, value + KEPT_DAY_BONUS, travel_min, ids, frozenset(keys))
 
 
-def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), kept_timeline=None):
+def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), kept_timeline=None, preferred_categories=()):
     """The feasible plans for one date. A kept timeline, the day the user already has, comes first when it fits."""
-    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids))
+    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids), set(preferred_categories))
     suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
     # The shortlist is chosen by weight; the search inserts fixed-time events first, as the scheduler does.
     pool = sorted(shortlist(suitable, weights), key=insertion_order)
@@ -253,6 +266,48 @@ def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_cont
     if kept is None:
         return options
     return [kept] + options
+
+
+def best_of(options):
+    best = options[0]
+    for option in options:
+        if option.value > best.value:
+            best = option
+    return best
+
+
+def joins_within_cap(candidate, timeline, cap_cents, day_context):
+    longer = insert(timeline, candidate, day_context)
+    if longer is None:
+        return False
+    if cap_cents is None:
+        return True
+    return day_cost_cents(longer, day_legs(longer, day_context)) <= cap_cents
+
+
+def topped_up_options(options, candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), preferred_categories=()):
+    """More stops added around the best plan, for a day that plan leaves largely free. Its stops all stay, and the
+    original options remain so the allocation can still trade an activity to another date. The stops searched are
+    the best of those that fit into the plan within the cap, then the best of the rest, so a tight budget does not
+    leave the search with only stops it cannot afford."""
+    base = best_of(options)
+    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids), set(preferred_categories))
+    suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
+    taken = set(base.candidate_ids)
+    joinable = []
+    others = []
+    for candidate in suitable:
+        if candidate.candidate_id in taken:
+            continue
+        if joins_within_cap(candidate, base.timeline, cap_cents, day_context):
+            joinable.append(candidate)
+        else:
+            others.append(candidate)
+    ranked = shortlist(joinable, weights) + shortlist(others, weights)
+    pool = sorted(ranked[:POOL_SIZE], key=insertion_order)
+    search = DaySearch(pool, weights, slot_limit, cap_cents, day_context)
+    search.visit(0, base.timeline, base.keys)
+    return options + pareto(list(search.best_by_keys.values()))
 
 
 def insertion_order(candidate):
@@ -311,11 +366,41 @@ def allocate(options_by_date, trip_cap_cents):
     return dict(zip(dates, best["choice"], strict=True))
 
 
-def substitutions(picks, chosen_ids, candidates_by_id):
-    """Plain-language notes on how the chosen day differs from the model's picks."""
-    dropped = [candidate_id for candidate_id in picks if candidate_id not in chosen_ids]
-    added = [candidate_id for candidate_id in chosen_ids if candidate_id not in picks]
-    notes = []
-    for old_id, new_id in zip(dropped, added, strict=False):
-        notes.append((candidates_by_id[old_id], candidates_by_id[new_id]))
-    return notes, dropped[len(added):], added[len(dropped):]
+def stand_in(pick, added, alternatives, candidates_by_id):
+    for candidate_id in alternatives.get(pick.candidate_id, []):
+        if candidate_id in added:
+            return candidate_id
+    for candidate_id in added:
+        if candidates_by_id[candidate_id].category == pick.category:
+            return candidate_id
+    return None
+
+
+def substitutions(picks, chosen_ids, candidates_by_id, alternatives=None):
+    """How the chosen day differs from the model's picks: pairs of a dropped pick and the stop that took its place,
+    the picks dropped with nothing in their place, and the stops added beyond the picks. A dropped pick's stand-in is
+    one of its alternatives, then a stop of its kind. Other new stops count as its stand-in only when there are no
+    more of them than dropped picks, since extra stops fill free time rather than replace anything."""
+    alternatives = alternatives or {}
+    dropped = []
+    for candidate_id in picks:
+        if candidate_id not in chosen_ids:
+            dropped.append(candidate_id)
+    added = []
+    for candidate_id in chosen_ids:
+        if candidate_id not in picks:
+            added.append(candidate_id)
+    pairs = []
+    unmatched = []
+    for old_id in dropped:
+        new_id = stand_in(candidates_by_id[old_id], added, alternatives, candidates_by_id)
+        if new_id is None:
+            unmatched.append(old_id)
+        else:
+            added.remove(new_id)
+            pairs.append((candidates_by_id[old_id], candidates_by_id[new_id]))
+    if len(added) > len(unmatched):
+        return pairs, unmatched, added
+    for old_id, new_id in zip(unmatched, added, strict=False):
+        pairs.append((candidates_by_id[old_id], candidates_by_id[new_id]))
+    return pairs, unmatched[len(added):], []

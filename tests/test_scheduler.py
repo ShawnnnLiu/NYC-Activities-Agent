@@ -1,6 +1,14 @@
 import datetime
 
-from planner.models import Budget, Candidate, Constraints, Plan, StartPlace, TimeWindow
+from planner.models import (
+    Budget,
+    Candidate,
+    Constraints,
+    Plan,
+    StartPlace,
+    TimedPrice,
+    TimeWindow,
+)
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
 from planner.orchestrator.nodes.schedule_and_validate import ranked_pool
 from planner.orchestrator.scheduler import DayContext, fit_between, schedule
@@ -84,6 +92,34 @@ def test_open_items_fill_the_gaps_around_fixed_events():
     assert placed_ids(timeline) == ["ven:1", "evt:1", "evt:2"]
     assert (timeline[0].start_min, timeline[0].end_min) == (620, 740)
     assert (timeline[2].start_min, timeline[2].end_min) == (920, 980)
+
+
+def venue_with_free_evening(closes_min, free_from_min=1080):
+    as_of = datetime.date(2026, 11, 24)
+    full = list_price(3000, False, "https://example.org", as_of, None)
+    free = list_price(0, False, "https://example.org", as_of, None)
+    museum = candidate("ven:1", "open", 600, closes_min, duration_min=120, price=full)
+    timed = [
+        TimedPrice(start_min=0, end_min=free_from_min, price=full),
+        TimedPrice(start_min=free_from_min, end_min=2880, price=free),
+    ]
+    return museum.model_copy(update={"prices_by_start": timed})
+
+
+def test_an_open_visit_starts_at_a_free_window_later_in_its_gap_only_when_it_ends_before_closing():
+    timeline, _unplaced = schedule([venue_with_free_evening(closes_min=1260)], day_context())
+    assert (timeline[0].start_min, timeline[0].end_min) == (1080, 1200)
+    assert timeline[0].candidate.price.final_cents == 0
+    timeline, _unplaced = schedule([venue_with_free_evening(closes_min=1140)], day_context())
+    assert (timeline[0].start_min, timeline[0].end_min) == (620, 740)
+    assert timeline[0].candidate.price.final_cents == 3000
+
+
+def test_an_open_visit_takes_the_gap_where_it_costs_least():
+    show = candidate("evt:1", "fixed", 900, 960)
+    timeline, _unplaced = schedule([show, venue_with_free_evening(closes_min=1260)], day_context())
+    assert placed_ids(timeline) == ["evt:1", "ven:1"]
+    assert timeline[1].start_min == 1080
 
 
 def test_an_open_item_must_end_before_the_window_closes():

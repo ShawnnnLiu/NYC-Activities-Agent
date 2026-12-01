@@ -43,6 +43,14 @@ FREE = 0
 UNKNOWN = None
 
 
+def add_landmark(connection, name, neighborhood_id):
+    connection.execute(
+        "INSERT INTO venues (source, source_id, name, neighborhood_id, category, source_url) "
+        "VALUES ('wikivoyage', ?, ?, ?, 'museum', 'https://example.org')",
+        (name + neighborhood_id, name, neighborhood_id),
+    )
+
+
 def add_event(connection, title, category, neighborhood_id, start_min, end_min, drop_in=False, price_cents=FREE, date=SATURDAY, image_url=None, price_max_cents=None):
     """A Parks event. Prices default to free, stated by the listing, so a strict budget can use them."""
     visit_min = None

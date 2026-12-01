@@ -4,7 +4,12 @@ from planner.budget import budget_terms, set_aside_note
 from planner.memory.session import new_id
 from planner.models import Budget, ConstraintsPatch, Plan
 from planner.orchestrator import templates
-from planner.orchestrator.constraints import dates_to_plan, merge_patch, missing_fields, refresh_dates
+from planner.orchestrator.constraints import (
+    dates_to_plan,
+    merge_patch,
+    missing_fields,
+    refresh_dates,
+)
 from planner.orchestrator.formatting import date_label, plan_summary
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.prompts import extract_prompt
@@ -67,6 +72,10 @@ def understood_fields(constraints):
         fields["eligibility"] = constraints.eligibility
     if constraints.interests:
         fields["interests"] = constraints.interests
+    if constraints.avoid_categories:
+        fields["avoid_categories"] = constraints.avoid_categories
+    if constraints.prefer_categories:
+        fields["prefer_categories"] = constraints.prefer_categories
     return fields
 
 

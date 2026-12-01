@@ -8,6 +8,7 @@ from planner.ingest import load
 from planner.ingest.prices import parse_exceptions, parse_weekly_hours, stated_free
 from planner.live.lookup import split_price_check
 from planner.memory.knowledge import visitable_venues_open_on
+from planner.orchestrator.constraints import load_place_names, resolve_place
 
 
 @pytest.fixture
@@ -184,3 +185,19 @@ def test_each_price_check_names_its_label_and_the_recorded_price(loaded):
             assert cents is None, row["source_id"]
         else:
             assert cents == row["admission_cents"], row["source_id"]
+
+
+def test_the_short_names_visitors_use_for_landmarks_place_a_start(loaded):
+    names = load_place_names(loaded)
+    expected = {
+        "from the Met": "mn-64",
+        "the Met": "mn-64",
+        "the Guggenheim": "mn-08",
+        "near Grand Central": "mn-05",
+        "AMNH": "mn-07",
+        "MoMA": "mn-05",
+        "the Whitney": "mn-02",
+        "near the High Line": "mn-04",
+    }
+    for text, neighborhood_id in expected.items():
+        assert resolve_place(text, names).neighborhood_id == neighborhood_id, text

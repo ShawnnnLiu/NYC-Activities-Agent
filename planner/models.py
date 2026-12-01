@@ -54,6 +54,7 @@ class SearchEventsRequest(Contract):
     age_band: AgeBand = "unknown"
     include_nightlife: bool = False
     exclude_ids: list[str] = Field(default_factory=list)
+    exclude_categories: list[Category] = Field(default_factory=list)
     limit: int = Field(default=60, ge=1, le=200)
 
 
@@ -171,6 +172,8 @@ class Constraints(Contract):
     interests: list[Interest] = Field(default_factory=list, max_length=10)
     include_nightlife: bool = False
     pace: Pace = "normal"
+    avoid_categories: list[Category] = Field(default_factory=list)
+    prefer_categories: list[Category] = Field(default_factory=list)
 
 
 class GuardResult(Contract):
@@ -220,6 +223,9 @@ class ConstraintsPatch(Contract):
     max_walk_min: int | None = Field(default=None, description="The longest walk in minutes the user is willing to make between stops")
     must_do: list[str] | None = Field(default=None, description="Specific activities or places the user insists on including, in their words")
     refresh: PlanRefresh | None = Field(default=None, description="Only when the user asks to refresh or check for the latest listings or prices")
+    avoid_categories: list[Category] | None = Field(default=None, description="Kinds of activity the user says they do not want, such as museum for \"no museums\"")
+    prefer_categories: list[Category] | None = Field(default=None, description="Kinds of activity the user asks for more of")
+    allow_categories: list[Category] | None = Field(default=None, description="Kinds of activity the user says are fine again after avoiding them")
 
 
 class SlotSelection(Contract):
@@ -293,6 +299,7 @@ class Day(Contract):
     subtotal_cents: int
     limit_cents: int | None = None
     relax: list[Relaxation] = Field(default_factory=list)
+    note: str | None = None
     slots: list[Slot]
     legs: list[Leg]
 

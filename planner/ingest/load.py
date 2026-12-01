@@ -14,7 +14,13 @@ from planner.embeddings import vector_to_blob
 from planner.ingest.categories import map_category
 from planner.ingest.districts import district_at, district_centroids, district_code
 from planner.ingest.normalize import slugify
-from planner.ingest.prices import parse_exceptions, parse_range, parse_weekdays, parse_weekly_hours, stated_free
+from planner.ingest.prices import (
+    parse_exceptions,
+    parse_range,
+    parse_weekdays,
+    parse_weekly_hours,
+    stated_free,
+)
 from planner.ingest.records import read_records
 
 TITLE_LIMIT = 120

@@ -208,7 +208,7 @@ class LiveLookup:
     def payload_for(self, source, result):
         data = json.loads(result.body)
         if not isinstance(data, list):
-            raise ValueError("the feed answered with " + type(data).__name__ + " instead of a list of events")
+            raise TypeError("the feed answered with " + type(data).__name__ + " instead of a list of events")
         if source == nyc_parks.SOURCE:
             return {"events": data}
         return {"rows": data}
@@ -222,7 +222,7 @@ class LiveLookup:
             result = self.fetcher.get(url, params)
             records = SOURCE_MODULES[source].extract(self.payload_for(source, result), result.fetched_at)
             stored = self.store_events(source, records, plan_date)
-        except (FetchFailed, FetchRefused, ValueError, KeyError) as error:
+        except (FetchFailed, FetchRefused, ValueError, TypeError, KeyError) as error:
             http_status = getattr(error, "http_status", None)
             finished_at = record_fetch(self.connection, source, "listings", url, plan_date.isoformat(), started_at, "failed", http_status, error=str(error)[:300])
             detail = {"source": source, "url": url, "reason": reason, "error": str(error)[:200], "attempted_at": finished_at}

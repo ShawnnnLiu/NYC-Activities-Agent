@@ -2,7 +2,7 @@ import datetime
 
 from planner.models import Constraints, TimeWindow
 from planner.orchestrator.checks import reply_problems
-from planner.orchestrator.formatting import plan_summary
+from planner.orchestrator.formatting import clock_label, plan_summary
 from tests.test_scheduler import candidate, plan_with
 
 SATURDAY = datetime.date(2026, 12, 5)
@@ -31,6 +31,26 @@ def test_invented_amounts_and_times_are_caught():
 
 def test_a_time_without_am_or_pm_matches_either_half_of_the_day():
     assert reply_problems("Leave at 10:00 and be back by 9:00.", sample_plan(), constraints()) == []
+
+
+def test_a_leave_time_given_as_a_stop_time_is_caught():
+    plan = sample_plan()
+    leave = clock_label(plan.days[0].legs[0].depart_min)
+    reply = "Historic New York: Fire Watch Tower at " + leave + " is the one to see."
+    assert reply_problems(reply, plan, constraints()) == ["the time " + leave + " is not when Historic New York: Fire Watch Tower starts or ends"]
+    ending = clock_label(plan.days[0].legs[1].depart_min + plan.days[0].legs[1].minutes)
+    reply = "Historic New York: Fire Watch Tower runs from 1:00 PM to " + ending + "."
+    assert reply_problems(reply, plan, constraints()) == ["the time " + ending + " is not when Historic New York: Fire Watch Tower starts or ends"]
+
+
+def test_a_stop_named_with_its_own_times_or_a_leave_time_for_it_passes():
+    plan = sample_plan()
+    leave = clock_label(plan.days[0].legs[0].depart_min)
+    assert reply_problems("Historic New York: Fire Watch Tower runs from 1:00 PM to 3:00 PM.", plan, constraints()) == []
+    assert reply_problems("Historic New York: Fire Watch Tower, which starts at 1 pm, is the one to see.", plan, constraints()) == []
+    assert reply_problems("Head to Historic New York: Fire Watch Tower at " + leave + ".", plan, constraints()) == []
+    assert reply_problems("Leave at " + leave + " for Historic New York: Fire Watch Tower.", plan, constraints()) == []
+    assert reply_problems("Historic New York: Fire Watch Tower at 5th Avenue is the one to see.", plan, constraints()) == []
 
 
 def test_a_misspelled_title_is_caught_even_when_another_title_shares_its_start():
