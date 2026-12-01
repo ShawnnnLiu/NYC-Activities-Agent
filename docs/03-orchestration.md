@@ -265,6 +265,7 @@ The fallback means a model outage degrades the plan's quality but not its validi
 1. Weight each candidate: the model's picks highest, then their alternatives, then the rest by interest score, and a must-do activity above all.
 2. Search combinations of the 14 best-weighted candidates, at most as many stops as the model picked, with at most 2 per category and no repeated activity.
    When the best of those plans leaves the day mostly free, or leaves two or more hours free in one stretch, insert more stops around it up to the stop limit, keeping every stop it has, so a thin pick list does not leave hours empty.
+   That search looks first at the listings that still fit into the plan within the day's cap, then at the rest, so a tight budget does not leave it holding only stops it cannot afford.
    A kind the user asked for more of adds to a candidate's weight, and each stop without a published price costs a little, so a priced stop wins a tie.
    The search is depth-first, stops after 20,000 combinations, and skips any combination whose admissions alone pass the cap.
 3. Schedule each combination with the rules in 4.8, add the legs it needs with the user's walking limit, and keep it only if admissions plus fares fit the cap.

@@ -160,6 +160,25 @@ class EmptyTable:
         return []
 
 
+def test_topping_up_a_day_on_a_tight_budget_looks_first_at_stops_it_can_still_afford():
+    neighborhoods = {
+        "mn-05": {"lat": 40.7523, "lon": -73.9841},
+        "mn-12": {"lat": 40.8677, "lon": -73.9212},
+    }
+    day = DayContext(window=WINDOW, start_neighborhood_id="mn-05", travel=Travel(EmptyTable(), neighborhoods))
+    pick = priced("evt:pick", 0, 660, category="art", title="Morning Sketching")
+    far_away = []
+    for number in range(15):
+        far_away.append(priced("evt:far" + str(number).rjust(2, "0"), 0, 780 + number * 10, title="Uptown Talk " + str(number), category="tour_talk", neighborhood_id="mn-12"))
+    nearby = priced("ven:near", 0, 600, length=600, kind="open", title="Nearby Garden", category="outdoors").model_copy(update={"duration_min": 60})
+    candidates = [pick] + far_away + [nearby]
+    options = day_options(candidates, ["evt:pick"], {}, 1, 0, day)
+    topped_up = optimizer.topped_up_options(options, candidates, ["evt:pick"], {}, 6, 0, day)
+    chosen = best(topped_up)
+    assert "ven:near" in ids(chosen)
+    assert chosen.cost_cents == 0
+
+
 def test_two_dates_share_sixty_dollars_instead_of_spending_it_all_on_the_first():
     no_fares = context(fare_cents=0)
     saturday = [priced("evt:s1", 5000, 660, category="art", title="Big Show"), priced("evt:s2", 0, 840, title="Free Walk")]

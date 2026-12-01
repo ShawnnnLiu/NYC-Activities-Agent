@@ -267,17 +267,35 @@ def best_of(options):
     return best
 
 
+def joins_within_cap(candidate, timeline, cap_cents, day_context):
+    longer = insert(timeline, candidate, day_context)
+    if longer is None:
+        return False
+    if cap_cents is None:
+        return True
+    return day_cost_cents(longer, day_legs(longer, day_context)) <= cap_cents
+
+
 def topped_up_options(options, candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), preferred_categories=()):
     """More stops added around the best plan, for a day that plan leaves largely free. Its stops all stay, and the
-    original options remain so the allocation can still trade an activity to another date."""
+    original options remain so the allocation can still trade an activity to another date. The stops searched are
+    the best of those that fit into the plan within the cap, then the best of the rest, so a tight budget does not
+    leave the search with only stops it cannot afford."""
     base = best_of(options)
     weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids), set(preferred_categories))
     suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
     taken = set(base.candidate_ids)
-    pool = []
-    for candidate in sorted(shortlist(suitable, weights, POOL_SIZE + len(taken)), key=insertion_order):
-        if candidate.candidate_id not in taken:
-            pool.append(candidate)
+    joinable = []
+    others = []
+    for candidate in suitable:
+        if candidate.candidate_id in taken:
+            continue
+        if joins_within_cap(candidate, base.timeline, cap_cents, day_context):
+            joinable.append(candidate)
+        else:
+            others.append(candidate)
+    ranked = shortlist(joinable, weights) + shortlist(others, weights)
+    pool = sorted(ranked[:POOL_SIZE], key=insertion_order)
     search = DaySearch(pool, weights, slot_limit, cap_cents, day_context)
     search.visit(0, base.timeline, base.keys)
     return options + pareto(list(search.best_by_keys.values()))
