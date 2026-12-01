@@ -108,6 +108,6 @@ After Dec 8 the Parks feed has not published yet, so those dates have almost not
 
 - Wikivoyage text is available under CC BY-SA 4.0.
   Any description shown to users must credit Wikivoyage and link to `source_url`.
-- The neighborhood names and aliases come from Wikipedia's lists of community boards, under CC BY-SA 4.0, with the exact revision in each row's `source_url`.
+- The neighborhood names and aliases come from Wikipedia's lists of community boards and, for a few landmark short names, the landmark's own article, under CC BY-SA 4.0, with the exact revision in each row's `source_url`.
 - The permitted events dataset and the community district boundaries come from NYC Open Data, under the city's terms of use.
 - The terms for the NYC Parks events feed have not been read yet, which is an open point in [docs/06](../docs/06-data-pipeline.md#9-open-points-for-the-data-owner).

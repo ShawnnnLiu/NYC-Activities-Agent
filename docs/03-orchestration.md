@@ -186,7 +186,7 @@ Resolution and validation rules:
 | Dates | The model sometimes returns the right month and day in the wrong year, such as 2026-01-02 for "Jan 2" asked on 2026-12-30. When a returned date has passed and the user's words name no year, code moves it to the year that puts its month and day nearest to today, so a date that passed a few days ago still reads as passed. A year the user typed is kept. |
 | Dates | Each date must be today or later and inside the store's coverage. At most 3 dates. |
 | Free window | Start and end as clock times. An end earlier than the start means it runs past midnight. The window must be at least 60 minutes. |
-| Start location | Code matches the text against `place_aliases` to get a neighborhood. No match, or a place outside Manhattan and Brooklyn, makes the field missing. |
+| Start location | Code matches the text against `place_aliases`, neighborhood names, and venue names, in that order, to get a neighborhood. A venue name counts without a leading "the" and with a short name in parentheses such as "MoMA"; a name of one word, or one that two neighborhoods share, is left out. No match, or a place outside Manhattan and Brooklyn, makes the field missing. |
 | Budget | A positive amount in dollars, or an explicit "no limit". An amount over $10,000 is treated as a likely typo and confirmed. |
 | Eligibility | Only flags from the known list are kept. |
 | Age band | Needed only when nightlife is requested. |

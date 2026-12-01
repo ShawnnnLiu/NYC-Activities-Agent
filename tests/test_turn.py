@@ -12,6 +12,7 @@ from tests.planner_store import (
     SUNDAY,
     TODAY,
     FakeModel,
+    add_landmark,
     no_embedding,
     patch,
     seeded_store,
@@ -59,6 +60,16 @@ def event_labels(result):
     for event in result["events"]:
         labels.append((event.node, event.status))
     return labels
+
+
+def test_a_plan_can_start_from_a_venue_named_by_the_user(store):
+    connection, ids = store
+    add_landmark(connection, "The Museum of Modern Art (MoMA)", "mn-05")
+    session_id = create_session(connection)
+    model = planning_model(ids, ConstraintsPatch=patch(start_location="the Museum of Modern Art"))
+    result = run_turn(connection, session_id, "Saturday 10 to 9 from the Museum of Modern Art, $100", model, no_embedding)
+    assert result["outcome"] == "valid_plan"
+    assert result["constraints"].start.neighborhood_id == "mn-05"
 
 
 def test_a_complete_request_builds_a_timed_day_with_three_choices_per_slot(store):

@@ -15,6 +15,8 @@ WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", 
 CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
 YEAR_IN_TEXT = re.compile(r"\b(?:19|20)\d{2}\b")
 NOT_A_PLACE_CHARACTER = re.compile(r"[^a-z0-9'\- ]+")
+PARENTHESES = re.compile(r"\(([^)]*)\)")
+LEADING_ARTICLE = "the "
 MINUTES_IN_DAY = 1440
 MIN_PREFIX_CHARS = 4
 
@@ -114,16 +116,59 @@ def resolve_window(clock_window):
 
 
 def place_text(text):
-    cleaned = NOT_A_PLACE_CHARACTER.sub(" ", text.lower())
+    cleaned = NOT_A_PLACE_CHARACTER.sub(" ", text.lower().replace("\u2019", "'"))
     return " ".join(cleaned.split())
 
 
+def without_article(text):
+    if text.startswith(LEADING_ARTICLE):
+        return text[len(LEADING_ARTICLE):]
+    return text
+
+
+def is_abbreviation(text):
+    capitals = 0
+    for character in text:
+        if character.isupper():
+            capitals = capitals + 1
+    return " " not in text and capitals >= 2
+
+
+def venue_place_names(name):
+    """The names a venue can be found by: its name without a leading "the" or a note in parentheses, kept only when
+    it has two or more words, and a short name in parentheses such as "MoMA"."""
+    names = []
+    for inside in PARENTHESES.findall(name):
+        if is_abbreviation(inside.strip()):
+            names.append(place_text(inside))
+    full = without_article(place_text(PARENTHESES.sub(" ", name)))
+    if len(full.split()) >= 2:
+        names.append(full)
+    return names
+
+
+def unambiguous_venue_names(connection):
+    neighborhoods_by_name = {}
+    for row in connection.execute("SELECT name, neighborhood_id FROM venues"):
+        for name in venue_place_names(row["name"]):
+            neighborhoods_by_name.setdefault(name, set()).add(row["neighborhood_id"])
+    names = {}
+    for name, neighborhood_ids in neighborhoods_by_name.items():
+        if len(neighborhood_ids) == 1:
+            names[name] = next(iter(neighborhood_ids))
+    return names
+
+
 def load_place_names(connection):
+    """Place names and the neighborhood each is in: the curated aliases first, then neighborhood names, then venue
+    names that point to a single neighborhood."""
     names = {}
     for row in connection.execute("SELECT alias, neighborhood_id FROM place_aliases"):
         names[place_text(row["alias"])] = row["neighborhood_id"]
     for row in connection.execute("SELECT id, name FROM neighborhoods"):
         names.setdefault(place_text(row["name"]), row["id"])
+    for name, neighborhood_id in unambiguous_venue_names(connection).items():
+        names.setdefault(name, neighborhood_id)
     return names
 
 
@@ -137,11 +182,12 @@ def resolve_place(text, place_names):
             best_name = name
     if best_name is not None:
         return StartPlace(text=text, neighborhood_id=place_names[best_name])
-    if len(wanted) < MIN_PREFIX_CHARS:
+    start = without_article(wanted)
+    if len(start) < MIN_PREFIX_CHARS:
         return None
     matches = set()
     for name, neighborhood_id in place_names.items():
-        if name.startswith(wanted):
+        if name.startswith(start):
             matches.add(neighborhood_id)
     if len(matches) == 1:
         return StartPlace(text=text, neighborhood_id=matches.pop())
