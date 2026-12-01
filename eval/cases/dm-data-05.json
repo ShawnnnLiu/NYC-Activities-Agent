@@ -1,13 +1,13 @@
 {
   "id": "dm-data-05",
   "group": "single_day",
-  "why": "Edge: the 9/11 Museum is offered on a December Tuesday, its usual closed day, because the store holds the dated exception.",
+  "why": "Edge: the 9/11 Museum can be planned on a December Tuesday, its usual closed day, because the store holds the dated exception. Its price is unknown (the page gives only a range), so the request has no budget limit and names the museum, which keeps it on the shortlist of 8 museums.",
   "today": "2026-12-01",
   "profile": null,
   "sessions": [
     {
       "turns": [
-        "Tuesday Dec 8, 10am to 4pm from the Financial District, $50. I like history museums."
+        "Tuesday Dec 8, 10am to 4pm from the Financial District, no budget limit. I want to visit the 9/11 Memorial Museum."
       ],
       "expect": {
         "outcome_in": [

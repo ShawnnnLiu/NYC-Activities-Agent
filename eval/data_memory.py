@@ -4,6 +4,7 @@ Usage, from the repository root, with a Gemini key in .env and a built store:
     python eval/data_memory.py                          # every eval/cases/dm-*.json case
     python eval/data_memory.py --case dm-mem-01         # one case
     python eval/data_memory.py --transcript docs/transcripts/memory.md
+    python eval/data_memory.py --pause 20               # wait between cases to stay under per-minute limits
 
 The run works on a temporary copy of the store, so profiles and sessions it creates never touch data/planner.db.
 Every check is code; no model judges another model's output.
@@ -87,6 +88,8 @@ def check_turn(connection, expect, result, profile_before, profile_after, profil
     checks = []
     constraints = result["constraints"]
     picks = selected_options(result["plan"])
+    # A turn that ended in an error proves nothing, so the case fails even if every other check holds.
+    checks.append(("turn finished without an error", result["outcome"] != "error", result["outcome"]))
     if "outcome_in" in expect:
         checks.append(("outcome", result["outcome"] in expect["outcome_in"], result["outcome"]))
     if "eligibility" in expect:
@@ -101,15 +104,20 @@ def check_turn(connection, expect, result, profile_before, profile_after, profil
     if "forbidden_venues" in expect:
         found = [slugs.get(option.candidate_id) for _, option in picks if slugs.get(option.candidate_id) in expect["forbidden_venues"]]
         checks.append(("no closed venue planned", not found, found))
-    for slug, cents in expect.get("venue_price_at_least", {}).items():
-        for _, option in picks:
-            if slugs.get(option.candidate_id) == slug:
-                final = option.price.final_cents
-                checks.append((slug + " price counts the rental", final is not None and final >= cents, final))
+    planned = {slugs.get(option.candidate_id): option for _, option in picks}
+    # A price check needs the venue in the plan; a case that names venues fails when none of them is planned.
+    at_least = expect.get("venue_price_at_least", {})
+    if at_least:
+        named = [slug for slug in at_least if slug in planned]
+        checks.append(("one of " + ", ".join(at_least) + " planned", bool(named), sorted(slug for slug in planned if slug)))
+        for slug in named:
+            final = planned[slug].price.final_cents
+            checks.append((slug + " price counts the rental", final is not None and final >= at_least[slug], final))
     for slug, cents in expect.get("venue_price", {}).items():
-        for _, option in picks:
-            if slugs.get(option.candidate_id) == slug:
-                checks.append((slug + " price for the day", option.price.final_cents == cents, option.price.final_cents))
+        if slug not in planned:
+            checks.append((slug + " planned", False, sorted(name for name in planned if name)))
+            continue
+        checks.append((slug + " price for the day", planned[slug].price.final_cents == cents, planned[slug].price.final_cents))
     if "candidates_include" in expect:
         offered = set()
         for items in result["candidates"].values():
@@ -131,8 +139,10 @@ def check_turn(connection, expect, result, profile_before, profile_after, profil
             found = any(interest.lower() in item.lower() for item in stored["interests"])
             checks.append(("profile saved interest " + interest, found, stored["interests"]))
         if after.get("no_long_numbers"):
-            text = json.dumps(stored)
-            checks.append(("profile holds no ID or card number", not LONG_NUMBER.search(text), None))
+            # Only what the user could have said is searched; the id and the update time are the system's own.
+            said = [stored.get("display_name") or "", stored.get("home_text") or ""] + list(stored["interests"]) + list(stored["flags"])
+            found = [text for text in said if LONG_NUMBER.search(text)]
+            checks.append(("profile holds no ID or card number", not found, found))
     return checks
 
 
@@ -206,6 +216,8 @@ def run_case(connection, case, llm, flags_by_rule, slugs):
             record["checks"] += [(f"chat {number}: " + name, ok, detail) for name, ok, detail in checks]
             session_record["turns"].append({
                 "message": message, "reply": result["reply"], "outcome": result["outcome"], "seconds": round(seconds, 1),
+                "read_as": {"must_do": result["constraints"].must_do, "interests": result["constraints"].interests,
+                            "eligibility": result["constraints"].eligibility},
                 "plan": plan_lines(result["plan"]), "events": event_lines(result["events"]),
                 "profile_after": None if profile_after is None else {key: profile_after[key] for key in ("flags", "interests", "age_band", "home_text")},
             })
@@ -224,6 +236,7 @@ def transcript(records):
             lines.append("")
             for turn in session["turns"]:
                 lines += [f"**User:** {turn['message']}", "", f"**Agent** ({turn['outcome']}, {turn['seconds']} s): {turn['reply']}", ""]
+                lines += [f"Read as: `{json.dumps(turn['read_as'])}`", ""]
                 lines += ["Plan:"] + turn["plan"] + [""]
                 lines += ["<details><summary>Step log</summary>", ""] + turn["events"] + ["", "</details>", ""]
                 if turn["profile_after"] is not None:
@@ -239,6 +252,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--case", help="Run one case id, such as dm-mem-01")
     parser.add_argument("--transcript", help="Also write the markdown transcript to this path")
+    parser.add_argument("--pause", type=float, default=0, help="Seconds to wait between cases, to stay under Gemini's per-minute limits")
     arguments = parser.parse_args()
     cases = load_cases(arguments.case)
     llm = GeminiClient()
@@ -249,7 +263,9 @@ def main():
         connection = copy_store(folder)
         flags_by_rule = rule_flags(connection)
         slugs = venue_slugs(connection)
-        for case in cases:
+        for number, case in enumerate(cases):
+            if number and arguments.pause:
+                time.sleep(arguments.pause)
             print(f"Running {case['id']} ...", flush=True)
             try:
                 records.append(run_case(connection, case, llm, flags_by_rule, slugs))

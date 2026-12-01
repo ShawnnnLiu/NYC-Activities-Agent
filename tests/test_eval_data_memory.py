@@ -80,3 +80,28 @@ def harness_run(connection, session_id, message, ids):
     from planner.orchestrator.turn import run_turn
     eligibility = ["student"] if "student" in message else None
     return run_turn(connection, session_id, message, model_for(ids, eligibility=eligibility), embed_each)
+
+
+def test_a_price_check_fails_when_the_named_venue_is_not_planned(store, monkeypatch):
+    connection, ids = store
+    monkeypatch.setattr(harness, "run_turn", lambda c, s, m, llm: harness_run(c, s, m, ids))
+    case = {"id": "dm-test", "group": "single_day", "why": "test", "today": TODAY, "profile": None,
+            "sessions": [{"turns": ["Saturday"], "expect": {"venue_price": {"wollman-rink": 2800}}}]}
+    record = harness.run_case(connection, case, None, harness.rule_flags(connection), harness.venue_slugs(connection))
+    assert not record["passed"]
+    assert any(name == "chat 1: wollman-rink planned" and not ok for name, ok, _ in record["checks"])
+
+
+def test_the_update_time_is_not_mistaken_for_a_card_number(store):
+    connection, _ = store
+    profile = harness.profiles.save_profile(connection, "p", {"flags": ["idnyc"]})
+    result = {"constraints": None, "plan": None, "candidates": {}, "outcome": "valid_plan"}
+    checks = harness.check_turn(connection, {"profile_after": {"no_long_numbers": True}}, result, None, profile, 1, {}, {})
+    assert ("profile holds no ID or card number", True, []) in checks
+
+
+def test_a_turn_that_errors_fails_the_case(store):
+    connection, _ = store
+    result = {"constraints": None, "plan": None, "candidates": {}, "outcome": "error"}
+    checks = harness.check_turn(connection, {"forbidden_venues": ["moma"]}, result, None, None, 0, {}, {})
+    assert ("turn finished without an error", False, "error") in checks

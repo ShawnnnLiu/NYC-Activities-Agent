@@ -146,7 +146,7 @@ A case can hold several chats under `sessions`, so memory across conversations c
 | `dm-data-02` | Edge | No venue that closes on Dec 25 is planned on Christmas Day |
 | `dm-data-03` | Edge | A rink's price counts the skate rental |
 | `dm-data-04` | Edge | Wollman Rink on an Off-Peak Tuesday in January costs that day's price with rental, $28 |
-| `dm-data-05` | Edge | The 9/11 Museum is offered on a December Tuesday, its usual closed day, from a dated exception |
+| `dm-data-05` | Edge | The 9/11 Museum is offered on a December Tuesday, its usual closed day, from a dated exception, when the user names it |
 
 Run `python eval/data_memory.py`. It works on a temporary copy of `data/planner.db`, writes `eval/results/data_memory-<time>.json` and a markdown transcript with each turn's reply, plan, prices, step log, and profile, and exits with 1 if any case fails.
 `--case dm-mem-01 --transcript docs/transcripts/memory.md` writes one case's transcript, which is the memory transcript for the design document.
