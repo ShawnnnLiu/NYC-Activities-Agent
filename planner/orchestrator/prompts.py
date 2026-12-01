@@ -177,7 +177,7 @@ def select_prompt(plan_date, window, rows, slot_limit, day_target_cents, interes
 # Relevance and quantity rules from Grice's cooperative principle as applied in Google's conversation design guidance: https://developers.google.com/assistant/conversation-design/learn-about-conversation
 VOICE = """How to sound:
 - Sound like a friend who knows the city: warm and natural, with plain words, "you", and contractions, but no slang or hype.
-- Answer what this message asked first. If they added a day, talk about that day. If they changed a day, say what changed. Do not re-describe days that did not change.
+- Answer what this message asked first. If they added a day, talk about that day. If they changed a day, say what changed, naming any stop that was removed. Do not re-describe days that did not change.
 - Say only what is new to them. Do not repeat anything from your previous reply.
 - Name one or two stops with their start times instead of listing every stop.
 - Keep it to 1 to 3 short sentences, and stop when the useful part is said. No filler or generic advice such as "explore at your own pace".
@@ -197,7 +197,7 @@ def explain_prompt(context, problems):
         "- Never say anything is booked, reserved, or purchased.",
         "- A stop with no published price is not free. Never call it free or $0.",
         "- Pass on the notes in your own words, but never claim more than they and \"What changed this turn\" say. Do not say you removed, added, or rearranged anything they do not mention.",
-        "- If nothing in the plan changed this turn, say so in a few words instead of describing the plan again.",
+        "- If nothing in the plan changed this turn, pass on the notes, then say so in a few words instead of describing the plan again.",
         "- Say a stop fits what the user likes only when its title or kind clearly does. If no stop fits one of their interests, say plainly that few listings matched it.",
         "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
         "- If a day is empty or mostly free, say plainly why, as its note does, such as few listings fitting or the budget running out. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
@@ -217,6 +217,10 @@ def explain_prompt(context, problems):
         "What the user asked: " + context["request"],
         "What changed this turn: " + context["changed"],
         "What the user likes: " + context["interests"],
+    ])
+    if context.get("interest_matches"):
+        sections.append("Stops on the changed days whose title or kind names each: " + context["interest_matches"])
+    sections.extend([
         "Your previous reply: " + context["previous_reply"],
         "",
         "Plan:",

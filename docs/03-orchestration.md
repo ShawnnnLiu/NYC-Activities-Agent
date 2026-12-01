@@ -405,6 +405,8 @@ With no limit, the note that the total leaves out stops without a published pric
 The tip about switching choices appears on the first plan only.
 A day whose stops fill less than a third of its free window is marked mostly free, and its note and "what to relax" suggestions are passed on.
 The call also receives what the user likes, and is told to say plainly when no stop fits an interest, to say so when nothing changed, and never to claim a change that the notes and the changed dates do not show.
+Each stop in the plan text carries its kind, such as "kind museum", and code lists for each interest the stops on the changed days whose title or kind names it, or "none of them", so the reply never has to guess whether a day suits what the user likes.
+For each replanned date that existed before, "What changed this turn" names the stops it gained, lost, moved (with the new start), and kept, so a stop that left the plan is a fact the reply can pass on rather than something it has to notice.
 
 Code check after the call:
 

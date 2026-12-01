@@ -110,6 +110,10 @@ def price_text(price):
     return text
 
 
+def kind_text(category):
+    return category.replace("_", " ")
+
+
 def candidate_row(candidate):
     if candidate.kind == "fixed":
         timing = "fixed " + clock_24(candidate.available.start_min) + "-" + clock_24(candidate.available.end_min)
@@ -160,7 +164,7 @@ def day_detail_lines(day):
         lines.append("  " + leg_text(day.legs[index]))
         lines.append(
             "  " + clock_label(option.start_min) + " to " + clock_label(option.end_min) + ": "
-            + option.title + ", " + option.neighborhood + ", " + price_text(option.price)
+            + option.title + ", " + option.neighborhood + ", kind " + kind_text(option.category) + ", " + price_text(option.price)
         )
     if day.legs:
         lines.append("  " + leg_text(day.legs[-1]))

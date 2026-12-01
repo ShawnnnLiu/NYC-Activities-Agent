@@ -1,3 +1,5 @@
+import re
+
 from langgraph.runtime import Runtime
 
 from planner.models import ReplyText
@@ -5,6 +7,7 @@ from planner.orchestrator.checks import previous_reply, reply_problems
 from planner.orchestrator.formatting import (
     clock_label,
     date_label,
+    kind_text,
     money,
     plan_summary,
     selected_options,
@@ -115,17 +118,122 @@ def dates_that_changed(plan, previous_plan, replanned_dates):
     return changed
 
 
-def changed_text(plan, changed_dates):
+LETTERS = re.compile(r"[a-z]+")
+FILLER_WORDS = {"and", "the", "for", "with", "from"}
+MIN_SHARED_STEM = 5
+
+
+def word_stem(word):
+    if len(word) > 3 and word.endswith("s"):
+        return word[:-1]
+    return word
+
+
+def words_match(first, second):
+    """The same word, a plural of it, or two forms sharing a long stem, such as "history" and "historic"."""
+    first = word_stem(first)
+    second = word_stem(second)
+    if first == second:
+        return True
+    shared = 0
+    while shared < len(first) and shared < len(second) and first[shared] == second[shared]:
+        shared = shared + 1
+    return shared >= MIN_SHARED_STEM
+
+
+def meaningful_words(text):
+    words = []
+    for word in LETTERS.findall(text.lower()):
+        if len(word) >= 3 and word not in FILLER_WORDS:
+            words.append(word)
+    return words
+
+
+def names_interest(option, interest):
+    stop_words = meaningful_words(option.title + " " + kind_text(option.category))
+    for wanted in meaningful_words(interest):
+        for word in stop_words:
+            if words_match(wanted, word):
+                return True
+    return False
+
+
+def interest_matches(plan, changed_dates, interests):
+    """For each interest, the stops on the changed days whose title or kind names it, so the reply never has to guess
+    whether the day suits what the user likes."""
+    if not interests or not changed_dates:
+        return None
+    parts = []
+    for interest in interests:
+        titles = []
+        for day in changed_days(plan, changed_dates):
+            for option in selected_options(day):
+                if names_interest(option, interest) and option.title not in titles:
+                    titles.append(option.title)
+        if titles:
+            parts.append(interest + ": " + ", ".join(titles))
+        else:
+            parts.append(interest + ": none of them")
+    return "; ".join(parts)
+
+
+def selected_by_id(day):
+    found = {}
+    for option in selected_options(day):
+        found[option.candidate_id] = option
+    return found
+
+
+def day_changes(day, previous_day):
+    """How a replanned date differs from the plan before this message: the stops it gained and lost, the kept stops
+    that start at a new time, and the kept stops that did not move."""
+    label = date_label(day.date)
+    if previous_day is None:
+        return "planned " + label
+    before = selected_by_id(previous_day)
+    after = selected_by_id(day)
+    added = []
+    moved = []
+    kept = []
+    for candidate_id, option in after.items():
+        old = before.get(candidate_id)
+        if old is None:
+            added.append(option.title)
+        elif old.start_min != option.start_min:
+            moved.append(option.title + " to " + clock_label(option.start_min))
+        else:
+            kept.append(option.title)
+    removed = []
+    for candidate_id, option in before.items():
+        if candidate_id not in after:
+            removed.append(option.title)
+    parts = []
+    for verb, titles in (("added", added), ("removed", removed), ("moved", moved), ("kept", kept)):
+        if titles:
+            parts.append(verb + " " + ", ".join(titles))
+    return "on " + label + ": " + "; ".join(parts)
+
+
+def previous_day_on(previous_plan, plan_date):
+    if previous_plan is None:
+        return None
+    for day in previous_plan.days:
+        if day.date == plan_date:
+            return day
+    return None
+
+
+def changed_text(plan, changed_dates, previous_plan=None):
     if not changed_dates:
         return "nothing, the plan stayed as it was"
-    labels = []
-    for plan_date in changed_dates:
-        labels.append(date_label(plan_date))
+    changes = []
     unchanged = []
     for day in plan.days:
-        if day.date not in changed_dates:
+        if day.date in changed_dates:
+            changes.append(day_changes(day, previous_day_on(previous_plan, day.date)))
+        else:
             unchanged.append(date_label(day.date))
-    text = "planned " + ", ".join(labels)
+    text = "; ".join(changes)
     if unchanged:
         text = text + "; left " + ", ".join(unchanged) + " as they were"
     return text
@@ -151,8 +259,9 @@ def explain(state, runtime: Runtime):
         "budget_reading": news["reading"],
         "budget_status": news["status"],
         "request": state["request"],
-        "changed": changed_text(plan, changed_dates),
+        "changed": changed_text(plan, changed_dates, previous_plan),
         "interests": ", ".join(state["constraints"].interests) or "nothing in particular",
+        "interest_matches": interest_matches(plan, changed_dates, state["constraints"].interests),
         "previous_reply": earlier_reply or "(none, this is your first reply)",
         "plan_text": plan_text,
     }

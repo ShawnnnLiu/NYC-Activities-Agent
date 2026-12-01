@@ -18,6 +18,7 @@ from tests.planner_store import (
     patch,
     seeded_store,
     selection,
+    unit_vector,
 )
 
 SATURDAY_DATE = datetime.date.fromisoformat(SATURDAY)
@@ -191,6 +192,44 @@ def test_a_budget_note_gives_the_money_left_and_a_thin_day_with_money_left_keeps
     assert relax[0].detail == "2 more events would fit with a higher budget"
 
 
+def test_the_reply_is_told_which_stops_a_replanned_day_gained_lost_and_kept_and_what_kind_each_is(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    first = {"reason": "Two stops.", "slots": [
+        {"pick": ids["jazz_brunch"], "alternatives": []},
+        {"pick": ids["gallery_talk"], "alternatives": []},
+    ]}
+    first_patch = patch(window={"start": "10:00", "end": "16:00"}, pace="relaxed")
+    run_turn(connection, session_id, "plan Saturday 10 to 4, relaxed", model_for(ids, first_patch, first), no_embedding)
+    second = {"reason": "No art.", "slots": [{"pick": ids["jazz_brunch"], "alternatives": []}]}
+    change = follow_up(change={"dates": [SATURDAY], "instruction": "no art"}, avoid_categories=["art"])
+    model = model_for(ids, change, second)
+    run_turn(connection, session_id, "no art", model, no_embedding)
+    prompt = model.last_prompt("ReplyText")
+    assert "What changed this turn: on Sat, Dec 5: added Chelsea Market Walk; removed Gallery Talk; kept Jazz Brunch" in prompt
+    assert ": Jazz Brunch, Greenwich Village and SoHo, kind music, free" in prompt
+    assert ": Chelsea Market Walk, Chelsea and Hell's Kitchen, kind market food, free" in prompt
+    assert "say what changed, naming any stop that was removed" in prompt
+
+
+def test_the_reply_is_told_which_stops_name_each_interest(store):
+    connection, ids = store
+    session_id = create_session(connection)
+
+    def same_vector(queries):
+        vectors = []
+        for _query in queries:
+            vectors.append(unit_vector())
+        return vectors
+
+    model = model_for(ids, patch(interests=["music", "dance"]))
+    run_turn(connection, session_id, "plan Saturday, I like music and dance", model, same_vector)
+    prompt = model.last_prompt("ReplyText")
+    assert "What the user likes: music, dance" in prompt
+    assert "Stops on the changed days whose title or kind names each: music: Jazz Brunch" in prompt
+    assert "dance: none of them" in prompt
+
+
 def test_the_reply_is_told_what_the_user_likes_and_not_to_claim_changes_that_did_not_happen(store):
     connection, ids = store
     session_id = create_session(connection)
@@ -198,7 +237,7 @@ def test_the_reply_is_told_what_the_user_likes_and_not_to_claim_changes_that_did
     run_turn(connection, session_id, "plan Saturday", model, no_embedding)
     prompt = model.last_prompt("ReplyText")
     assert "What the user likes: nothing in particular" in prompt
-    assert "If nothing in the plan changed this turn, say so" in prompt
+    assert "If nothing in the plan changed this turn, pass on the notes, then say so" in prompt
     assert "never claim more than they" in prompt
 
 
