@@ -6,13 +6,14 @@ from planner import config, db
 from planner.budget import NotAnAmount, budget_terms, caps_for, usd_to_cents
 from planner.ingest import load
 from planner.memory.session import create_session
-from planner.models import Constraints, ConstraintsPatch, StartPlace, TimeWindow
+from planner.models import Constraints, ConstraintsPatch, StartPlace
 from planner.orchestrator.constraints import merge_patch, missing_fields
 from planner.orchestrator.turn import run_turn
 from planner.tools.price_items import list_price, price_items
 from tests.planner_store import (
     PLAN_GUARD,
     SATURDAY,
+    SUNDAY,
     TODAY,
     FakeModel,
     add_event,
@@ -290,13 +291,22 @@ def test_without_a_limit_unknown_prices_can_be_planned_but_are_labelled(store):
     assert budget.remaining_cents is None
 
 
+def option_in(plan, candidate_id):
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id == candidate_id:
+                    return option
+    return None
+
+
 def test_a_group_plan_counts_every_ticket(store):
     connection, ids = store
     session_id = create_session(connection)
     model = planning_model(ids, ConstraintsPatch=patch(party_size=2, budget_per_person=False))
     result = run_turn(connection, session_id, "plan it for two, $100 total", model, no_embedding)
     budget = result["plan"].budget
-    comedy = [option for day in result["plan"].days for slot in day.slots for option in slot.options if option.candidate_id == ids["evening_comedy"]][0]
+    comedy = option_in(result["plan"], ids["evening_comedy"])
     assert comedy.price.quantity == 2
     assert comedy.price.planning_cents == 3000
     assert "shared by 2 people" in budget.terms.text
@@ -306,3 +316,155 @@ def test_a_group_plan_counts_every_ticket(store):
         for leg in day.legs:
             assert leg.fare_cents in (0, 600)
     assert budget.transport_cents == sum(leg.fare_cents for day in result["plan"].days for leg in day.legs)
+
+
+def test_food_money_and_a_reserve_larger_than_the_limit_are_questioned_before_planning(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = planning_model(ids, ConstraintsPatch=patch(budget_usd=20, party_size=2, budget_per_person=False, meal_allowance_usd=15, reserve_usd=5))
+    result = run_turn(connection, session_id, "$20 for the two of us, keep $15 each for food and hold back $5", model, no_embedding)
+    assert result["outcome"] == "clarify"
+    assert result["plan"] is None
+    assert "Keeping $30 for food and holding back $5 comes to $35, more than your $20 budget." in result["reply"]
+    assert model.count("SelectionResult") == 0
+
+
+def test_food_money_and_a_reserve_that_use_up_the_limit_exactly_can_still_be_planned():
+    result, notes = merged({"budget_usd": 20, "meal_allowance_usd": 15, "reserve_usd": 5})
+    assert missing_fields(result) == []
+    assert notes == []
+
+
+def test_a_plan_whose_counted_costs_pass_the_limit_is_never_verified():
+    pricey = paid("evt:1", 3000)
+    plan = plan_with(pricey, [], budget_cents=2000)
+    budget = plan.budget
+    assert budget.total_cents == 3600
+    assert budget.status == "over_limit"
+    assert budget.status_reason == "The counted costs come to $36, $16 over the $20 limit."
+
+
+def follow_up(**values):
+    return patch(dates=None, window=None, start_location=None, **values)
+
+
+def test_a_new_amount_for_a_group_asks_again_whether_it_is_shared_or_per_person(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "me and my sister, $50 each", planning_model(ids, ConstraintsPatch=patch(budget_usd=50, party_size=2, budget_per_person=True)), no_embedding)
+    result = run_turn(connection, session_id, "actually make it $100 for the two of us", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=100)), no_embedding)
+    assert result["outcome"] == "clarify"
+    assert "whether the budget is shared by your whole group or is per person" in result["reply"]
+    answered = run_turn(connection, session_id, "shared", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=None, budget_per_person=False)), no_embedding)
+    assert answered["plan"].budget.limit_cents == 10000
+    assert "$100 shared by 2 people" in answered["plan"].budget.terms.text
+
+
+def test_a_new_amount_without_a_period_is_read_for_the_whole_plan(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    two_dates = [{"iso": SATURDAY, "weekday": "saturday", "phrase": "Saturday"}, {"iso": SUNDAY, "weekday": "sunday", "phrase": "Sunday"}]
+    run_turn(connection, session_id, "Saturday and Sunday, $30 a day", planning_model(ids, ConstraintsPatch=patch(dates=two_dates, budget_usd=30, budget_per_day=True)), no_embedding)
+    result = run_turn(connection, session_id, "make it $100", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=100)), no_embedding)
+    terms = result["plan"].budget.terms
+    assert terms.limit_cents == 10000
+    assert "$100 for the whole plan across 2 dates" in terms.text
+
+
+def test_restating_the_same_amount_keeps_how_it_was_read(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    run_turn(connection, session_id, "me and my sister, $50 each", planning_model(ids, ConstraintsPatch=patch(budget_usd=50, party_size=2, budget_per_person=True)), no_embedding)
+    result = run_turn(connection, session_id, "still $50, and a relaxed pace", planning_model(ids, ConstraintsPatch=follow_up(budget_usd=50, pace="relaxed")), no_embedding)
+    assert result["outcome"] in ("valid_plan", "partial_plan")
+    assert result["constraints"].budget_scope == "per_person"
+
+
+def friday_evening_model(ids, **values):
+    friday = {"iso": "2026-12-11", "weekday": "friday", "phrase": "Friday"}
+    extracted = patch(dates=[friday], window={"start": "17:00", "end": "22:00"}, start_location="chelsea", budget_usd=None, budget_no_limit=True)
+    extracted.update(values)
+    pick = {"reason": "An evening at the Whitney.", "slots": [{"pick": ids["whitney"], "alternatives": [ids["moma"]]}]}
+    return FakeModel({"GuardResult": PLAN_GUARD, "ConstraintsPatch": extracted, "SelectionResult": pick, "ReplyText": {"reply": "Here is your Friday evening."}})
+
+
+def selected_whitney(plan, ids):
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id == ids["whitney"] and slot.selected == ids["whitney"]:
+                    return option
+    return None
+
+
+def test_a_visit_scheduled_inside_a_friday_night_deal_gets_the_deal(curated):
+    connection, ids = curated
+    session_id = create_session(connection)
+    result = run_turn(connection, session_id, "Friday 5 to 10 pm from Chelsea, no limit", friday_evening_model(ids), no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney.start_min >= 17 * 60
+    assert whitney.price.potential_rule.label == "Free Friday Nights"
+    assert whitney.price.potential_final_cents == 0
+    assert whitney.price.planning_cents == 3000
+    assert not any("Free Friday Nights" in condition for condition in whitney.price.conditions)
+    assert result["plan"].budget.potential_savings_cents == 3000
+
+
+def test_a_visit_scheduled_before_the_deal_starts_keeps_it_as_a_condition(curated):
+    connection, ids = curated
+    session_id = create_session(connection)
+    model = friday_evening_model(ids, window={"start": "10:00", "end": "22:00"})
+    result = run_turn(connection, session_id, "Friday 10 am to 10 pm from Chelsea, no limit", model, no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney.start_min < 17 * 60
+    assert whitney.price.potential_rule is None
+    assert any("Free Friday Nights" in condition for condition in whitney.price.conditions)
+    assert result["plan"].budget.potential_savings_cents == 0
+
+
+def test_a_deal_that_needs_no_ticket_lowers_the_counted_cost_only_inside_its_hours(curated):
+    connection, ids = curated
+    whitney_id = int(ids["whitney"].split(":")[1])
+    connection.execute(
+        "INSERT INTO discount_rules (venue_id, program, label, price_type, weekdays, start_min, end_min, source_url, verified_at) "
+        "VALUES (?, 'late_hours', 'Free late hours', 'free', '[4]', 1140, 1320, 'https://example.org', '2026-11-30')",
+        (whitney_id,),
+    )
+    connection.commit()
+    late = run_turn(connection, create_session(connection), "Friday 7 to 10 pm", friday_evening_model(ids, window={"start": "19:00", "end": "22:00"}), no_embedding, live=None)
+    whitney = selected_whitney(late["plan"], ids)
+    assert whitney.price.applied_rule.label == "Free late hours"
+    assert whitney.price.planning_cents == 0
+    assert late["plan"].budget.admissions_cents == 0
+    early = run_turn(connection, create_session(connection), "Friday 5 to 10 pm", friday_evening_model(ids), no_embedding, live=None)
+    assert selected_whitney(early["plan"], ids).price.planning_cents == 3000
+
+
+def test_a_discount_the_user_holds_brings_a_venue_with_a_higher_list_price_into_the_plan(curated):
+    connection, ids = curated
+    tuesday = {"iso": "2026-12-08", "weekday": "tuesday", "phrase": "Tuesday"}
+    extracted = patch(dates=[tuesday], window={"start": "10:00", "end": "17:00"}, start_location="upper west side", budget_usd=25, eligibility=["student"])
+    pick = {"reason": "The Met.", "slots": [{"pick": ids["met-fifth-avenue"], "alternatives": []}]}
+    model = FakeModel({"GuardResult": PLAN_GUARD, "ConstraintsPatch": extracted, "SelectionResult": pick, "ReplyText": {"reply": "ok"}})
+    result = run_turn(connection, create_session(connection), "Tuesday, $25, I'm a student", model, no_embedding, live=None)
+    met = option_in(result["plan"], ids["met-fifth-avenue"])
+    assert met is not None
+    assert met.price.applied_rule.label == "Students"
+    assert result["plan"].budget.total_cents <= 2500
+
+
+def test_under_a_limit_a_venue_free_in_the_evening_can_be_planned_in_the_evening(curated):
+    connection, ids = curated
+    whitney_id = int(ids["whitney"].split(":")[1])
+    connection.execute(
+        "INSERT INTO discount_rules (venue_id, program, label, price_type, weekdays, start_min, end_min, source_url, verified_at) "
+        "VALUES (?, 'late_hours', 'Free late hours', 'free', '[4]', 1140, 1320, 'https://example.org', '2026-11-30')",
+        (whitney_id,),
+    )
+    connection.commit()
+    model = friday_evening_model(ids, window={"start": "19:00", "end": "22:00"}, budget_usd=10, budget_no_limit=None)
+    result = run_turn(connection, create_session(connection), "Friday 7 to 10 pm, $10", model, no_embedding, live=None)
+    whitney = selected_whitney(result["plan"], ids)
+    assert whitney is not None
+    assert whitney.price.planning_cents == 0
+    assert result["plan"].budget.total_cents <= 1000

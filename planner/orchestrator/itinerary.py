@@ -6,14 +6,23 @@ from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.scheduler import (
     DayContext,
-    Placed,
     day_cost_cents,
     day_legs,
     fit_between,
     admission_cents,
     leg_into,
     leg_out_of,
+    placed_at,
 )
+from planner.tools.get_travel import BASE_FARE_CENTS
+
+
+def fares_out_of_reach(constraints):
+    trip_cap, day_cap = caps_for(constraints, len(constraints.dates))
+    round_trip = 2 * BASE_FARE_CENTS * constraints.party_size
+    if day_cap is not None and day_cap < round_trip:
+        return True
+    return trip_cap is not None and trip_cap < round_trip * max(1, len(constraints.dates))
 
 
 @dataclass
@@ -31,7 +40,7 @@ class PlanContext:
     def day_context(self, plan_date):
         travel = self.travel
         if hasattr(travel, "with_walk_limit"):
-            travel = travel.with_walk_limit(self.constraints.max_walk_min)
+            travel = travel.with_walk_limit(self.constraints.max_walk_min, fares_out_of_reach(self.constraints))
         return DayContext(
             window=self.constraints.windows[plan_date],
             start_neighborhood_id=self.constraints.start.neighborhood_id,
@@ -58,7 +67,7 @@ def timeline_of(day, context):
     for slot in day.slots:
         option = selected_option(slot)
         candidate = context.candidate(day.date, slot.selected)
-        timeline.append(Placed(candidate, option.start_min, option.end_min))
+        timeline.append(placed_at(candidate, option.start_min, option.end_min))
     return timeline
 
 
@@ -126,6 +135,7 @@ def evaluate_option(candidate, timeline, legs, index, totals, day_context, taken
     placed = fit_between(candidate, previous, following, day_context)
     if placed is None:
         return option_from(candidate, None, None, False, "schedule", None, None)
+    candidate = placed.candidate
     leg_in = leg_into(placed, previous, day_context)
     leg_out = leg_out_of(placed, following, day_context)
     current_in = legs[index]
@@ -193,7 +203,7 @@ def plan_budget(timelines, legs_by_day, terms):
     remaining = None
     if terms.limit_cents is not None and unknown == 0:
         remaining = terms.limit_cents - total
-    status, reason = budget_status(terms.limit_cents, unknown, estimate_items)
+    status, reason = budget_status(terms.limit_cents, total, unknown, estimate_items)
     return Budget(
         limit_cents=terms.limit_cents,
         admissions_cents=known + estimated,

@@ -1,4 +1,6 @@
-from planner.models import BudgetTerms
+from planner.models import BudgetTerms, Constraints
+from planner.orchestrator.checks import reply_problems
+from planner.orchestrator.formatting import plan_summary
 from planner.orchestrator.nodes.explain import budget_news, template_reply
 from tests.test_scheduler import candidate, plan_with
 
@@ -59,3 +61,12 @@ def test_without_a_limit_the_first_reply_says_the_total_leaves_out_unpublished_s
     reply = template_reply(plan, None, [plan.days[0].date], [], True)
     assert "2 stops have no published price, so the total leaves them out." in reply
     assert "transit fares" not in reply
+
+
+def test_an_over_limit_plan_says_by_how_much_on_every_plan():
+    plan = with_budget(limit_cents=6000, terms=terms("$60 for you", 6000), status="over_limit", total_cents=7500, remaining_cents=-1500)
+    assert budget_news(plan, plan) == {"reading": False, "status": True}
+    reply = template_reply(plan, plan, [plan.days[0].date], [], False)
+    assert "The plan comes to $75, $15 over your budget." in reply
+    assert reply_problems(reply, plan, Constraints(budget_cents=6000)) == []
+    assert "-15" not in plan_summary(plan)

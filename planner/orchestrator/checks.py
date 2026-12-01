@@ -47,6 +47,8 @@ def plan_amounts(plan, constraints):
         budget.potential_savings_cents, budget.meals_cents, budget.reserve_cents, budget.known_cents, budget.estimated_cents,
     ):
         add_total(amounts, value)
+    if budget.limit_cents is not None:
+        add_total(amounts, budget.total_cents - budget.limit_cents)
     if budget.terms is not None:
         for value in (budget.terms.amount_cents, budget.terms.day_limit_cents, budget.terms.meal_allowance_cents):
             add_total(amounts, value)

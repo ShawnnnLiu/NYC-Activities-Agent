@@ -292,11 +292,11 @@ The resolved constraints, stored on the session.
 | `budget_no_limit` | True only when the user said there is no limit |
 | `currency` | Always `USD`. A budget in another currency is not converted; the planner asks for dollars. |
 | `party_size` | 1 to 10 people, counting the user. Every ticket is counted. |
-| `budget_scope` | `group` (shared) or `per_person`. Null until stated; with two or more people and a budget, the planner asks. |
-| `budget_period` | `trip` (all dates together, the default) or `per_day` |
+| `budget_scope` | `group` (shared) or `per_person`. Null until stated; with two or more people and a budget, the planner asks. A new amount resets it unless the same message restates it, so "$50 each" followed by "$100 for the two of us" asks again. |
+| `budget_period` | `trip` (all dates together, the default) or `per_day`. A new amount goes back to `trip` unless the same message says per day. |
 | `meal_allowance_cents` | Optional food money per person per date, counted inside the limit only when the user asks |
-| `reserve_cents` | Money the user wants held back, kept out of what activities may use |
-| `max_walk_min` | The longest walk the user accepts between stops |
+| `reserve_cents` | Money the user wants held back, kept out of what activities may use. When the meal allowance for every date plus the reserve is more than the limit, the planner asks for a bigger budget or smaller amounts before planning. |
+| `max_walk_min` | The longest walk the user accepts between stops. A longer limit allows longer walks but never forces one over faster transit, unless the budget cannot pay the fares. |
 | `must_do` | Up to 5 activities or places the user insists on, in their words |
 | `eligibility` | Flags from 2.11. They are the user's own; in a group a personal discount covers one ticket. |
 | `pace` | `relaxed`, `normal`, or `packed` |
@@ -368,11 +368,12 @@ One row of the candidate list for a date.
 | Field | Notes |
 |---|---|
 | `kind` | `fixed` or `open`. A drop-in event is `open`. |
-| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours or the drop-in event's span on that date, clipped to the free window. For a time-bound deal, the deal's window. |
+| `available` | For `fixed`, the event's own start and end. For `open`, the opening hours or the drop-in event's span on that date, clipped to the free window. |
 | `duration_min` | For `fixed`, end minus start. For `open`, the visit length. |
 | `score` | Cosine similarity to the closest interest, 0 when the user gave no interests |
 | `closest_interest` | The interest the item scored highest against, null when the user gave no interests. It is not evidence that the item matches, see [05](05-tools.md#2-search_events). |
-| `price` | The object in 3.4 |
+| `price` | The object in 3.4, for a visit whose start time is not known yet |
+| `prices_by_start` | For a venue with a time-bound deal on the date, `{start_min, end_min, price}` for a visit starting in each range. A stop placed at a time takes the price for its start. Empty otherwise. |
 | `image_url` | The item's picture, or null. Each plan option carries it too. |
 
 ### 3.4 Price
@@ -599,8 +600,8 @@ How the example adds up:
 | `budget.known_cents`, `budget.estimated_cents` | Verified admissions plus fares, and admissions counted from an estimate or the top of a range |
 | `budget.meals_cents`, `budget.reserve_cents` | The meal allowance for the party and the dates, and the held-back amount |
 | `budget.total_cents` | The planning total: known, estimated, meals, and reserve |
-| `budget.remaining_cents` | Limit minus planning total. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
-| `budget.status` | `verified`, `estimated`, `unverified`, or `no_limit`, with `status_reason`. It is separate from the plan's `status`, which is about the schedule. |
+| `budget.remaining_cents` | Limit minus planning total, negative when the total is over the limit. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
+| `budget.status` | `verified`, `estimated`, `unverified`, `over_limit`, or `no_limit`, with `status_reason`. `over_limit` means the counted total is more than the limit, and it wins over the others. It is separate from the plan's `status`, which is about the schedule. |
 | `budget.verified_as_of` | The oldest price confirmation date among the picks, or null |
 | `budget.terms` | The `BudgetTerms` above |
 

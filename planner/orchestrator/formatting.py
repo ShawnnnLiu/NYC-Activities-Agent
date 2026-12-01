@@ -178,7 +178,7 @@ def plan_summary(plan, focus_dates=None):
     lines.append(total_line)
     if budget.terms is not None:
         lines.append("Budget read as: " + budget.terms.text + ". Not included: " + ", ".join(budget.terms.excluded) + ".")
-    if budget.remaining_cents is not None and budget.limit_cents is not None:
+    if budget.remaining_cents is not None and budget.remaining_cents >= 0:
         lines.append(money(budget.remaining_cents) + " unallocated")
     lines.append("Budget status: " + budget.status + ". " + budget.status_reason)
     if budget.unknown_price_items:
