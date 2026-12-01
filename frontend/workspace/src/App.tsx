@@ -230,7 +230,7 @@ export function App() {
           }} />
         {plan && (
           <div className="plan-stack">
-            <BudgetWindow budget={plan.budget} />
+            <BudgetWindow plan={plan} />
             <ItineraryWindow plan={plan} constraints={state?.constraints ?? null} preferences={state?.preferences ?? []}
               swapDisabled={starting || pending || restoring || swapping || Boolean(swapHold)} swapHold={swapHold}
               swapping={swapping} feedback={swapFeedback} onSwap={swapActivity} />

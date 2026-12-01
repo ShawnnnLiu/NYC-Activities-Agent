@@ -44,6 +44,21 @@ export interface Price {
   planning_cents: number | null;
   list_cents: number | null;
   max_cents: number | null;
+  final_cents: number | null;
+  total_cents: number | null;
+  fees_cents: number;
+  applied_discount_cents: number | null;
+  applied_rule: { id: number; label: string } | null;
+  potential_final_cents: number | null;
+  potential_rule: { id: number; label: string; advance_step: string } | null;
+  counted_notes: string[];
+  conditions: string[];
+  source_url: string | null;
+  verified_at: string | null;
+  found_at: string | null;
+  as_of: string | null;
+  basis: string | null;
+  note: string | null;
   status: "verified" | "estimated" | "range" | "unknown";
   quantity: number;
 }

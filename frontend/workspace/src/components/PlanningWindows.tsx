@@ -1,7 +1,9 @@
 import { CalendarDays, ChevronDown, Footprints, LocateFixed, MapPin, TrainFront, Wallet } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { eligibilityLabels, type Budget, type Constraints, type Day, type Leg, type Plan, type Price, type SlotOption, type SwapRequest } from "@/lib/api";
+import { eligibilityLabels, type Budget, type Constraints, type Day, type Leg, type Plan, type SlotOption, type SwapRequest } from "@/lib/api";
 import { formatDate, money, time } from "@/lib/format";
+import { confirmedSavings, priceLabel } from "@/lib/pricing";
+import { ActivityPricing, ParksCredit } from "./ActivityPricing";
 import { Button } from "./ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { Window } from "./Window";
@@ -14,7 +16,7 @@ const budgetLabels: Record<Budget["status"], string> = {
   no_limit: "No limit",
 };
 
-function BudgetDetails({ budget }: { budget: Budget }) {
+function BudgetDetails({ budget, savings }: { budget: Budget; savings: number }) {
   const limit = budget.limit_cents;
   const remaining = budget.remaining_cents ?? (limit !== null ? limit - budget.total_cents : null);
   const remainingLabel = remaining === null ? null : remaining < 0 ? "Over budget"
@@ -65,6 +67,7 @@ function BudgetDetails({ budget }: { budget: Budget }) {
       {budget.unknown_price_items > 0 && (
         <p className="plan-note">{budget.unknown_price_items} {budget.unknown_price_items === 1 ? "stop has" : "stops have"} an unpublished price. The planned total excludes unpublished prices.</p>
       )}
+      {savings > 0 && <p className="panel-caption">Confirmed admission savings: {money(savings)} already reflected in the total.</p>}
       {budget.potential_savings_cents > 0 && (
         <p className="panel-caption">Potential savings: {money(budget.potential_savings_cents)} outside the planned total.</p>
       )}
@@ -77,11 +80,18 @@ function WindowPlaceholder({ children }: { children: string }) {
   return <p className="panel-placeholder">{children}</p>;
 }
 
-export function BudgetWindow({ budget }: { budget: Budget | undefined }) {
+export function BudgetWindow({ plan }: { plan: Plan }) {
+  let savings = 0;
+  for (const day of plan.days) {
+    for (const slot of day.slots) {
+      const selected = slot.options.find((option) => option.candidate_id === slot.selected);
+      if (selected) savings += confirmedSavings(selected.price);
+    }
+  }
   return (
     <Window title="Budget" icon={Wallet} className="budget-window">
       <div className="panel-scroll planning-scroll">
-        {budget ? <BudgetDetails budget={budget} /> : <WindowPlaceholder>Your plan’s admissions and transit costs will appear here.</WindowPlaceholder>}
+        <BudgetDetails budget={plan.budget} savings={savings} />
       </div>
     </Window>
   );
@@ -120,14 +130,6 @@ function TripSummary({ constraints, preferences }: { constraints: Constraints | 
       </div>
     </div>
   );
-}
-
-function priceLabel(price: Price) {
-  if (price.planning_cents === null || price.status === "unknown") return "Price unpublished";
-  if (price.planning_cents === 0) return "Free";
-  const amount = money(price.planning_cents);
-  const party = price.quantity > 1 ? ` for ${price.quantity}` : "";
-  return price.status === "estimated" || price.status === "range" ? `${amount}${party} est.` : `${amount}${party}`;
 }
 
 function TravelLeg({ leg, final }: { leg: Leg; final?: boolean }) {
@@ -185,7 +187,7 @@ function Alternatives({ current, options, disabled, onSelect }: {
             <li key={option.candidate_id} className="alternative">
               <div className="alternative-copy">
                 <strong>{option.title}</strong>
-                <p>{[timing, priceLabel(option.price)].filter(Boolean).join(" · ")}</p>
+                <p>{[timing, priceLabel(option.price)].filter(Boolean).join(" · ")}<ParksCredit option={option} /></p>
                 {option.delta && <p>{alternativeDelta(option.delta)}</p>}
               </div>
               {option.swap_safe ? (
@@ -234,13 +236,18 @@ function DayPlan({ day, showDate, swapDisabled, onSelect }: {
                   {selected.start_min !== null && <span>{time(selected.start_min)}</span>}
                   {selected.end_min !== null && <small>to {time(selected.end_min)}</small>}
                 </div>
-                <div className="stop-content"><h4>{selected.title}</h4><p>{selected.neighborhood}</p></div>
-                <span className={`stop-price${selected.price.planning_cents === 0 && selected.price.status !== "unknown" ? " stop-price--free" : ""}`}>
+                <div className="stop-content"><h4>{selected.title}</h4>
+                  <p>{selected.neighborhood}<ParksCredit option={selected} /></p>
+                </div>
+                <span className={`stop-price${selected.price.planning_cents === 0 && selected.price.status === "verified" ? " stop-price--free" : ""}`}>
                   {priceLabel(selected.price)}
                 </span>
               </article>
-              <Alternatives current={selected} options={slot.options.filter((option) => option.candidate_id !== slot.selected)}
-                disabled={swapDisabled} onSelect={(candidate) => onSelect(day.date, slot.slot_id, candidate)} />
+              <div className="stop-actions">
+                <ActivityPricing key={selected.candidate_id} option={selected} />
+                <Alternatives current={selected} options={slot.options.filter((option) => option.candidate_id !== slot.selected)}
+                  disabled={swapDisabled} onSelect={(candidate) => onSelect(day.date, slot.slot_id, candidate)} />
+              </div>
             </li>
           );
         })}

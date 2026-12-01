@@ -563,8 +563,14 @@ button:not(:disabled) { cursor: pointer; }
 .stop-content p { color: var(--muted-ink); font-size: .875rem; }
 .stop-price { color: var(--ink); font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .stop-price--free { color: var(--park); }
-.stop-alternatives { margin: 0 0 7px calc(var(--timeline-pin) + 9px); }
-.stop-alternatives summary {
+.stop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  margin: 0 0 7px calc(var(--timeline-pin) + 9px);
+}
+.stop-actions > details[open] { flex-basis: 100%; min-width: 0; }
+.stop-actions summary {
   display: flex;
   width: fit-content;
   align-items: center;
@@ -575,9 +581,28 @@ button:not(:disabled) { cursor: pointer; }
   cursor: pointer;
   list-style: none;
 }
-.stop-alternatives summary::-webkit-details-marker { display: none; }
-.stop-alternatives summary:focus-visible { outline: 2px solid var(--ivory); outline-offset: 2px; }
-.stop-alternatives[open] summary svg { rotate: 180deg; }
+.stop-actions summary::-webkit-details-marker { display: none; }
+.stop-actions summary:focus-visible { outline: 2px solid var(--ivory); outline-offset: 2px; }
+.stop-actions details[open] summary svg { rotate: 180deg; }
+.pricing-body {
+  display: grid;
+  gap: 7px;
+  padding: 5px 0 10px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted-ink);
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+.pricing-meta, .pricing-sources { display: flex; flex-wrap: wrap; gap: 3px 15px; }
+.pricing-body strong, .pricing-amounts dd { color: var(--ink); font-weight: 500; }
+.pricing-amounts { width: min(100%, 300px); }
+.pricing-amounts > div { display: flex; justify-content: space-between; gap: 8px; }
+.pricing-amounts dd { text-align: right; }
+.pricing-notes, .pricing-conditions { display: grid; gap: 3px; }
+.pricing-notes { list-style: disc; padding-inline-start: 15px; }
+.pricing-amounts:empty, .pricing-sources:empty { display: none; }
+.activity-source { color: var(--ivory); text-decoration: underline; text-underline-offset: 2px; }
+.activity-source:focus-visible { outline: 2px solid var(--ivory); outline-offset: 2px; }
 .alternative {
   display: flex;
   flex-wrap: wrap;
