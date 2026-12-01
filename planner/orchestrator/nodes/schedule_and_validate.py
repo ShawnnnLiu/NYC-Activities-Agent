@@ -24,6 +24,7 @@ from planner.orchestrator.optimizer import (
     best_of,
     day_options,
     substitutions,
+    suitable_candidates,
     topped_up_options,
 )
 from planner.orchestrator.plan_updates import day_on, with_day
@@ -437,22 +438,65 @@ def same_stops(previous_day, timeline):
     return before == after
 
 
-def day_hints(status, idle, filter_counts, constraints):
-    """Suggestions that would add options, and a note on why the day is thin. Longer hours cannot fill a day that
-    already has hours free, and a kind the user left out is never suggested back."""
+def budget_note(money_left_cents):
+    if money_left_cents <= 0:
+        return "The budget for this day is used up, so other listings that fit the free time were left out."
+    return "Other listings fit the free time, but each would cost more than the " + money(money_left_cents) + " left in the budget for this day, travel included."
+
+
+def few_listings_note(filter_counts, constraints):
+    note = "Few listings fit this day"
+    if filter_counts.get("category", 0) > 0 and constraints.avoid_categories:
+        note = note + " after leaving out " + category_list(constraints.avoid_categories)
+    return note + "."
+
+
+def day_hints(status, idle, filter_counts, constraints, money_left_cents=None, listings_over_budget=0, listings_within_budget=0):
+    """Suggestions that would add options, and a note on why the day is thin: the budget when listings fit the free
+    time but none fits the money left, otherwise few listings. Longer hours cannot fill a day that already has hours
+    free, and a kind the user left out is never suggested back."""
     if status == "valid" and not idle:
         return [], None
     skip = set()
     if idle:
         skip.add("hours")
-    relax = relax_suggestions(filter_counts, skip)
+    counts = dict(filter_counts)
+    counts["price"] = counts.get("price", 0) + listings_over_budget
+    relax = relax_suggestions(counts, skip)
     note = None
-    if idle:
-        note = "Few listings fit this day"
-        if filter_counts.get("category", 0) > 0 and constraints.avoid_categories:
-            note = note + " after leaving out " + category_list(constraints.avoid_categories)
-        note = note + "."
+    if idle and listings_over_budget > 0 and listings_within_budget == 0:
+        note = budget_note(money_left_cents)
+    elif idle:
+        note = few_listings_note(filter_counts, constraints)
     return relax, note
+
+
+def keys_on_other_dates(iso, chosen):
+    keys = set()
+    for other_iso, option in chosen.items():
+        if other_iso != iso:
+            keys.update(option.keys)
+    return keys
+
+
+def listings_left_out(timeline, entry, candidates, taken_keys, room_for_more, day_context, money_left, constraints):
+    """Listings that would still fit the day's free time, counted as within the money left for the day or past it."""
+    within = 0
+    over = 0
+    if money_left is None or not room_for_more:
+        return within, over
+    must_do = must_do_ids(constraints, candidates)
+    for candidate in suitable_candidates(candidates, set(entry["picks"]), entry["alternatives"], must_do):
+        if activity_key(candidate.title) in taken_keys or category_full(timeline, candidate.category):
+            continue
+        longer = insert(timeline, candidate, day_context)
+        if longer is None:
+            continue
+        if day_cost_cents(longer, day_legs(longer, day_context)) > money_left:
+            over = over + 1
+        else:
+            within = within + 1
+    return within, over
 
 
 def money_left_for(iso, chosen, trip_cap, day_cap):
@@ -493,10 +537,17 @@ def allocate_budget(state, runtime: Runtime):
         window = constraints.windows[plan_date]
         status = day_status(option.timeline, entry["picks"] + entry["gone"])
         counts = state.get("filter_counts_by_date", {}).get(iso, {})
-        relax, note = day_hints(status, leaves_time_free(option.timeline, window), counts, constraints)
+        idle = leaves_time_free(option.timeline, window)
+        money_left = money_left_for(iso, chosen, cap, day_cap)
+        within, over = 0, 0
+        if status != "valid" or idle:
+            taken_keys = timeline_keys(option.timeline) | keys_on_other_dates(iso, chosen)
+            room_for_more = len(option.timeline) < stop_limit(constraints.pace, window)
+            within, over = listings_left_out(option.timeline, entry, candidates, taken_keys, room_for_more, context.day_context(plan_date), money_left, constraints)
+        unspent = None if money_left is None else money_left - option.cost_cents
+        relax, note = day_hints(status, idle, counts, constraints, unspent, over, within)
         plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax, note)), context, plan.version)
         if entry["source"] == "model" and not same_stops(day_on(state.get("previous_plan"), plan_date), option.timeline):
-            money_left = money_left_for(iso, chosen, cap, day_cap)
             day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left, entry["alternatives"])
             notes.extend(substitution_notes(day, chosen))
         elif entry["source"] == "kept":

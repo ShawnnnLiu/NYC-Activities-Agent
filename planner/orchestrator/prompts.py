@@ -200,7 +200,7 @@ def explain_prompt(context, problems):
         "- If nothing in the plan changed this turn, say so in a few words instead of describing the plan again.",
         "- Say a stop fits what the user likes only when its title or kind clearly does. If no stop fits one of their interests, say plainly that few listings matched it.",
         "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
-        "- If a day is empty or mostly free, say plainly that few listings fit that day. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
+        "- If a day is empty or mostly free, say plainly why, as its note does, such as few listings fitting or the budget running out. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
     ]
     if context["first_plan"]:
         sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if some stops have no published price and there is no budget limit, that the total leaves those stops out.")

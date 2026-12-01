@@ -164,6 +164,33 @@ def test_a_mostly_free_day_never_suggests_longer_hours_and_says_what_was_left_ou
     assert day_hints("valid", False, counts, constraints) == ([], None)
 
 
+def test_a_day_the_budget_stops_short_names_the_budget_instead_of_few_listings(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = model_for(ids, patch(budget_usd=6))
+    result = run_turn(connection, session_id, "plan Saturday on $6", model, no_embedding)
+    saturday = day_on(result["plan"], SATURDAY_DATE)
+    assert saturday.subtotal_cents == 600
+    assert saturday.note == "The budget for this day is used up, so other listings that fit the free time were left out."
+    assert [suggestion.constraint for suggestion in saturday.relax] == ["price"]
+    prompt = model.last_prompt("ReplyText")
+    assert "note: The budget for this day is used up" in prompt
+    assert "Few listings fit" not in prompt
+
+
+def test_a_budget_note_gives_the_money_left_and_a_thin_day_with_money_left_keeps_the_listings_note():
+    counts = {"price": 2, "hours": 8}
+    constraints = Constraints()
+    relax, note = day_hints("valid", True, counts, constraints, money_left_cents=200, listings_over_budget=3, listings_within_budget=0)
+    assert note == "Other listings fit the free time, but each would cost more than the $2 left in the budget for this day, travel included."
+    assert relax[0].detail == "5 more events would fit with a higher budget"
+    relax, note = day_hints("valid", True, counts, constraints, money_left_cents=200, listings_over_budget=3, listings_within_budget=1)
+    assert note == "Few listings fit this day."
+    relax, note = day_hints("valid", True, counts, constraints)
+    assert note == "Few listings fit this day."
+    assert relax[0].detail == "2 more events would fit with a higher budget"
+
+
 def test_the_reply_is_told_what_the_user_likes_and_not_to_claim_changes_that_did_not_happen(store):
     connection, ids = store
     session_id = create_session(connection)
