@@ -1,5 +1,5 @@
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langgraph.runtime import Runtime
 
@@ -337,6 +337,7 @@ class DayChoice:
     candidates: list
     day_context: object
     money_left: int | None
+    alternatives: dict = field(default_factory=dict)
 
 
 def date_with_activity(candidate, iso, chosen):
@@ -407,7 +408,7 @@ def substitution_notes(day, chosen):
     by_id = {}
     for candidate in day.candidates:
         by_id[candidate.candidate_id] = candidate
-    swapped, dropped, added = substitutions(day.picks, day.option.candidate_ids, by_id)
+    swapped, dropped, added = substitutions(day.picks, day.option.candidate_ids, by_id, day.alternatives)
     notes = []
     for old, new in swapped:
         notes.append(substitution_note(old, new, day, chosen, by_id))
@@ -496,7 +497,7 @@ def allocate_budget(state, runtime: Runtime):
         plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax, note)), context, plan.version)
         if entry["source"] == "model" and not same_stops(day_on(state.get("previous_plan"), plan_date), option.timeline):
             money_left = money_left_for(iso, chosen, cap, day_cap)
-            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left)
+            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left, entry["alternatives"])
             notes.extend(substitution_notes(day, chosen))
         elif entry["source"] == "kept":
             notes.extend(recheck_notes(day_on(state["previous_plan"], plan_date), option.timeline, entry["gone"], plan_date))

@@ -493,6 +493,28 @@ def test_a_pick_replaced_to_fit_the_limit_says_it_was_the_budget(store):
     assert "I chose Free Improv Night instead of Broadway Musical to stay inside the budget." in result["reply"]
 
 
+def titles_of(pairs):
+    found = []
+    for old, new in pairs:
+        found.append((old.title, new.title))
+    return found
+
+
+def test_a_dropped_pick_is_paired_with_its_own_stand_in_not_a_stop_added_for_free_time():
+    by_id = {}
+    for candidate_id, category in (("show", "theater"), ("jazz", "music"), ("market", "market_food"), ("tour", "tour_talk"), ("improv", "theater")):
+        by_id[candidate_id] = candidate(candidate_id, "fixed", 600, 660, category=category, title=candidate_id.title())
+    chosen = ["jazz", "market", "tour", "improv"]
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], chosen, by_id, {"show": ["improv"]})
+    assert (titles_of(pairs), dropped, added) == ([("Show", "Improv")], [], ["market", "tour"])
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], chosen, by_id)
+    assert (titles_of(pairs), dropped, added) == ([("Show", "Improv")], [], ["market", "tour"])
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], ["jazz", "market", "tour"], by_id)
+    assert (titles_of(pairs), dropped, added) == ([], ["show"], ["market", "tour"])
+    pairs, dropped, added = optimizer.substitutions(["jazz", "show"], ["jazz", "market"], by_id)
+    assert (titles_of(pairs), dropped, added) == ([("Show", "Market")], [], [])
+
+
 def test_a_pick_moved_to_another_date_says_so_and_not_the_budget():
     options = {"2026-12-05": shared_museum_day("s"), "2026-12-06": shared_museum_day("u")}
     chosen = allocate(options, None)

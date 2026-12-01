@@ -339,11 +339,41 @@ def allocate(options_by_date, trip_cap_cents):
     return dict(zip(dates, best["choice"], strict=True))
 
 
-def substitutions(picks, chosen_ids, candidates_by_id):
-    """Plain-language notes on how the chosen day differs from the model's picks."""
-    dropped = [candidate_id for candidate_id in picks if candidate_id not in chosen_ids]
-    added = [candidate_id for candidate_id in chosen_ids if candidate_id not in picks]
-    notes = []
-    for old_id, new_id in zip(dropped, added, strict=False):
-        notes.append((candidates_by_id[old_id], candidates_by_id[new_id]))
-    return notes, dropped[len(added):], added[len(dropped):]
+def stand_in(pick, added, alternatives, candidates_by_id):
+    for candidate_id in alternatives.get(pick.candidate_id, []):
+        if candidate_id in added:
+            return candidate_id
+    for candidate_id in added:
+        if candidates_by_id[candidate_id].category == pick.category:
+            return candidate_id
+    return None
+
+
+def substitutions(picks, chosen_ids, candidates_by_id, alternatives=None):
+    """How the chosen day differs from the model's picks: pairs of a dropped pick and the stop that took its place,
+    the picks dropped with nothing in their place, and the stops added beyond the picks. A dropped pick's stand-in is
+    one of its alternatives, then a stop of its kind. Other new stops count as its stand-in only when there are no
+    more of them than dropped picks, since extra stops fill free time rather than replace anything."""
+    alternatives = alternatives or {}
+    dropped = []
+    for candidate_id in picks:
+        if candidate_id not in chosen_ids:
+            dropped.append(candidate_id)
+    added = []
+    for candidate_id in chosen_ids:
+        if candidate_id not in picks:
+            added.append(candidate_id)
+    pairs = []
+    unmatched = []
+    for old_id in dropped:
+        new_id = stand_in(candidates_by_id[old_id], added, alternatives, candidates_by_id)
+        if new_id is None:
+            unmatched.append(old_id)
+        else:
+            added.remove(new_id)
+            pairs.append((candidates_by_id[old_id], candidates_by_id[new_id]))
+    if len(added) > len(unmatched):
+        return pairs, unmatched, added
+    for old_id, new_id in zip(unmatched, added, strict=False):
+        pairs.append((candidates_by_id[old_id], candidates_by_id[new_id]))
+    return pairs, unmatched[len(added):], []

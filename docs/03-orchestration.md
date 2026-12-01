@@ -284,6 +284,7 @@ The fallback means a model outage degrades the plan's quality but not its validi
 3. Note each pick that was replaced or dropped, in plain words, for the reply, with its real reason: it is planned on another date, it does not fit the schedule with the other picks, the picks cost more than the money left for the date, or the day scores better without it.
    The budget is named only when there is a limit and it was the reason.
    Stops added to fill free time are noted too, and a day that comes back with the same stops and times gets no notes.
+   A dropped pick's replacement is one of its alternatives, then a stop of its kind; when the day also gained stops to fill free time, no other stop is called its replacement.
 4. A day that is mostly free gets a note, "Few listings fit this day", naming the kinds the user left out when they removed listings, and only suggestions that would add options inside the free window: never longer hours, and never a kind the user left out.
 
 Because a plan with a cheaper stop scores the same as one with the expensive stop, minus travel, a cheaper suitable substitute is always tried before a stop is dropped.
