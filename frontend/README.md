@@ -29,11 +29,13 @@ npm --prefix frontend run build
 python -m planner.server
 ```
 
-Open http://127.0.0.1:8000. Build before starting FastAPI, or restart FastAPI after your first build. The original UI is available at `/legacy/` and still handles activity swaps in this iteration. Without a build, FastAPI also serves it at `/`. For a standalone TypeScript check, run `npm --prefix frontend run typecheck`.
+Open http://127.0.0.1:8000. Build before starting FastAPI, or restart FastAPI after your first build. The original UI is available at `/legacy/`. Without a build, FastAPI also serves it at `/`. For a standalone TypeScript check, run `npm --prefix frontend run typecheck`.
 
 ## How session data flows
 
 The optional trip presets compose the first user message. The chat, constraints summary, budget, and itinerary read the existing FastAPI responses. The browser stores only the active session ID in local storage. Workspace controls and local drafts belong to the current browser view. Completed-turn logs use the events returned by FastAPI.
+
+Open **Alternatives** below an itinerary stop to see the backend’s choices, including any reason a choice is blocked. Where the backend returns a comparison, the workspace shows admission and fare changes, their combined effect on the itinerary total when known, and the travel-time change. A swap uses the displayed plan version and updates the itinerary and budget from the server’s response after validation. React adapts the assistant’s canned swap instruction to point to these controls at display time. The API response and stored conversation retain the original wording.
 
 ## Photography and type
 

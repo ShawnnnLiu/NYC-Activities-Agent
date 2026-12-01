@@ -1,6 +1,6 @@
-import { CalendarDays, Footprints, LocateFixed, MapPin, TrainFront, Wallet } from "lucide-react";
-import { useState } from "react";
-import { eligibilityLabels, type Budget, type Constraints, type Day, type Leg, type Plan, type Price } from "@/lib/api";
+import { CalendarDays, ChevronDown, Footprints, LocateFixed, MapPin, TrainFront, Wallet } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { eligibilityLabels, type Budget, type Constraints, type Day, type Leg, type Plan, type Price, type SlotOption, type SwapRequest } from "@/lib/api";
 import { formatDate, money, time } from "@/lib/format";
 import { Button } from "./ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
@@ -142,7 +142,72 @@ function TravelLeg({ leg, final }: { leg: Leg; final?: boolean }) {
   );
 }
 
-function DayPlan({ day, showDate }: { day: Day; showDate?: boolean }) {
+const blockedLabels = {
+  schedule: "Doesn’t fit the schedule",
+  budget: "Over budget",
+  duplicate: "Already in the itinerary",
+};
+
+function blockedReason(option: SlotOption) {
+  if (option.blocked_by === "budget" && option.over_budget_cents !== null) {
+    return `${money(option.over_budget_cents)} over budget`;
+  }
+  return option.blocked_by ? blockedLabels[option.blocked_by] : "Unavailable";
+}
+
+function signedMoney(cents: number) {
+  return `${cents < 0 ? "−" : cents > 0 ? "+" : ""}${money(Math.abs(cents))}`;
+}
+
+function alternativeDelta({ price_cents: admission, fare_cents: fares, travel_min: travel }: NonNullable<SlotOption["delta"]>) {
+  // The server's swap cost combines the admission and fare changes. A null admission
+  // delta means there isn't enough price information to show a total cost change.
+  const cost = admission === null ? "Itinerary cost change unknown" : `Itinerary total ${signedMoney(admission + fares)}`;
+  const admissionChange = admission === null ? "Admission change unknown" : `Admission ${signedMoney(admission)}`;
+  const travelChange = travel === 0 ? "Same travel time" : `${Math.abs(travel)} min ${travel > 0 ? "more" : "less"} travel`;
+  return [admissionChange, `Fares ${signedMoney(fares)}`, cost, travelChange].join(" · ");
+}
+
+function Alternatives({ current, options, disabled, onSelect }: {
+  current: SlotOption; options: SlotOption[]; disabled: boolean; onSelect: (candidate: string) => void;
+}) {
+  if (!options.length) return null;
+  return (
+    <details className="stop-alternatives">
+      <summary aria-label={`Alternatives for ${current.title}`}>
+        Alternatives <ChevronDown size={14} aria-hidden="true" />
+      </summary>
+      <ul>
+        {options.map((option) => {
+          const timing = option.start_min !== null && option.end_min !== null
+            ? `${time(option.start_min)}–${time(option.end_min)}` : null;
+          return (
+            <li key={option.candidate_id} className="alternative">
+              <div className="alternative-copy">
+                <strong>{option.title}</strong>
+                <p>{[timing, priceLabel(option.price)].filter(Boolean).join(" · ")}</p>
+                {option.delta && <p>{alternativeDelta(option.delta)}</p>}
+              </div>
+              {option.swap_safe ? (
+                <Button variant="outline" size="sm" disabled={disabled}
+                  aria-label={`Swap ${current.title} for ${option.title}`}
+                  onClick={(event) => {
+                    event.currentTarget.closest("details")?.querySelector("summary")?.focus({ preventScroll: true });
+                    onSelect(option.candidate_id);
+                  }}>Swap</Button>
+              ) : <span className="alternative-unavailable">{blockedReason(option)}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function DayPlan({ day, showDate, swapDisabled, onSelect }: {
+  day: Day; showDate?: boolean; swapDisabled: boolean;
+  onSelect: (date: string, slot: string, candidate: string) => void;
+}) {
   const returnLeg = day.slots.length ? day.legs[day.slots.length] : undefined;
   return (
     <>
@@ -174,6 +239,8 @@ function DayPlan({ day, showDate }: { day: Day; showDate?: boolean }) {
                   {priceLabel(selected.price)}
                 </span>
               </article>
+              <Alternatives current={selected} options={slot.options.filter((option) => option.candidate_id !== slot.selected)}
+                disabled={swapDisabled} onSelect={(candidate) => onSelect(day.date, slot.slot_id, candidate)} />
             </li>
           );
         })}
@@ -186,25 +253,37 @@ function DayPlan({ day, showDate }: { day: Day; showDate?: boolean }) {
   );
 }
 
-export function ItineraryWindow({ plan, constraints, preferences }: {
-  plan: Plan | null; constraints: Constraints | null; preferences: string[];
+export function ItineraryWindow({ plan, constraints, preferences, swapDisabled, swapHold, swapping, feedback, onSwap }: {
+  plan: Plan; constraints: Constraints | null; preferences: string[]; swapDisabled: boolean;
+  swapHold: string | null; swapping: boolean; feedback: { text: string; error: boolean } | null;
+  onSwap: (swap: SwapRequest) => void;
 }) {
   const [activeDate, setActiveDate] = useState("");
-  const selected = plan?.days.find((day) => day.date === activeDate)?.date ?? plan?.days[0]?.date;
-  const singleDay = plan?.days.length === 1 ? plan.days[0] : undefined;
-  const hasAlternatives = plan?.days.some((day) => day.slots.some((slot) => slot.options.length > 1));
+  const swapAlert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (feedback?.error) swapAlert.current?.scrollIntoView({ block: "nearest" });
+  }, [feedback]);
+
+  const selected = plan.days.find((day) => day.date === activeDate)?.date ?? plan.days[0]?.date;
+  const singleDay = plan.days.length === 1 ? plan.days[0] : undefined;
+  const dayActions = {
+    swapDisabled,
+    onSelect: (date: string, slot_id: string, candidate_id: string) =>
+      onSwap({ date, slot_id, candidate_id, plan_version: plan.version }),
+  };
   return (
-    <Window title="Itinerary" icon={MapPin} className="itinerary-window"
-      action={hasAlternatives && (
-        <Button asChild variant="outline" size="sm"><a href="/legacy/">Swap activities</a></Button>
-      )}>
+    <Window title="Itinerary" icon={MapPin} className="itinerary-window">
+      <div role="status" className="swap-feedback">
+        {swapping ? "Checking this swap…" : feedback?.error ? null : swapHold ?? feedback?.text}
+      </div>
+      {feedback?.error && <div ref={swapAlert} role="alert" className="swap-feedback error-message">{feedback.text}</div>}
       <div className="panel-scroll planning-scroll">
         <TripSummary constraints={constraints} preferences={preferences} />
-        {plan?.status === "partial" && <p className="plan-note">Partial plan</p>}
-        {plan && selected ? (
+        {plan.status === "partial" && <p className="plan-note">Partial plan</p>}
+        {selected ? (
           <>
             {plan.warnings.map((warning, index) => <p className="plan-note" key={index}>{warning}</p>)}
-            {singleDay ? <DayPlan day={singleDay} showDate /> : <Tabs value={selected} onValueChange={setActiveDate}>
+            {singleDay ? <DayPlan day={singleDay} showDate {...dayActions} /> : <Tabs value={selected} onValueChange={setActiveDate}>
               <TabsList aria-label="Itinerary days">
                 {plan.days.map((day) => (
                   <TabsTrigger value={day.date} key={day.date}>
@@ -213,7 +292,7 @@ export function ItineraryWindow({ plan, constraints, preferences }: {
                 ))}
               </TabsList>
               {plan.days.map((day) => (
-                <TabsContent value={day.date} key={day.date}><DayPlan day={day} /></TabsContent>
+                <TabsContent value={day.date} key={day.date}><DayPlan day={day} {...dayActions} /></TabsContent>
               ))}
             </Tabs>}
           </>

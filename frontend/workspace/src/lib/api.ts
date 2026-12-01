@@ -57,6 +57,17 @@ export interface SlotOption {
   end_min: number | null;
   price: Price;
   source_url: string;
+  swap_safe: boolean;
+  blocked_by: "schedule" | "budget" | "duplicate" | null;
+  over_budget_cents: number | null;
+  delta: { price_cents: number | null; fare_cents: number; travel_min: number } | null;
+}
+
+export interface SwapRequest {
+  date: string;
+  slot_id: string;
+  candidate_id: string;
+  plan_version: number;
 }
 
 export interface Leg {
@@ -94,7 +105,16 @@ export interface Budget {
   reserve_cents: number;
   status: "verified" | "estimated" | "unverified" | "over_limit" | "no_limit";
   status_reason: string;
-  terms: { text: string; excluded: string[] } | null;
+  terms: {
+    text: string;
+    excluded: string[];
+    amount_cents: number | null;
+    scope: BudgetScope;
+    period: BudgetPeriod;
+    party_size: number;
+    meal_allowance_cents: number | null;
+    reserve_cents: number;
+  } | null;
 }
 
 export interface Plan {
@@ -124,7 +144,7 @@ export interface Turn {
   events: StepEvent[];
 }
 
-interface SessionState {
+export interface SessionState {
   constraints: Constraints;
   preferences: string[];
   plan: Plan | null;
@@ -168,4 +188,11 @@ export const postMessage = (id: string, text: string) =>
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
+  });
+
+export const postSwap = (id: string, swap: SwapRequest) =>
+  request<{ plan: Plan; warnings: string[] }>(`${sessionPath(id)}/swap`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(swap),
   });

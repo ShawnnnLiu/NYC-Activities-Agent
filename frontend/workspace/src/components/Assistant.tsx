@@ -46,7 +46,10 @@ function TranscriptTurn({ turn, firstRequest }: { turn: Turn; firstRequest: bool
           </summary>
           <div className="turn-text">{turn.text}</div>
         </details>
-      ) : <div className="turn-text">{turn.text}</div>}
+      ) : <div className="turn-text">{agent ? turn.text.replace(
+        "Tap any choice in the panel to switch it.",
+        "When available, activity alternatives are listed under each stop in the itinerary.",
+      ) : turn.text}</div>}
       {agent && turn.events.length > 0 && (
         <details className="turn-steps">
           <summary><Activity size={14} aria-hidden="true" /> {turn.events.length} execution {turn.events.length === 1 ? "step" : "steps"}</summary>
@@ -65,12 +68,13 @@ function TranscriptTurn({ turn, firstRequest }: { turn: Turn; firstRequest: bool
 }
 
 export function Assistant({
-  started, pending, restoring, turns, description, composer, setDescription, setComposer,
+  started, pending, restoring, swapping, turns, description, composer, setDescription, setComposer,
   onSend, error, onRestore,
 }: {
   started: boolean;
   pending: boolean;
   restoring: boolean;
+  swapping: boolean;
   turns: Turn[];
   description: string;
   composer: string;
@@ -190,13 +194,13 @@ export function Assistant({
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    if (!pending && !restoring && !onRestore) event.currentTarget.form?.requestSubmit();
+                    if (!pending && !restoring && !swapping && !onRestore) event.currentTarget.form?.requestSubmit();
                   }
                 }}
                 disabled={restoring || Boolean(onRestore)}
               />
               <Button type="submit" size="icon" aria-label="Send message"
-                disabled={!composer.trim() || pending || restoring || Boolean(onRestore)}><Send /></Button>
+                disabled={!composer.trim() || pending || restoring || swapping || Boolean(onRestore)}><Send /></Button>
             </div>
             <p className="composer-shortcuts">Enter to send <span aria-hidden="true">·</span> Shift + Enter for a new line</p>
           </form>

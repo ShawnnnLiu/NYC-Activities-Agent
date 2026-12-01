@@ -4,8 +4,9 @@ import { Assistant } from "./components/Assistant";
 import { BudgetWindow, ItineraryWindow } from "./components/PlanningWindows";
 import { TripSetup } from "./components/TripSetup";
 import { Button } from "./components/ui/button";
-import { ApiError, createSession, getSession, postMessage, type MessageResponse, type Session, type Turn } from "./lib/api";
+import { ApiError, createSession, getSession, postMessage, postSwap, type SessionState, type SwapRequest, type Turn } from "./lib/api";
 import { MAX_MESSAGE_LENGTH, composeInitialMessage, initialPresets, validatePresets } from "./lib/presets";
+import { swapBlockReason } from "./lib/swaps";
 
 const SESSION_KEY = "planner.session_id";
 
@@ -35,7 +36,7 @@ export function App() {
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [restoring, setRestoring] = useState(Boolean(restoreId));
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [state, setState] = useState<Session | MessageResponse | null>(null);
+  const [state, setState] = useState<SessionState | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [presets, setPresets] = useState(initialPresets);
   const [description, setDescription] = useState("");
@@ -43,6 +44,8 @@ export function App() {
   const [starting, setStarting] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [swapping, setSwapping] = useState(false);
+  const [swapFeedback, setSwapFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const started = Boolean(sessionId || restoreId);
 
   useEffect(() => {
@@ -81,6 +84,7 @@ export function App() {
     setTurns((previous) => [...previous, outgoing]);
     setComposer("");
     setError(null);
+    setSwapFeedback(null);
     setPending(true);
     try {
       const reply = await postMessage(id, text);
@@ -107,6 +111,57 @@ export function App() {
       setError(failureMessage(reason));
     } finally {
       setPending(false);
+    }
+  }
+
+  async function swapActivity(swap: SwapRequest) {
+    const displayedPlan = state?.plan;
+    if (!sessionId || !displayedPlan || starting || pending || restoring || swapping) return;
+    setSwapping(true);
+    setSwapFeedback(null);
+
+    async function refresh(id: string) {
+      const session = await getSession(id);
+      setState(session);
+      setTurns(session.turns);
+      return session;
+    }
+
+    let submitted = false;
+    try {
+      // Constraints and history can change without advancing the plan version.
+      const latest = await refresh(sessionId);
+      const plan = latest.plan;
+      if (plan?.plan_id !== displayedPlan.plan_id || plan.version !== swap.plan_version) {
+        setSwapFeedback({ text: "The itinerary changed. Review the latest plan before choosing an alternative.", error: true });
+        return;
+      }
+      const reason = swapBlockReason(plan, latest.constraints, latest.turns);
+      if (reason) {
+        setSwapFeedback({ text: reason, error: true });
+        return;
+      }
+      const slot = plan.days.find((day) => day.date === swap.date)?.slots.find((item) => item.slot_id === swap.slot_id);
+      if (!slot?.options.some((option) => option.candidate_id === swap.candidate_id && option.swap_safe)
+        || slot.selected === swap.candidate_id) {
+        setSwapFeedback({ text: "That alternative is no longer available for this activity.", error: true });
+        return;
+      }
+      submitted = true;
+      const result = await postSwap(sessionId, swap);
+      setState({ ...latest, plan: result.plan });
+      setSwapFeedback({ text: "Activity swapped. Itinerary and budget updated.", error: false });
+    } catch (reason) {
+      const ambiguous = !(reason instanceof ApiError) || reason.status >= 500;
+      if (submitted && (ambiguous || reason.status === 409)) {
+        await refresh(sessionId).catch(() => null);
+      }
+      const text = submitted && ambiguous
+        ? "The swap could not be confirmed. Review the current itinerary before trying again."
+        : failureMessage(reason);
+      setSwapFeedback({ text, error: true });
+    } finally {
+      setSwapping(false);
     }
   }
 
@@ -146,10 +201,12 @@ export function App() {
     setDescription("");
     setComposer("");
     setError(null);
+    setSwapFeedback(null);
   }
 
   const plan = state?.plan ?? null;
   const workspaceMode = !started ? "setup" : plan ? "planning" : "conversation";
+  const swapHold = plan && state ? swapBlockReason(plan, state.constraints, turns) : null;
 
   return (
     <div className="app">
@@ -159,23 +216,24 @@ export function App() {
           <span>NYC Activities Planner</span>
         </div>
         {started && (
-          <Button size="sm" className="toolbar-action" onClick={newItinerary} disabled={starting || pending || restoring}>
+          <Button size="sm" className="toolbar-action" onClick={newItinerary} disabled={starting || pending || restoring || swapping}>
             <Plus /> New itinerary
           </Button>
         )}
       </header>
       <main className={`workspace workspace--${workspaceMode}`}>
-        <Assistant started={started} pending={starting || pending} restoring={restoring} turns={turns}
+        <Assistant started={started} pending={starting || pending} restoring={restoring} swapping={swapping} turns={turns}
           description={description} composer={composer} setDescription={setDescription} setComposer={setComposer}
           error={started ? error : null} onRestore={restoreId && error ? retryRestore : undefined}
           onSend={() => {
-            if (sessionId && composer.trim() && !pending && !starting) void send(sessionId, composer.trim());
+            if (sessionId && composer.trim() && !pending && !starting && !swapping) void send(sessionId, composer.trim());
           }} />
         {plan && (
           <div className="plan-stack">
             <BudgetWindow budget={plan.budget} />
-            <ItineraryWindow plan={plan} constraints={state?.constraints ?? null}
-              preferences={state?.preferences ?? []} />
+            <ItineraryWindow plan={plan} constraints={state?.constraints ?? null} preferences={state?.preferences ?? []}
+              swapDisabled={starting || pending || restoring || swapping || Boolean(swapHold)} swapHold={swapHold}
+              swapping={swapping} feedback={swapFeedback} onSwap={swapActivity} />
           </div>
         )}
         {!started && <TripSetup presets={presets} onChange={setPresets} onStart={() => void startPlanning()} busy={starting} error={error} />}
