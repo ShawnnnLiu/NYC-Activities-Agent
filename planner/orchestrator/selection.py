@@ -7,9 +7,7 @@ from planner.budget import caps_for, committed_cents
 from planner.models import Relaxation
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.scheduler import day_cost_cents, day_legs, insert
-from planner.tools.get_travel import BASE_FARE_CENTS
 
-DAY_RESERVE_CENTS = 2 * BASE_FARE_CENTS
 RELAX_TEXT = {
     "hours": "{count} more {events} would fit if your free hours were longer",
     "area": "{count} more {events} would fit if you went farther from your starting point",
@@ -21,23 +19,28 @@ MAX_RELAX_SUGGESTIONS = 2
 
 
 def day_budget(constraints, plan, dates_to_plan, date_index):
-    """(cap, target) in cents for the date being planned. The cap is hard; the target spreads the money over the dates."""
+    """(cap, target) in cents for one date being planned.
+
+    The cap is the most this date could use: the trip's cap minus the dates kept from the previous plan, or the day
+    limit. Nothing is set aside per date here, because the allocation step compares every date's options together.
+    The target is a fair share, given to the model as guidance only.
+    """
     planned_dates = len(constraints.dates) or len(dates_to_plan)
     trip_cap, day_cap = caps_for(constraints, planned_dates)
     if trip_cap is None and day_cap is None:
         return None, None
-    if trip_cap is None:
-        return day_cap, day_cap
-    committed = 0
-    for day in plan.days:
-        committed = committed + day.subtotal_cents
-    remaining = trip_cap - committed
-    later_dates = len(dates_to_plan) - date_index - 1
-    cap = max(0, remaining - DAY_RESERVE_CENTS * later_dates)
-    target = max(0, remaining // (later_dates + 1))
+    cap = None
+    target = None
+    if trip_cap is not None:
+        kept = 0
+        for day in plan.days:
+            if day.date not in dates_to_plan:
+                kept = kept + day.subtotal_cents
+        cap = max(0, trip_cap - kept)
+        target = cap // max(1, len(dates_to_plan))
     if day_cap is not None:
-        cap = min(cap, day_cap)
-        target = min(target, day_cap)
+        cap = day_cap if cap is None else min(cap, day_cap)
+        target = day_cap if target is None else min(target, day_cap)
     return cap, target
 
 

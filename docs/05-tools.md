@@ -167,6 +167,10 @@ Returns the time, mode, and fare between two stops.
 3. Look up the pair and period in `travel_times`.
 4. The mode is `walk` when a walk time exists and is 20 minutes or less, with a fare of 0.
    Otherwise the mode is `transit` with the table's time and fare.
+
+**Built on 2026-11-30:** the user's walking limit (`max_walk_min`, 20 by default) is a ceiling, never a reason to walk.
+A walk within it is taken when it is 20 minutes or less or no slower than transit.
+When the budget cannot pay for a transit round trip for the party on each date, every walk within the limit is taken to save the fares.
 5. If the pair is missing, estimate from the distance between the two centroids and set `estimated` to true.
    `check_plan` turns that into a warning.
 

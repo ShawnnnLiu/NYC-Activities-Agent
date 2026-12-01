@@ -10,7 +10,7 @@ from planner.live.lookup import MIN_CANDIDATES
 from planner.models import SearchEventsRequest
 from planner.orchestrator.formatting import activity_key, date_label
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
-from planner.orchestrator.plan_updates import day_on, selected_titles, with_day
+from planner.orchestrator.plan_updates import chosen_on_other_dates, day_on, with_day
 from planner.orchestrator.selection import (
     day_budget,
     prompt_candidates,
@@ -24,13 +24,10 @@ RECHECK_SEARCH_LIMIT = 200
 
 
 
-def titles_picked_elsewhere(plan, plan_date):
+def titles_picked_elsewhere(chosen):
     keys = set()
-    for day in plan.days:
-        if day.date == plan_date:
-            continue
-        for title in selected_titles(day):
-            keys.add(activity_key(title))
+    for _candidate_id, title in chosen:
+        keys.add(activity_key(title))
     return keys
 
 
@@ -42,13 +39,10 @@ def not_repeated(candidates, repeated_keys):
     return kept
 
 
-def picks_on_other_dates(plan, plan_date):
+def picks_on_other_dates(chosen):
     picks = []
-    for day in plan.days:
-        if day.date == plan_date:
-            continue
-        for slot in day.slots:
-            picks.append(slot.selected)
+    for candidate_id, _title in chosen:
+        picks.append(candidate_id)
     return picks
 
 
@@ -195,6 +189,7 @@ def retrieve_and_price(state, runtime: Runtime):
         limit = RECHECK_SEARCH_LIMIT
         price_check_ids = day_option_ids(previous_day)
     cap, target = day_budget(constraints, state["plan"], state["dates_to_plan"], state["date_index"])
+    chosen_elsewhere = chosen_on_other_dates(state, plan_date)
     request = SearchEventsRequest(
         date=plan_date,
         window=constraints.windows[plan_date],
@@ -203,7 +198,7 @@ def retrieve_and_price(state, runtime: Runtime):
         interests=constraints.interests,
         age_band=constraints.age_band,
         include_nightlife=constraints.include_nightlife,
-        exclude_ids=picks_on_other_dates(state["plan"], plan_date),
+        exclude_ids=picks_on_other_dates(chosen_elsewhere),
         limit=limit,
     )
     result = search_with_live_lookup(services, request, refresh, price_check_ids)
@@ -212,7 +207,7 @@ def retrieve_and_price(state, runtime: Runtime):
     candidates = []
     filter_counts = {}
     if result is not None:
-        fresh = not_repeated(result.candidates, titles_picked_elsewhere(state["plan"], plan_date))
+        fresh = not_repeated(result.candidates, titles_picked_elsewhere(chosen_elsewhere))
         usable = priced(services, fresh, plan_date, constraints)
         candidates = prompt_candidates(usable, cap)
         if previous_day is not None:
@@ -223,6 +218,7 @@ def retrieve_and_price(state, runtime: Runtime):
     update = {
         "candidates": all_candidates,
         "filter_counts": filter_counts,
+        "filter_counts_by_date": {**(state.get("filter_counts_by_date") or {}), plan_date.isoformat(): filter_counts},
         "day_cap": cap,
         "day_target": target,
         "retrieved_count": len(candidates),
@@ -242,4 +238,4 @@ def after_retrieve(state):
 def next_step(state):
     if state["date_index"] < len(state["dates_to_plan"]):
         return "retrieve_and_price"
-    return "explain"
+    return "allocate_budget"

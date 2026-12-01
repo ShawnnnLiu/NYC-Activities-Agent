@@ -27,6 +27,8 @@ class TurnState(TypedDict, total=False):
     previous_plan: Plan | None
     refresh_dates: list[datetime.date]
     recheck_dates: list[datetime.date]
+    day_options: dict
+    filter_counts_by_date: dict[str, dict[str, int]]
     day_cap: int | None
     day_target: int | None
     retrieved_count: int

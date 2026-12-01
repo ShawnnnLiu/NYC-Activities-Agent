@@ -86,10 +86,12 @@ Each failure below has one defined behavior.
 | `input_check` | The guard call still fails | Fails closed: the turn ends with an error reply and no state change |
 | `fill_constraints` | Invalid or missing extraction | One retry, then an error reply |
 | `fill_constraints` | A required field is missing | One clarifying question that lists every missing field |
-| `search_events` | Too few candidates | One `live_search` call for that date |
+| `search_events` | Too few candidates, or stale or missing listings | One live listing fetch per source for that date |
 | `search_events` | The embedding call fails | Rank by keyword overlap |
-| `live_search` | Timeout or error | Continue with what the store had |
-| `price_items` | Unknown list price | Return unknown, raise a warning, leave it out of totals |
+| `live_search` | Timeout, refusal, or error | Continue with what the store had, log the URL and error, and do not ask that source again for 30 minutes |
+| Price check | The venue page refuses, times out, or no longer shows the price | Keep the last confirmation with its date; after 14 days or a missed price the price becomes an estimate |
+| `price_items` | Unknown list price | Return unknown. The activity can still be planned and is never counted as free. With a limit, the budget is "not confirmed" (`unverified`). |
+| Model client | Missing key, invalid key, denied permission, exhausted quota, unavailable model, or no network | The turn replies with what to fix, such as where to create a key, and changes nothing. The health check stays usable. |
 | `get_travel` | Missing pair | Estimate from distance, flag it, raise a warning |
 | `select_into_slots` | Bad ids, duplicates, or malformed output | Drop the bad parts, retry once, then use the greedy fallback |
 | `schedule_and_validate` | Violations | Repair, up to 2 attempts per date |
@@ -101,6 +103,14 @@ Each failure below has one defined behavior.
 | `answer_question` | Answer contains unsupported numbers | One retry, then a template |
 | Swap | Out-of-date plan version | Reject with 409 and let the front end reload |
 | Server | Any unhandled exception in a turn | Error event, no state change, the user can resend |
+
+### 4.1 The live fetcher (Built on 2026-11-26)
+
+The fetcher in `planner/live/fetcher.py` allows HTTPS on port 443 to an allowlist of the two official feeds and the curated venues' own pages.
+It refuses a URL with credentials or a literal IP address, resolves the host and refuses it if any address is loopback, private, link-local (including the cloud metadata address), reserved, or multicast, and checks every redirect hop the same way.
+It caps the response at 6 MB, times out after 4 seconds to connect and 8 to read, retries once, and stops after 12 requests per turn.
+Page text is parsed into fixed fields or searched for an expected price, never passed to a model as instructions.
+The address check happens before the request, so DNS rebinding between the check and the connection is a remaining risk, limited by the short allowlist.
 
 ## 5. Design choices worth defending
 

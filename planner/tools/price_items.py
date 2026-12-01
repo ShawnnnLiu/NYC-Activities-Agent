@@ -242,6 +242,7 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
     final = list_cents
     applied_rule = None
     discounted_tickets = 0
+    counted_notes = []
     if applied:
         amount, rule = applied[0]
         final = amount
@@ -249,9 +250,9 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
         # A card the user holds covers the user's own ticket. A rule open to everyone covers the whole party.
         discounted_tickets = 1 if rule["requires_flag"] else quantity
         if rule["notes"]:
-            conditions.insert(0, rule["label"] + ": " + rule["notes"])
+            counted_notes.append(rule["label"] + ": " + rule["notes"])
     if applied_rule is not None and discounted_tickets < quantity:
-        conditions.append("The " + applied_rule.label.lower() + " price is counted for your ticket only; the others pay " + money(list_cents))
+        counted_notes.append("The " + applied_rule.label.lower() + " price is counted for your ticket only; the others pay " + money(list_cents))
     total = final * discounted_tickets + list_cents * (quantity - discounted_tickets) + fees * quantity
     potential_rule = None
     potential_final = None
@@ -282,6 +283,7 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
         basis=row["price_basis"],
         ticket_type=applied_rule.label if applied_rule else "general admission",
         verified_at=verified_at,
+        counted_notes=counted_notes,
         conditions=conditions,
     )
 
