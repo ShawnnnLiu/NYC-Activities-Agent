@@ -305,6 +305,8 @@ Inputs: the picks, the free window as start and end minutes, the start location,
    For each one, try the gaps in time order: before the first fixed pick, between fixed picks, and after the last.
 4. Place the pick in the first gap where it fits.
    It fits when arrival, visit length, and the trip to the next item all fall inside the gap and inside the venue's hours.
+   A venue whose price changes during the day (`prices_by_start`) goes in the gap, and at the start time, where it costs least: the lowest counted price, then the lowest price a deal that needs a booking would give, then the earliest start.
+   Its start times to try are the earliest one and the start of each later price range, while the visit still ends by closing.
 5. A pick that fits nowhere gets a `NO_FIT` mark.
 6. Add a leg from the start location to the first item, a leg between each pair of consecutive items, and a leg from the last item back to the start location.
 
@@ -314,7 +316,7 @@ Timing rules:
 |---|---|
 | Leaving the start location | No earlier than the start of the free window |
 | Arrival buffer before a fixed-start event | 10 minutes |
-| Start of an open-window visit | The later of arrival and opening time |
+| Start of an open-window visit | The later of arrival and opening time, or the start of a cheaper price range later in the same gap |
 | End of an open-window visit | Start plus the venue's typical visit length, and no later than closing |
 | Last item | Must end by the end of the free window |
 | Trip home | Shown and counted in the budget, but allowed to end after the free window |

@@ -82,14 +82,45 @@ def placed_at(candidate, start_min, end_min):
     return Placed(priced_at(candidate, start_min), start_min, end_min)
 
 
+def start_choices(candidate, earliest_start_min):
+    """When an open visit could start: as early as it can, and at the start of each later price range, such as a
+    free evening, while the visit still ends before closing."""
+    choices = [earliest_start_min]
+    if candidate.kind == "fixed":
+        return choices
+    for timed in candidate.prices_by_start:
+        later = timed.start_min > earliest_start_min
+        if later and timed.start_min + candidate.duration_min <= candidate.available.end_min:
+            choices.append(timed.start_min)
+    return choices
+
+
+def placement_cost(placed):
+    """How a placement ranks: a known price before an unknown one, then the counted price, then the price a deal
+    that needs a booking would give, then the earlier start."""
+    price = placed.candidate.price
+    counted = committed_cents(price)
+    if counted is None:
+        return (1, 0, 0, placed.start_min)
+    potential = price.potential_final_cents
+    if potential is None:
+        potential = counted
+    return (0, counted, potential, placed.start_min)
+
+
 def fit_between(candidate, previous, following, day):
     times = visit_times(candidate, arrival_after(previous, candidate, day))
     if times is None:
         return None
-    start_min, end_min = times
-    if not reaches_next(candidate, end_min, following, day):
-        return None
-    return placed_at(candidate, start_min, end_min)
+    best = None
+    for start_min in start_choices(candidate, times[0]):
+        end_min = start_min + times[1] - times[0]
+        if not reaches_next(candidate, end_min, following, day):
+            continue
+        placed = placed_at(candidate, start_min, end_min)
+        if best is None or placement_cost(placed) < placement_cost(best):
+            best = placed
+    return best
 
 
 def neighbors(timeline, index):
@@ -103,12 +134,23 @@ def neighbors(timeline, index):
 
 
 def insert(timeline, candidate, day):
+    """The timeline with the candidate in the first gap it fits, or, for a venue whose price changes during the day,
+    in the gap where it costs least."""
+    best = None
+    best_index = None
     for index in range(len(timeline) + 1):
         previous, following = neighbors(timeline, index)
         placed = fit_between(candidate, previous, following, day)
-        if placed is not None:
+        if placed is None:
+            continue
+        if not candidate.prices_by_start:
             return timeline[:index] + [placed] + timeline[index:]
-    return None
+        if best is None or placement_cost(placed)[:3] < placement_cost(best)[:3]:
+            best = placed
+            best_index = index
+    if best is None:
+        return None
+    return timeline[:best_index] + [best] + timeline[best_index:]
 
 
 def schedule(picks, day):

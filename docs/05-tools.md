@@ -139,6 +139,7 @@ Before scheduling, the visit time is not known.
 **Built on 2026-11-30:** `prices_by_start` splits the day at every deal window's edges and prices the venue once for a visit starting in each range.
 `retrieve_and_price` stores the ranges on the candidate as `prices_by_start`, and `price` stays the price for an unknown start, which leaves every time-bound deal as a condition.
 Whenever a stop is placed at a time (scheduling, an alternative's evaluation, a swap, or rebuilding the plan), it takes the price for its start, so a deal applies only inside its window and never survives outside it.
+The scheduler tries the start of each later range too, so an open visit waits for a cheaper window in the same free time instead of starting as early as it can.
 A deal that needs a ticket in advance becomes a potential saving, and one that does not lowers the counted cost.
 The planned extra candidates with ids `ven:<id>@<rule id>` were not built, so the scheduler does not move a visit into a deal's window.
 
