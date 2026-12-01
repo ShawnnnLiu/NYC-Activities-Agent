@@ -188,6 +188,7 @@ button {
 .plan {
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 16px 24px 32px;
 }
 
