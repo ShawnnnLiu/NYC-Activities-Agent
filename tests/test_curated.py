@@ -231,6 +231,24 @@ def test_seasonal_venues_open_only_on_their_dates(loaded):
     assert open_slugs(loaded, datetime.date(2026, 12, 12))["bryant-park-rink"] == (480, 1440)
     assert open_slugs(loaded, datetime.date(2027, 1, 12))["bryant-park-rink"] == (480, 1320)
     assert "bryant-park-holiday-shops" not in open_slugs(loaded, datetime.date(2027, 1, 4))
+    # Lightscape is closed on its 21+ and benefit nights, and the Union Square market ends on Christmas Eve.
+    assert "bbg-lightscape" in open_slugs(loaded, datetime.date(2026, 12, 12))
+    assert "bbg-lightscape" not in open_slugs(loaded, datetime.date(2026, 12, 10))
+    assert "union-square-holiday-market" in open_slugs(loaded, datetime.date(2026, 12, 24))
+    assert "union-square-holiday-market" not in open_slugs(loaded, datetime.date(2026, 12, 26))
+    # The Brooklyn menorah is lit at a different time on each night of Chanukah.
+    assert open_slugs(loaded, datetime.date(2026, 12, 5))["brooklyn-menorah-lighting"] == (1155, 1215)
+    assert open_slugs(loaded, datetime.date(2026, 12, 11))["brooklyn-menorah-lighting"] == (930, 990)
+    assert "brooklyn-menorah-lighting" not in open_slugs(loaded, datetime.date(2026, 12, 12))
+
+
+def test_a_day_priced_venue_gets_its_price_from_the_rule_for_that_date(loaded):
+    peak = [rule["value"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2026, 12, 2)) if rule["program"] == "peak_day"]
+    off_peak = [rule["value"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2027, 1, 12)) if rule["program"] == "off_peak_day"]
+    prime = [rule["program"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2026, 12, 19)) if rule["program"].endswith("_day")]
+    assert peak == [2800]
+    assert off_peak == [1600]
+    assert prime == []
 
 
 def test_the_nypl_holiday_week_changes_are_dated_exceptions(loaded):
