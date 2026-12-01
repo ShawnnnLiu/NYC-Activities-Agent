@@ -60,7 +60,7 @@ cp .env.example .env
 .venv/bin/python -m planner.server
 ```
 
-Then open http://127.0.0.1:8000.
+Then open http://127.0.0.1:8000. For the React workspace, follow the [frontend build and development instructions](frontend/README.md). FastAPI serves the original planner at `/` when the React build is absent, and at `/legacy/` when the build is present.
 The load step builds `data/planner.db` from the staged files in the repository in about a second, and needs no key and no network.
 `requirements.txt` includes `tzdata`, because Windows has no built-in time zone database for `America/New_York`.
 

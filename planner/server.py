@@ -22,6 +22,8 @@ from planner.orchestrator.swap import SwapRejected, apply_swap, parse_date
 from planner.orchestrator.turn import run_turn
 
 FRONTEND_DIR = config.REPO_ROOT / "frontend"
+LEGACY_FRONTEND_DIR = FRONTEND_DIR / "legacy"
+FRONTEND_BUILD_DIR = FRONTEND_DIR / "dist"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 
@@ -168,7 +170,10 @@ def swap(session_id: str, request: SwapRequest):
     return {"plan": dump(plan), "warnings": []}
 
 
-app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+legacy_frontend = StaticFiles(directory=LEGACY_FRONTEND_DIR, html=True)
+app.mount("/legacy", legacy_frontend, name="legacy_frontend")
+frontend = StaticFiles(directory=FRONTEND_BUILD_DIR, html=True) if (FRONTEND_BUILD_DIR / "index.html").is_file() else legacy_frontend
+app.mount("/", frontend, name="frontend")
 
 
 def parse_arguments():

@@ -1,0 +1,171 @@
+export const eligibilityLabels = {
+  student: "Student",
+  nyc_resident: "NYC resident",
+  idnyc: "IDNYC",
+  library_card: "Library card",
+  senior: "Senior",
+} as const;
+
+export type Eligibility = keyof typeof eligibilityLabels;
+export type BudgetScope = "group" | "per_person";
+export type BudgetPeriod = "trip" | "per_day";
+
+type TimeWindow = { start_min: number; end_min: number };
+type Category =
+  | "museum" | "art" | "music" | "theater" | "comedy" | "film" | "outdoors"
+  | "tour_talk" | "market_food" | "family" | "fitness" | "sports" | "festival"
+  | "nightlife" | "other";
+
+export interface Constraints {
+  dates: string[];
+  windows: Record<string, TimeWindow>;
+  start: { text: string; neighborhood_id: string } | null;
+  budget_cents: number | null;
+  budget_no_limit: boolean;
+  currency: "USD";
+  party_size: number;
+  budget_scope: BudgetScope | null;
+  budget_period: BudgetPeriod;
+  meal_allowance_cents: number | null;
+  reserve_cents: number;
+  max_walk_min: number;
+  must_do: string[];
+  eligibility: Eligibility[];
+  age_band: "unknown" | "under_18" | "18_to_20" | "21_plus";
+  interests: string[];
+  include_nightlife: boolean;
+  pace: "normal" | "relaxed" | "packed";
+  avoid_categories: Category[];
+  prefer_categories: Category[];
+}
+
+// These interfaces describe the response fields read by the workspace.
+export interface Price {
+  planning_cents: number | null;
+  list_cents: number | null;
+  max_cents: number | null;
+  status: "verified" | "estimated" | "range" | "unknown";
+  quantity: number;
+}
+
+export interface SlotOption {
+  candidate_id: string;
+  title: string;
+  category: Category;
+  neighborhood: string;
+  start_min: number | null;
+  end_min: number | null;
+  price: Price;
+  source_url: string;
+}
+
+export interface Leg {
+  from_id: string;
+  to_id: string;
+  mode: "walk" | "transit";
+  depart_min: number;
+  minutes: number;
+  fare_cents: number;
+  period: "day" | "late";
+  estimated: boolean;
+}
+
+export interface Day {
+  date: string;
+  status: "valid" | "partial" | "empty";
+  window: TimeWindow;
+  subtotal_cents: number;
+  limit_cents: number | null;
+  slots: { slot_id: string; selected: string; options: SlotOption[] }[];
+  legs: Leg[];
+  note: string | null;
+  relax: { constraint: string; detail: string }[];
+}
+
+export interface Budget {
+  limit_cents: number | null;
+  admissions_cents: number;
+  transport_cents: number;
+  total_cents: number;
+  remaining_cents: number | null;
+  potential_savings_cents: number;
+  unknown_price_items: number;
+  meals_cents: number;
+  reserve_cents: number;
+  status: "verified" | "estimated" | "unverified" | "over_limit" | "no_limit";
+  status_reason: string;
+  terms: { text: string; excluded: string[] } | null;
+}
+
+export interface Plan {
+  plan_id: string;
+  version: number;
+  status: "valid" | "partial";
+  budget: Budget;
+  warnings: string[];
+  days: Day[];
+}
+
+export type Outcome = "valid_plan" | "partial_plan" | "clarify" | "answer" | "refusal" | "error";
+
+export interface StepEvent {
+  seq: number;
+  kind: "guardrail" | "model" | "tool" | "code" | "memory";
+  tool: string | null;
+  label: string;
+  status: "ok" | "retry" | "fallback" | "failed" | "skipped";
+}
+
+export interface Turn {
+  id: string;
+  role: "user" | "agent";
+  text: string;
+  outcome: Outcome | null;
+  events: StepEvent[];
+}
+
+interface SessionState {
+  constraints: Constraints;
+  preferences: string[];
+  plan: Plan | null;
+}
+
+export interface Session extends SessionState {
+  session_id: string;
+  turns: Turn[];
+}
+
+export interface MessageResponse extends SessionState {
+  turn_id: string;
+  text: string;
+  outcome: Outcome;
+  events: StepEvent[];
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  if (!response.ok) {
+    const body: { detail?: unknown } = await response.json().catch(() => ({}));
+    const detail = typeof body.detail === "string" ? body.detail : null;
+    throw new ApiError(detail ?? `The request failed (HTTP ${response.status}).`, response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
+const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
+
+export const createSession = () => request<{ session_id: string }>("/api/sessions", { method: "POST" });
+export const getSession = (id: string, signal?: AbortSignal) =>
+  request<Session>(sessionPath(id), { signal });
+export const postMessage = (id: string, text: string) =>
+  request<MessageResponse>(`${sessionPath(id)}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
