@@ -12,7 +12,7 @@ PAIRS = [
 ]
 
 
-def make_dir(tmp_path, scale):
+def make_dir(tmp_path, line):
     curated_dir = tmp_path / "curated"
     curated_dir.mkdir()
     for name in ["neighborhoods.csv", "place_aliases.csv"]:
@@ -22,15 +22,16 @@ def make_dir(tmp_path, scale):
         writer = csv.writer(handle)
         writer.writerow(travel_table.CHECK_FIELDS)
         for origin_id, dest_id in PAIRS:
-            minutes = travel_table.transit_minutes(neighborhoods[origin_id], neighborhoods[dest_id], scale, "day")
+            minutes = travel_table.transit_minutes(neighborhoods[origin_id], neighborhoods[dest_id], line, "day")
             writer.writerow([origin_id, dest_id, minutes, "synthetic test route", "2026-11-30"])
     return curated_dir
 
 
-def test_the_fit_recovers_the_scale_and_writes_every_pair(tmp_path):
-    curated_dir = make_dir(tmp_path, 1.8)
+def test_the_fit_recovers_the_line_and_writes_every_pair(tmp_path):
+    curated_dir = make_dir(tmp_path, (20.0, 0.7))
     report = travel_table.build_table(curated_dir)
-    assert report["scale"] == pytest.approx(1.8, rel=0.05)
+    assert report["intercept"] == pytest.approx(20.0, abs=1.5)
+    assert report["slope"] == pytest.approx(0.7, abs=0.05)
     assert report["max_abs_error_min"] <= 1
     assert report["rows"] == 33 * 32 * 2
     rows = load.read_travel_times(curated_dir, {row["id"] for row in load.neighborhood_rows(curated_dir)})
@@ -40,7 +41,7 @@ def test_the_fit_recovers_the_scale_and_writes_every_pair(tmp_path):
 
 
 def test_too_few_checks_are_refused(tmp_path):
-    curated_dir = make_dir(tmp_path, 1.5)
+    curated_dir = make_dir(tmp_path, (15.0, 1.0))
     lines = (curated_dir / travel_table.CHECKS_FILE).read_text().splitlines()
     (curated_dir / travel_table.CHECKS_FILE).write_text("\n".join(lines[:4]) + "\n")
     with pytest.raises(ValueError, match="at least 10"):
@@ -48,7 +49,7 @@ def test_too_few_checks_are_refused(tmp_path):
 
 
 def test_the_load_puts_the_built_table_into_the_store(tmp_path):
-    curated_dir = make_dir(tmp_path, 1.6)
+    curated_dir = make_dir(tmp_path, (18.0, 0.8))
     travel_table.build_table(curated_dir)
     staging = tmp_path / "staging"
     staging.mkdir()

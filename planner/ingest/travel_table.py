@@ -1,7 +1,7 @@
 """Build data/curated/travel_times.csv from a distance estimate calibrated on hand-checked routes.
 
 docs/06-data-pipeline.md section 6 recommends this method: start from the same distance estimate
-that get_travel uses, check a sample of real routes by hand, scale the transit estimate to fit them,
+that get_travel uses, check a sample of real routes by hand, fit the transit estimate to them,
 and report the error on routes the fit did not see.
 
 1. Fill data/curated/travel_checks.csv with at least MIN_CHECKS routes, read from a trip planner
@@ -19,6 +19,7 @@ from planner import config
 from planner.ingest import load
 from planner.tools.get_travel import (
     BASE_FARE_CENTS,
+    CALIBRATED_SOURCE,
     GRID_DETOUR_FACTOR,
     LATE_NIGHT_EXTRA_WAIT_MIN,
     MAX_WALK_MIN,
@@ -30,7 +31,7 @@ from planner.travel import AVERAGE_SUBWAY_KMH, haversine_km
 CHECKS_FILE = "travel_checks.csv"
 CHECK_FIELDS = ["origin_id", "dest_id", "checked_transit_min", "how_checked", "checked_at"]
 MIN_CHECKS = 10
-SOURCE = "calibrated_estimate"
+SOURCE = CALIBRATED_SOURCE
 
 
 def street_km(origin, destination):
@@ -57,38 +58,61 @@ def read_checks(curated_dir, neighborhoods):
     return checks
 
 
-def fit_scale(checks, neighborhoods):
-    """The median ratio of checked ride time to estimated ride time. A median resists one odd route."""
-    ratios = []
+def fit_line(checks, neighborhoods):
+    """Least-squares fit of checked minutes = intercept + slope * estimated ride minutes.
+
+    A plain scale on the ride time was tried first and did worse than no calibration: short trips take longer than
+    their distance suggests (the walk to and from stations), and long trips are faster (express trains). An intercept
+    absorbs the first and a slope below 1 the second.
+    """
+    rides = []
+    minutes = []
     for check in checks:
-        ride = ride_minutes(neighborhoods[check["origin_id"]], neighborhoods[check["dest_id"]])
-        checked_ride = check["checked_transit_min"] - STATION_ACCESS_AND_WAIT_MIN
-        if ride > 0 and checked_ride > 0:
-            ratios.append(checked_ride / ride)
-    if not ratios:
-        raise ValueError("no usable checks")
-    return statistics.median(ratios)
+        rides.append(ride_minutes(neighborhoods[check["origin_id"]], neighborhoods[check["dest_id"]]))
+        minutes.append(check["checked_transit_min"])
+    if len(rides) < 2 or len(set(rides)) < 2:
+        raise ValueError("the fit needs at least two routes of different lengths")
+    mean_ride = statistics.mean(rides)
+    mean_minutes = statistics.mean(minutes)
+    spread = 0.0
+    covariance = 0.0
+    for ride, checked in zip(rides, minutes, strict=True):
+        spread = spread + (ride - mean_ride) ** 2
+        covariance = covariance + (ride - mean_ride) * (checked - mean_minutes)
+    slope = covariance / spread
+    return mean_minutes - slope * mean_ride, slope
 
 
-def transit_minutes(origin, destination, scale, period):
-    minutes = STATION_ACCESS_AND_WAIT_MIN + math.ceil(ride_minutes(origin, destination) * scale)
+def transit_minutes(origin, destination, line, period):
+    intercept, slope = line
+    minutes = max(1, round(intercept + slope * ride_minutes(origin, destination)))
     if period == "late":
         minutes = minutes + LATE_NIGHT_EXTRA_WAIT_MIN
     return minutes
 
 
 def leave_one_out_errors(checks, neighborhoods):
-    """Absolute error of each check when the scale is fitted on all the other checks."""
+    """Absolute error of each check when the line is fitted on all the other checks."""
     errors = []
     for index, check in enumerate(checks):
         others = checks[:index] + checks[index + 1:]
-        scale = fit_scale(others, neighborhoods)
-        estimate = transit_minutes(neighborhoods[check["origin_id"]], neighborhoods[check["dest_id"]], scale, "day")
+        line = fit_line(others, neighborhoods)
+        estimate = transit_minutes(neighborhoods[check["origin_id"]], neighborhoods[check["dest_id"]], line, "day")
         errors.append(abs(estimate - check["checked_transit_min"]))
     return errors
 
 
-def build_rows(neighborhoods, scale, computed_at):
+def uncalibrated_errors(checks, neighborhoods):
+    """Absolute error of get_travel's own estimate, for comparison."""
+    errors = []
+    for check in checks:
+        ride = ride_minutes(neighborhoods[check["origin_id"]], neighborhoods[check["dest_id"]])
+        estimate = STATION_ACCESS_AND_WAIT_MIN + math.ceil(ride)
+        errors.append(abs(estimate - check["checked_transit_min"]))
+    return errors
+
+
+def build_rows(neighborhoods, line, computed_at):
     rows = []
     for origin_id, origin in sorted(neighborhoods.items()):
         for dest_id, destination in sorted(neighborhoods.items()):
@@ -101,7 +125,7 @@ def build_rows(neighborhoods, scale, computed_at):
                     "dest_id": dest_id,
                     "period": period,
                     "walk_min": walk_min if walk_min <= MAX_WALK_MIN else "",
-                    "transit_min": transit_minutes(origin, destination, scale, period),
+                    "transit_min": transit_minutes(origin, destination, line, period),
                     "transit_fare_cents": BASE_FARE_CENTS,
                     "source": SOURCE,
                     "computed_at": computed_at,
@@ -126,15 +150,19 @@ def build_table(curated_dir=None):
     checks = read_checks(curated_dir, neighborhoods)
     if len(checks) < MIN_CHECKS:
         raise ValueError(f"{CHECKS_FILE} has {len(checks)} checked routes; at least {MIN_CHECKS} are needed")
-    scale = fit_scale(checks, neighborhoods)
+    line = fit_line(checks, neighborhoods)
     errors = leave_one_out_errors(checks, neighborhoods)
-    rows = build_rows(neighborhoods, scale, config.now().date().isoformat())
+    baseline = uncalibrated_errors(checks, neighborhoods)
+    rows = build_rows(neighborhoods, line, config.now().date().isoformat())
     write_rows(curated_dir / load.TRAVEL_FILE, rows)
     return {
         "checks": len(checks),
-        "scale": scale,
+        "intercept": line[0],
+        "slope": line[1],
         "mean_abs_error_min": statistics.mean(errors),
         "max_abs_error_min": max(errors),
+        "uncalibrated_mean_abs_error_min": statistics.mean(baseline),
+        "uncalibrated_max_abs_error_min": max(baseline),
         "rows": len(rows),
     }
 
@@ -143,8 +171,9 @@ def main():
     argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     report = build_table()
     print(
-        f"{report['checks']} checked routes, scale {report['scale']:.2f}, held-out error "
-        f"mean {report['mean_abs_error_min']:.1f} min, max {report['max_abs_error_min']} min; "
+        f"{report['checks']} checked routes, minutes = {report['intercept']:.1f} + {report['slope']:.2f} x ride; "
+        f"held-out error mean {report['mean_abs_error_min']:.1f} min, max {report['max_abs_error_min']} min "
+        f"(uncalibrated: mean {report['uncalibrated_mean_abs_error_min']:.1f}, max {report['uncalibrated_max_abs_error_min']}); "
         f"wrote {report['rows']} rows"
     )
 

@@ -1,1 +1,11 @@
 origin_id,dest_id,checked_transit_min,how_checked,checked_at
+mn-05,bk-02,29,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+mn-05,mn-08,23,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+mn-01,mn-07,33,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+bk-01,mn-03,32,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+bk-55,mn-05,43,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+mn-02,mn-11,45,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+bk-06,mn-04,43,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+mn-12,mn-05,39,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+bk-02,bk-55,32,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
+mn-06,mn-01,25,"Google Maps transit, fastest option departing Wed 2026-12-02 around 12:00, between neighborhood centroids",2026-11-30
