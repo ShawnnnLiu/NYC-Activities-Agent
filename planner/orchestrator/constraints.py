@@ -13,6 +13,7 @@ from planner.orchestrator.formatting import date_label
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
+YEAR_IN_TEXT = re.compile(r"\b(?:19|20)\d{2}\b")
 NOT_A_PLACE_CHARACTER = re.compile(r"[^a-z0-9'\- ]+")
 MINUTES_IN_DAY = 1440
 MIN_PREFIX_CHARS = 4
@@ -23,11 +24,40 @@ def next_weekday_on_or_after(today, weekday_name):
     return today + datetime.timedelta(days=days_ahead)
 
 
+def same_day_in_year(parsed, year):
+    try:
+        return parsed.replace(year=year)
+    except ValueError:
+        return None
+
+
+def names_a_year(phrase):
+    return YEAR_IN_TEXT.search(phrase) is not None
+
+
+def days_away(plan_date, today):
+    return abs((plan_date - today).days)
+
+
+def nearest_same_day(parsed, today):
+    """The model sometimes returns the right month and day in the wrong year, such as 2025-12-05 for "Dec 5" asked in
+    November 2026, or 2026-01-02 for "Jan 2" asked on 2026-12-30. Use the year that puts that month and day nearest to
+    today, the later one on a tie, so a date that passed a few days ago still reads as passed."""
+    nearest = parsed
+    for year in (today.year - 1, today.year, today.year + 1):
+        candidate = same_day_in_year(parsed, year)
+        if candidate is not None and days_away(candidate, today) <= days_away(nearest, today):
+            nearest = candidate
+    return nearest
+
+
 def mention_date(mention, today):
     try:
         parsed = datetime.date.fromisoformat(mention.iso)
     except ValueError:
         parsed = None
+    if parsed is not None and parsed < today and not names_a_year(mention.phrase):
+        parsed = nearest_same_day(parsed, today)
     if mention.weekday is None:
         return parsed
     if parsed is not None and WEEKDAYS[parsed.weekday()] == mention.weekday:

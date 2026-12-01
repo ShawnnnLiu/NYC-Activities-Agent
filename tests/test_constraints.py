@@ -30,8 +30,15 @@ def empty_patch(**values):
     return ConstraintsPatch(**fields)
 
 
-def mention(iso, weekday=None):
-    return DateMention(iso=iso, weekday=weekday, phrase=iso)
+def month_and_day_words(iso):
+    plan_date = datetime.date.fromisoformat(iso)
+    return plan_date.strftime("%b ") + str(plan_date.day)
+
+
+def mention(iso, weekday=None, phrase=None):
+    if phrase is None:
+        phrase = month_and_day_words(iso)
+    return DateMention(iso=iso, weekday=weekday, phrase=phrase)
 
 
 def test_a_weekday_that_does_not_match_the_date_is_recomputed_from_today():
@@ -39,6 +46,31 @@ def test_a_weekday_that_does_not_match_the_date_is_recomputed_from_today():
     constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
     assert constraints.dates == [datetime.date(2026, 12, 5)]
     assert notes == []
+
+
+def test_a_stated_month_and_day_in_the_wrong_year_keeps_the_users_date():
+    # Seen with Gemini on 2026-11-26: "Saturday Dec 5 and Sunday Dec 6" came back as 2025-12-05 and 2025-12-06.
+    patch = empty_patch(dates=[mention("2025-12-05", "saturday"), mention("2025-12-06", "sunday"), mention("2025-12-08")])
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == [datetime.date(2026, 12, 5), datetime.date(2026, 12, 6), datetime.date(2026, 12, 8)]
+    assert notes == []
+
+
+def test_a_january_date_asked_in_late_december_is_next_january():
+    today = datetime.date(2026, 12, 30)
+    coverage = (today, datetime.date(2027, 2, 28))
+    patch = empty_patch(dates=[mention("2026-01-02"), mention("2026-01-03", "saturday", "Saturday Jan 3")])
+    constraints, notes = merge_patch(Constraints(), patch, today, coverage, PLACE_NAMES)
+    assert constraints.dates == [datetime.date(2027, 1, 2)]
+    assert notes == []
+
+
+def test_a_past_year_the_user_typed_is_kept():
+    today = datetime.date(2026, 11, 29)
+    patch = empty_patch(dates=[mention("2025-11-01", phrase="Nov 1 2025"), mention("2025-12-05", phrase="Dec 5, 2025")])
+    constraints, notes = merge_patch(Constraints(), patch, today, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == []
+    assert notes == ["Sat, Nov 1 has already passed.", "Fri, Dec 5 has already passed."]
 
 
 def test_past_dates_and_dates_beyond_the_listings_are_dropped_with_a_note():

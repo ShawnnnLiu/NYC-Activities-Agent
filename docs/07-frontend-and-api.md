@@ -36,6 +36,8 @@ This doc is the contract between whoever builds it and the orchestrator.
 | Budget bar | Admissions plus transport across all days against the budget, with a per-day subtotal |
 | Profile chip | The active profile's flags, with a way to view and clear the profile |
 
+**Built as of 2026-11-30:** the budget panel sits above the day tabs, and there is no profile chip.
+
 ## 2. Behavior
 
 ### 2.1 Alternatives (Decided)
@@ -49,6 +51,9 @@ This doc is the contract between whoever builds it and the orchestrator.
 - Both cases read the `swap_safe` and `blocked_by` fields, and an alternative can become available again after another swap.
 - Anything bigger than a swap goes through chat.
 
+**Built as of 2026-11-30:** instead of a dropdown, each slot shows up to three options as cards side by side, stacked on a phone, with the pick highlighted.
+An option that cannot be chosen is greyed out and says why.
+
 ### 2.2 Prices (Decided)
 
 | Case | Display |
@@ -56,10 +61,18 @@ This doc is the contract between whoever builds it and the orchestrator.
 | No discount | The list price |
 | Applied discount | List price, the discount with its label, and the final price |
 | Potential discount | A separate line with a (-) amount, the program, and the advance step, marked not guaranteed |
-| Ticket range | "from $X" |
+| Ticket range | "$20 to $80 a ticket, counted at $80", never "from $20" as the charge |
 | Unknown price | "Price not published", never $0 |
+| A party of two or more | "$60 for 2 ($30 for you)" |
+| An estimate | The amount followed by "estimate" |
 
 Every price links to its source and shows the date it was fetched or verified.
+
+**Built on 2026-11-26:** each stop also shows its price basis, such as "Adult, bought at the box office", any mandatory fee, notes on the price, and "price checked" with the date of the last confirmation.
+**Changed on 2026-11-30:** notes on the counted price come first and carry no label, such as "The students price is counted for your ticket only; the others pay $30".
+Only the conditions that are not counted, such as student or senior prices the user did not claim or pay-what-you-wish without a minimum, end in "(not counted)".
+Each alternative shows how much it changes the trip total, including fares, or why it cannot be chosen: over the limit by an amount, the schedule, or a duplicate.
+An alternative without a published price can be chosen, and its cost change reads "unknown".
 
 ### 2.3 Budget bar (Decided)
 
@@ -68,11 +81,23 @@ Every price links to its source and shows the date it was fetched or verified.
 - When picks have unknown prices, the bar says how many are left out of the total.
 - With no budget limit, the bar shows the running total only.
 
+**Built on 2026-11-26:** the panel shows the planned total against the limit with a status badge (Verified, Estimated, Not confirmed, or No limit, with the reason on hover), the sentence the budget was read as, rows for admissions, fares, the meal allowance, the held-back amount, the estimated part, and what is unallocated, a red line for any unknown price, and the categories the budget does not include.
+When a planned stop has no published price, the badge reads "Not confirmed", the red line says how many stops have no published price and that the plan can't be confirmed to fit the limit, and "Unallocated" becomes "Left for unpublished prices", the limit minus the published total.
+Each such stop reads "Price not published".
+A day with a per-day limit shows "Day total $X of $Y".
+**Changed on 2026-11-30:** a bar under the planned total fills with the total's share of the limit.
+When the total is over the limit, the bar turns red and an "Over by" row replaces "Unallocated" or "Left for unpublished prices".
+If a stop also has no published price, the red line says the plan may be more than that amount over the limit.
+A budget status of `over_limit` shows the badge "Over limit".
+When the health check reports a missing key or an empty store, a banner at the top says how to fix it.
+
 ### 2.4 Step log (Decided)
 
 The step log renders the step events from [03](03-orchestration.md#9-step-events-proposed) as they arrive.
 Each line is the event's `label`, with an icon for its `kind` and a mark for its `status`.
 It is the main evidence in the demo that tools, memory, and guardrails are running.
+
+**Built as of 2026-11-30:** the step log appears under the reply when the turn ends, collapsed as "N steps", because the message endpoint does not stream.
 
 ### 2.5 States the screen must handle (Proposed)
 
@@ -90,6 +115,11 @@ It is the main evidence in the demo that tools, memory, and guardrails are runni
 
 The rubric asks that a new user can use the agent with no instructions, so the first-visit state matters as much as the plan view.
 
+**Built as of 2026-11-30:** a running turn shows "Planning…" with the send button disabled, and the plan changes when the turn ends.
+A clarifying question has no chips, and the "what to relax" suggestions are plain text, not clickable prompts.
+An empty day centers the suggestions under its message.
+An error is a chat line asking the user to try again, with no retry button.
+
 ## 3. API (Proposed)
 
 All routes are under `/api`.
@@ -97,7 +127,8 @@ The same FastAPI app serves the built front end at `/`.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/health` | Liveness, the store's snapshot date, and the configured model ids |
+| `GET /api/health` | Built. Cheap local checks: Python, the store and its listings coverage and age, whether a Gemini key is set and where it came from, and the live lookup log. Makes no external call. |
+| `POST /api/diagnostics/connectivity` | Removed, because any web page could call it with a cross-origin POST and spend the Gemini quota. `python -m planner.doctor --online` makes the same real calls from the terminal |
 | `GET /api/profiles` | List profiles for the picker |
 | `POST /api/profiles` | Create a profile |
 | `GET /api/profiles/{id}` | Read a profile |
@@ -107,6 +138,9 @@ The same FastAPI app serves the built front end at `/`.
 | `GET /api/sessions/{id}` | Full session state: constraints, plan, turns, step events |
 | `POST /api/sessions/{id}/messages` | Send a message and stream the turn |
 | `POST /api/sessions/{id}/swap` | Choose an alternative |
+
+**Built as of 2026-11-30:** only the health, session, message, and swap routes exist.
+The profile routes are not built, and `POST /api/sessions` starts a session with no profile.
 
 ### 3.1 Sending a message
 
@@ -148,6 +182,9 @@ Status codes before the stream starts:
 | 404 | Unknown session |
 | 409 | A turn is already running for this session |
 
+**Built as of 2026-11-30:** the endpoint does not stream.
+It answers once, when the turn ends, with `{"turn_id", "outcome", "text", "plan", "constraints", "events"}`.
+
 ### 3.2 Swapping
 
 Request:
@@ -175,6 +212,7 @@ Response:
 | Code | Meaning |
 |---|---|
 | 200 | The swap was applied |
+| 404 | Unknown session |
 | 409 | A turn is running, or `plan_version` is out of date. The front end reloads the session. |
 | 422 | The option is not in the slot, does not fit the schedule, or would put the plan over budget. The plan is unchanged. |
 
@@ -182,6 +220,9 @@ Response:
 
 The Pydantic models in `planner/models.py` are the single definition.
 FastAPI publishes them as an OpenAPI schema, and the front end generates its TypeScript types from that, so the two sides cannot drift.
+
+**Built as of 2026-11-30:** the front end is plain JavaScript with no build step, so no types are generated.
+It reads the JSON as `planner/models.py` defines it.
 
 ## 4. What the front end must not do
 
