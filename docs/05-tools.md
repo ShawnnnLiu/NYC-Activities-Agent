@@ -163,7 +163,7 @@ Returns the time, mode, and fare between two stops.
 **Rules**
 
 1. The period is `late` when the departure is at or after 23:00 or before 05:00, and `day` otherwise.
-2. Within one neighborhood, return a fixed short walk.
+2. Within one neighborhood, return a fixed short walk and set `estimated` to true, because the stops' exact places are not used.
 3. Look up the pair and period in `travel_times`.
 4. The mode is `walk` when a walk time exists and is 20 minutes or less, with a fare of 0.
    Otherwise the mode is `transit` with the table's time and fare.
@@ -242,7 +242,7 @@ The two fields stay separate only so that repair can tell a budget problem from 
 | Code | Meaning |
 |---|---|
 | `UNKNOWN_PRICE` | A pick's price is not published, so the totals leave it out |
-| `ESTIMATED_TRAVEL` | A leg came from the distance fallback |
+| `ESTIMATED_TRAVEL` | A leg came from the distance fallback or the fixed walk inside one neighborhood |
 | `TIGHT_CONNECTION` | Less than 10 minutes of slack before a fixed event, beyond the buffer |
 | `LATE_RETURN` | The trip home departs in the late period |
 | `STALE_DATA` | A pick's data is more than 7 days old |

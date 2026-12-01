@@ -44,7 +44,7 @@ class Travel:
     def trip(self, origin_id, dest_id, depart_min):
         period = period_for(depart_min)
         if origin_id == dest_id:
-            return walk(SAME_NEIGHBORHOOD_WALK_MIN, period, False)
+            return walk(SAME_NEIGHBORHOOD_WALK_MIN, period, True)
         row = self.table.get((origin_id, dest_id, period))
         if row is not None:
             return from_table_row(row, period, self.max_walk_min, self.walk_to_save_fares)

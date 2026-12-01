@@ -436,7 +436,7 @@ A potential discount, one that needs a reservation or sign-up, is never in `tota
 
 `from` and `to` are candidate ids, or `start` for the user's starting point.
 `mode` is `walk` or `transit`.
-`estimated` is true when the pair was missing from the table and the time came from the distance fallback.
+`estimated` is true when the pair was missing from the table and the time came from the distance fallback, and for the fixed short walk between two places in the same neighborhood.
 
 ### 3.6 Plan
 
