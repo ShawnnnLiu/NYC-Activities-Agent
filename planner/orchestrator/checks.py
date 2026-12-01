@@ -1,5 +1,6 @@
 import re
 
+from planner.orchestrator.constraints import is_abbreviation
 from planner.tools.get_travel import BASE_FARE_CENTS
 
 MAX_REPLY_WORDS = 90
@@ -14,6 +15,14 @@ DOLLARS = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{1,2})?)")
 CLOCK_WITH_MINUTES = re.compile(r"\b(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s?m\b\.?)?", re.IGNORECASE)
 CLOCK_HOUR_ONLY = re.compile(r"(?<![:\d])(\d{1,2})\s*([ap])\.?\s?m\b\.?", re.IGNORECASE)
 NO_PRICE_CLAIM = re.compile(r"\b(no published price|price (is )?not published|unknown price|no listed price)\b", re.IGNORECASE)
+STOP_TIME_LEAD = re.compile(
+    r"\s*,?\s*(?:which\s+)?(?:(?:starts|starting|begins|beginning|opens|runs)\s+(?:at\s+|from\s+|around\s+)?|(?:at|from|around)\s+)",
+    re.IGNORECASE,
+)
+CLOCK_HERE = re.compile(r"(\d{1,2})(?::(\d{2}))?(?:\s*([ap])\.?\s?m\b)?(?![\w:])", re.IGNORECASE)
+RANGE_JOIN = re.compile(r"\s*(?:to|until|-|\u2013)\s*", re.IGNORECASE)
+MOVEMENT_BEFORE = re.compile(r"\b(?:head|heading|go|going|leave|leaving|walk|walking|travel|traveling|set off|setting off)\s+(?:over\s+)?(?:to|for|toward|towards)\s+$", re.IGNORECASE)
+PARENTHESES = re.compile(r"\(([^)]*)\)")
 BOOKING_CLAIM = re.compile(
     r"\b(booked|purchased|bought|reserved for you|i reserved|i've reserved|have reserved|tickets are secured)\b",
     re.IGNORECASE,
@@ -219,6 +228,87 @@ def repeated_sentences(text, earlier):
     return repeated
 
 
+def title_forms(title):
+    """The ways a reply can name a stop: its title, the title without a note in parentheses, and a short name in
+    parentheses such as "MoMA"."""
+    forms = [title.lower()]
+    bare = " ".join(PARENTHESES.sub(" ", title).split()).lower()
+    if bare and bare not in forms:
+        forms.append(bare)
+    for inside in PARENTHESES.findall(title):
+        if is_abbreviation(inside.strip()):
+            forms.append(inside.strip().lower())
+    return forms
+
+
+def stop_times_by_form(plan):
+    found = {}
+    if plan is None:
+        return found
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                if option.start_min is None:
+                    continue
+                for form in title_forms(option.title):
+                    title, times = found.setdefault(form, (option.title, set()))
+                    times.add(option.start_min % MINUTES_IN_DAY)
+                    times.add(option.end_min % MINUTES_IN_DAY)
+    return found
+
+
+def whole_word_at(lowered, form, position):
+    before = lowered[position - 1] if position > 0 else " "
+    end = position + len(form)
+    after = lowered[end] if end < len(lowered) else " "
+    return not before.isalnum() and not after.isalnum()
+
+
+def clock_here(text, index):
+    match = CLOCK_HERE.match(text, index)
+    if match is None:
+        return None
+    minute = int(match.group(2)) if match.group(2) else 0
+    return match.group(0).strip(), clock_candidates(int(match.group(1)), minute, match.group(3)), match.end()
+
+
+def times_given_for_stop(text, title_end):
+    """The times written right after a stop's name, as in "MoMA at 10:30 AM" or "MoMA from 10:30 AM to 1:00 PM"."""
+    lead = STOP_TIME_LEAD.match(text, title_end)
+    if lead is None:
+        return []
+    first = clock_here(text, lead.end())
+    if first is None:
+        return []
+    given = [first[:2]]
+    join = RANGE_JOIN.match(text, first[2])
+    if join is not None:
+        second = clock_here(text, join.end())
+        if second is not None:
+            given.append(second[:2])
+    return given
+
+
+def stop_time_problems(text, plan, times):
+    """A time written right after a stop's name must be that stop's start or end, not a leave time from the legs.
+    A stop named as where the user is heading, as in "head to MoMA at 10:15 AM", can take a leave time."""
+    problems = []
+    lowered = text.lower()
+    for form, (title, stop_times) in stop_times_by_form(plan).items():
+        position = lowered.find(form)
+        while position != -1:
+            end = position + len(form)
+            moving = MOVEMENT_BEFORE.search(text[:position]) is not None
+            if whole_word_at(lowered, form, position) and not moving:
+                for mention, candidates in times_given_for_stop(text, end):
+                    in_plan = set(candidates) & times
+                    problem = "the time " + mention + " is not when " + title + " starts or ends"
+                    if in_plan and not set(candidates) & stop_times and problem not in problems:
+                        problems.append(problem)
+            position = lowered.find(form, end)
+    return problems
+
+
 def reply_problems(text, plan, constraints, earlier_reply=None):
     problems = []
     amounts = plan_amounts(plan, constraints)
@@ -229,6 +319,7 @@ def reply_problems(text, plan, constraints, earlier_reply=None):
     for mention, candidates in mentioned_times(text):
         if candidates and not set(candidates) & times:
             problems.append("the time " + mention + " is not in the plan")
+    problems.extend(stop_time_problems(text, plan, times))
     for snippet in altered_titles(text, plan):
         problems.append("\"" + snippet + "...\" does not match a title in the plan exactly")
     if plan is not None and plan.budget.unknown_price_items == 0 and NO_PRICE_CLAIM.search(text):

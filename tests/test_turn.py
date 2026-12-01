@@ -1,4 +1,5 @@
 import datetime
+import re
 
 import pytest
 
@@ -70,6 +71,24 @@ def test_a_plan_can_start_from_a_venue_named_by_the_user(store):
     result = run_turn(connection, session_id, "Saturday 10 to 9 from the Museum of Modern Art, $100", model, no_embedding)
     assert result["outcome"] == "valid_plan"
     assert result["constraints"].start.neighborhood_id == "mn-05"
+
+
+def test_a_reply_that_gives_a_stop_the_leave_time_is_rejected(store):
+    connection, ids = store
+    session_id = create_session(connection)
+
+    def leave_time_as_start(prompt):
+        leave = re.search(r"leaves the start point at (\d{1,2}:\d{2} [AP]M)", prompt).group(1)
+        return {"reply": "Saturday opens with Jazz Brunch at " + leave + "."}
+
+    result = run_turn(connection, session_id, "Saturday 10 to 9 from Times Square, $100", planning_model(ids, ReplyText=leave_time_as_start), no_embedding)
+    assert not result["reply"].startswith("Saturday opens with")
+    rejected = []
+    for event in result["events"]:
+        if event.label == "Rejected a reply that did not match the plan":
+            rejected.extend(event.detail["problems"])
+    assert rejected
+    assert rejected[0].endswith("is not when Jazz Brunch starts or ends")
 
 
 def test_a_complete_request_builds_a_timed_day_with_three_choices_per_slot(store):

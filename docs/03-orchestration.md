@@ -407,6 +407,7 @@ Code check after the call:
 
 - Every dollar amount in the reply appears in the plan.
 - Every clock time in the reply appears in the plan.
+- A time written right after a stop's name, as in "MoMA at 10:30 AM" or "MoMA from 10:30 AM to 1:00 PM", is that stop's start or end, not a leave time from a leg, unless the reply names the stop as where the user is heading, as in "head to MoMA at 10:20 AM".
 - Every item title in the reply appears in the plan.
 - The reply does not claim a booking, a purchase, or a reservation.
 - A potential discount is not described as guaranteed.
