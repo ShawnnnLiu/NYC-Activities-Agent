@@ -3,7 +3,11 @@ from langgraph.runtime import Runtime
 from planner.models import SelectionResult
 from planner.orchestrator.formatting import candidate_row, category_list, date_label
 from planner.orchestrator.itinerary import PlanContext
-from planner.orchestrator.plan_updates import day_on, selected_titles
+from planner.orchestrator.plan_updates import (
+    chosen_on_other_dates,
+    day_on,
+    selected_titles,
+)
 from planner.orchestrator.prompts import select_prompt
 from planner.orchestrator.selection import check_selection, greedy_selection, stop_limit
 from planner.orchestrator.state import call_model
@@ -11,11 +15,11 @@ from planner.orchestrator.state import call_model
 NO_VALID_PICK = "none of the picked ids are in the candidate list"
 
 
-def titles_on_other_dates(plan, plan_date):
+def titles_on_other_dates(state, plan_date):
     titles = []
-    for day in plan.days:
-        if day.date != plan_date:
-            titles.extend(selected_titles(day))
+    for _candidate_id, title in chosen_on_other_dates(state, plan_date):
+        if title not in titles:
+            titles.append(title)
     return titles
 
 
@@ -50,7 +54,7 @@ def model_selection(state, services, plan_date, candidates, slot_limit):
             state["day_target"],
             state["constraints"].interests,
             preferred_text(state["constraints"]),
-            titles_on_other_dates(state["plan"], plan_date),
+            titles_on_other_dates(state, plan_date),
             state.get("instruction"),
             current_picks(state, plan_date),
             problem,

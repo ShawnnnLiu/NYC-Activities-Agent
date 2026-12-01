@@ -183,6 +183,7 @@ Resolution and validation rules:
 | Field | Rule |
 |---|---|
 | Dates | The model returns each date as an ISO date plus the weekday the user named, if any. Code checks that the weekday matches the date. On a mismatch, code recomputes the next such weekday on or after today. |
+| Dates | The model sometimes returns the right month and day in the wrong year, such as 2026-01-02 for "Jan 2" asked on 2026-12-30. When a returned date has passed and the user's words name no year, code moves it to the year that puts its month and day nearest to today, so a date that passed a few days ago still reads as passed. A year the user typed is kept. |
 | Dates | Each date must be today or later and inside the store's coverage. At most 3 dates. |
 | Free window | Start and end as clock times. An end earlier than the start means it runs past midnight. The window must be at least 60 minutes. |
 | Start location | Code matches the text against `place_aliases` to get a neighborhood. No match, or a place outside Manhattan and Brooklyn, makes the field missing. |
@@ -214,13 +215,14 @@ Steps:
 2. If fewer than 12 candidates come back, let `live_search` fetch once more for that date and search again.
    Then confirm on their own pages the prices of curated venues whose evidence is older than 14 days.
 3. Call `price_items` for the candidates, for the party size, the date, and the user's flags.
-   A time-bound deal applies only when the visit's start time is known, so before scheduling it is listed as a condition.
-4. Keep candidates with no usable price, with or without a limit: they count as unknown, never as $0, and make the budget `unverified` (decided on 2026-11-30).
-   Drop candidates whose committed price, the party total or the top of a range, is above the cap.
+   Venues with a time-bound deal also get their price for each range of start times (`prices_by_start`), and each stop takes the price for its scheduled start.
+4. Keep candidates with no usable price, with or without a limit: they count as unknown, never as $0, and make the budget `unverified`.
+   This is decision 15 in [10](10-milestones-and-open-decisions.md#33-for-pricing-and-data), proposed on 2026-11-30 and awaiting team sign-off.
+   Drop candidates whose committed price, the party total or the top of a range, is above the cap at every start time.
 5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
 6. Save the list to `candidates[date]`.
 
-Excluded ids are places the profile marks as visited or disliked, and items already picked on other dates of this plan.
+Excluded ids are places the profile marks as visited or disliked, and items already picked on other dates of this plan, including the model's picks for dates planned earlier in the same turn.
 
 If no candidates remain, the date is marked empty.
 The node then computes what to relax from the filter counts that `search_events` returns, and the loop moves to the next date.
@@ -238,7 +240,8 @@ evt:812 | Jazz at the Example Room | music | West Village | fixed 19:30-21:30 | 
 evt:901 | Rooftop DJ Night | nightlife | Williamsburg | fixed 22:00-02:00 | 240 min | price unknown
 ```
 
-The prompt also carries the free window, the soft budget target for the day, the interests, the pace, and the titles already picked on other dates.
+The prompt also carries the free window, the soft budget target for the day, the interests, the pace, and the titles already picked on other dates, including earlier dates of the same turn.
+It allows a candidate with no published price, and asks for the one with a published price when two suit the user equally well.
 For a revision it carries the current picks and the user's instruction, with a rule to change as little as possible.
 
 Code check after the call:
@@ -265,17 +268,22 @@ The fallback means a model outage degrades the plan's quality but not its validi
    A kind the user asked for more of adds to a candidate's weight, and each stop without a published price costs a little, so a priced stop wins a tie.
    The search is depth-first, stops after 20,000 combinations, and skips any combination whose admissions alone pass the cap.
 3. Schedule each combination with the rules in 4.8, add the legs it needs with the user's walking limit, and keep it only if admissions plus fares fit the cap.
-4. Score it: the weights of its stops, plus variety and useful time, minus travel minutes and a very small amount per dollar so the cheaper of two equal plans wins.
-   Spending more never raises the score.
-5. Keep the best plan for each set of activities. From those, keep the plans where spending more buys more value, plus the best plans with other activities, at most 24, so the allocation can move an activity to another date.
+4. Score it: the weights of its stops, plus variety and useful time, minus travel minutes.
+   Price never changes the score, so it never replaces a stop the user would like more; between two plans with the same score, the cheaper wins.
+5. Keep the best plan for each set of activities.
+   From those, keep the plans where spending more buys more value, thinned to at most 12 that always include the cheapest and the best.
+   For every activity in them, also keep the best plan without it, so the allocation can move an activity to another date, and always keep the empty plan.
 
 `allocate_budget` runs once all dates have their options:
 
 1. Compare every combination of one option per date and keep the one with the highest total score whose spending fits the shared cap, net of any dates kept from the previous plan.
    A combination that repeats an activity on two dates is skipped.
-   A small penalty on the gap between the most and least expensive day breaks ties toward an even split.
+   Every date always gets an option, so a turn never ends with fewer days than it planned; with no combination at all, each date is left empty.
+   Between combinations with the same score, the more even split wins, then the cheaper one.
 2. Build each day, attach alternatives with the rules in 4.9, and recompute the whole plan with `refresh_plan`.
-3. Note each pick that was replaced, dropped, or added, in plain words, for the reply.
+3. Note each pick that was replaced or dropped, in plain words, for the reply, with its real reason: it is planned on another date, it does not fit the schedule with the other picks, the picks cost more than the money left for the date, or the day scores better without it.
+   The budget is named only when there is a limit and it was the reason.
+   Stops added to fill free time are noted too, and a day that comes back with the same stops and times gets no notes.
 4. A day that is mostly free gets a note, "Few listings fit this day", naming the kinds the user left out when they removed listings, and only suggestions that would add options inside the free window: never longer hours, and never a kind the user left out.
 
 Because a plan with a cheaper stop scores the same as one with the expensive stop, minus travel, a cheaper suitable substitute is always tried before a stop is dropped.
@@ -366,6 +374,7 @@ What the user sees therefore always passes the timing and eligibility checks.
 ### 4.11 The per-date loop and the shared budget
 
 **Changed on 2026-11-26.** Dates are searched in calendar order, but the money is split only after every date has its options, by `allocate_budget` in 4.7.
+This is decision 13 in [10](10-milestones-and-open-decisions.md#32-for-orchestration), awaiting team sign-off.
 
 | Quantity | Formula |
 |---|---|
@@ -386,8 +395,9 @@ The itinerary view carries the details, so the reply stays short: 1 to 3 sentenc
 The model call `explain_plan` on the lite tier receives the rewritten request, which dates changed this turn, its own previous reply, and the validated plan in compact form, with full detail only for the changed dates.
 
 The voice rules follow Grice's cooperative principle as Google's [conversation design guidance](https://developers.google.com/assistant/conversation-design/learn-about-conversation) applies it: answer what this turn asked, say only what is new, and keep turns short.
-The tip about switching choices appears only in the first plan of a conversation.
-The budget reading appears on the first plan and when the budget changes, and the budget status whenever it is not verified or when it changed.
+With a limit, the reply gives the budget's reading on the first plan and when the reading changes, and the budget's status on the first plan, when it changes, and whenever it is not verified, such as "One stop has no published price, so I can't confirm the plan fits your budget."
+With no limit, the note that the total leaves out stops without a published price appears on the first plan only.
+The tip about switching choices appears on the first plan only.
 A day whose stops fill less than a third of its free window is marked mostly free, and its note and "what to relax" suggestions are passed on.
 The call also receives what the user likes, and is told to say plainly when no stop fits an interest, to say so when nothing changed, and never to claim a change that the notes and the changed dates do not show.
 
@@ -508,7 +518,8 @@ Steps:
 | Any violation: timing, eligibility, or budget | The swap is rejected and the plan is unchanged. This should not happen, because an option that is not swap-safe cannot be chosen. |
 
 The budget is as hard for a swap as it is for the agent.
-A plan on screen is never over budget.
+A plan on screen is never over budget by its published prices.
+An option without a published price can be chosen: its price change shows as unknown, and with a limit the budget becomes `unverified`.
 
 Anything bigger than a swap, such as adding a slot or moving an event, goes through chat.
 

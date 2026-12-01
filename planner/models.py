@@ -98,7 +98,14 @@ class Price(Contract):
     ticket_type: str | None = None
     verified_at: str | None = None
     found_at: str | None = None
+    counted_notes: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)
+
+
+class TimedPrice(Contract):
+    start_min: int = Field(ge=0, le=MINUTES_IN_TWO_DAYS)
+    end_min: int = Field(ge=0, le=MINUTES_IN_TWO_DAYS)
+    price: Price
 
 
 class Candidate(Contract):
@@ -114,6 +121,7 @@ class Candidate(Contract):
     score: float
     closest_interest: str | None
     price: Price | None = None
+    prices_by_start: list[TimedPrice] = Field(default_factory=list)
     image_url: str | None = None
     source: str
     source_url: str
@@ -296,7 +304,7 @@ class Day(Contract):
     legs: list[Leg]
 
 
-BudgetStatus = Literal["verified", "estimated", "unverified", "no_limit"]
+BudgetStatus = Literal["verified", "estimated", "unverified", "over_limit", "no_limit"]
 
 
 class BudgetTerms(Contract):

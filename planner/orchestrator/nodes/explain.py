@@ -5,6 +5,7 @@ from planner.orchestrator.checks import previous_reply, reply_problems
 from planner.orchestrator.formatting import (
     clock_label,
     date_label,
+    money,
     plan_summary,
     selected_options,
 )
@@ -56,6 +57,8 @@ def budget_news(plan, previous_plan):
 
 
 def status_sentence(budget):
+    if budget.status == "over_limit":
+        return "The plan comes to " + money(budget.total_cents) + ", " + money(budget.total_cents - budget.limit_cents) + " over your budget."
     if budget.status == "unverified":
         if budget.unknown_price_items == 1:
             return "One stop has no published price, so I can't confirm the plan fits your budget."

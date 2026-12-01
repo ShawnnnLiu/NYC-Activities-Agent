@@ -51,12 +51,19 @@ def stop_limit(pace, window):
     """How many stops a day may hold: the pace's count, or more when the free window is long enough to need them."""
     by_time = (window.end_min - window.start_min) // MINUTES_PER_STOP_BY_PACE[pace]
     return min(MAX_STOPS_PER_DAY, max(SLOTS_BY_PACE[pace], by_time))
+def lowest_committed_cents(candidate):
+    lowest = committed_cents(candidate.price)
+    for timed in candidate.prices_by_start:
+        committed = committed_cents(timed.price)
+        if committed is not None and (lowest is None or committed < lowest):
+            lowest = committed
+    return lowest
 
 
 def within_cap(candidate, cap):
     if cap is None:
         return True
-    committed = committed_cents(candidate.price)
+    committed = lowest_committed_cents(candidate)
     if committed is None:
         return True
     return committed <= cap

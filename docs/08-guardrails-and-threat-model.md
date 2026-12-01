@@ -90,7 +90,7 @@ Each failure below has one defined behavior.
 | `search_events` | The embedding call fails | Rank by keyword overlap |
 | `live_search` | Timeout, refusal, or error | Continue with what the store had, log the URL and error, and do not ask that source again for 30 minutes |
 | Price check | The venue page refuses, times out, or no longer shows the price | Keep the last confirmation with its date; after 14 days or a missed price the price becomes an estimate |
-| `price_items` | Unknown list price | Return unknown. With a limit the activity is set aside for the user to check and the plan never counts it as free; without one it is planned and the budget is "not confirmed". |
+| `price_items` | Unknown list price | Return unknown. The activity can still be planned and is never counted as free. With a limit, the budget is "not confirmed" (`unverified`). |
 | Model client | Missing key, invalid key, denied permission, exhausted quota, unavailable model, or no network | The turn replies with what to fix, such as where to create a key, and changes nothing. The health check stays usable. |
 | `get_travel` | Missing pair | Estimate from distance, flag it, raise a warning |
 | `select_into_slots` | Bad ids, duplicates, or malformed output | Drop the bad parts, retry once, then use the greedy fallback |

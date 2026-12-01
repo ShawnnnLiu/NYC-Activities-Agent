@@ -15,6 +15,7 @@ from planner.memory.knowledge import (
     visitable_venues_open_on,
 )
 from planner.models import Candidate, SearchEventsResult, TimeWindow
+from planner.tools.price_items import lowest_venue_price
 from planner.travel import lower_bound_transit_minutes, table_transit_minutes
 
 MAX_TRANSIT_MIN_FROM_START = 60
@@ -45,6 +46,7 @@ class Item:
     as_of: str
     vector: np.ndarray
     summary: str | None = None
+    lowest_price_cents: int | None = None
 
 
 def event_item(row):
@@ -101,7 +103,9 @@ def items_on(connection, plan_date):
     for row in events_on(connection, plan_date):
         items.append(event_item(row))
     for row in visitable_venues_open_on(connection, plan_date):
-        items.append(venue_item(row))
+        item = venue_item(row)
+        item.lowest_price_cents = lowest_venue_price(connection, row["id"], row["admission_cents"], plan_date)
+        items.append(item)
     return items
 
 
@@ -124,9 +128,12 @@ def within_area(item, request, context):
 
 
 def within_price(item, request, context):
-    if item.list_price_cents is None or request.max_price_cents is None:
+    price = item.list_price_cents
+    if item.lowest_price_cents is not None:
+        price = item.lowest_price_cents
+    if price is None or request.max_price_cents is None:
         return True
-    return item.list_price_cents <= request.max_price_cents
+    return price <= request.max_price_cents
 
 
 def allowed_by_age(item, request, context):

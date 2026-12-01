@@ -1,6 +1,6 @@
 from langgraph.runtime import Runtime
 
-from planner.budget import budget_terms
+from planner.budget import budget_terms, set_aside_note
 from planner.memory.session import new_id
 from planner.models import Budget, ConstraintsPatch, Plan
 from planner.orchestrator import templates
@@ -117,6 +117,8 @@ def fill_constraints(state, runtime: Runtime):
     constraints, notes = merge_patch(state["constraints"], patch, state["today"], services.store_coverage, services.place_names)
     missing = missing_fields(constraints)
     services.log.add("fill_constraints", "code", "ok", "Resolved the planning details", {"understood": understood_fields(constraints), "missing": missing})
+    if "budget_room" in missing:
+        notes.append(set_aside_note(budget_terms(constraints)))
     if missing:
         return {
             "constraints": constraints,

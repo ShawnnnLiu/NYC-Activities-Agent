@@ -10,7 +10,13 @@ import json
 
 from planner import config
 from planner.budget import money
-from planner.models import AppliedRule, PotentialRule, Price
+from planner.models import (
+    MINUTES_IN_TWO_DAYS,
+    AppliedRule,
+    PotentialRule,
+    Price,
+    TimedPrice,
+)
 
 WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 EVIDENCE_NOTES = {
@@ -236,6 +242,7 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
     final = list_cents
     applied_rule = None
     discounted_tickets = 0
+    counted_notes = []
     if applied:
         amount, rule = applied[0]
         final = amount
@@ -243,9 +250,9 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
         # A card the user holds covers the user's own ticket. A rule open to everyone covers the whole party.
         discounted_tickets = 1 if rule["requires_flag"] else quantity
         if rule["notes"]:
-            conditions.insert(0, rule["label"] + ": " + rule["notes"])
+            counted_notes.append(rule["label"] + ": " + rule["notes"])
     if applied_rule is not None and discounted_tickets < quantity:
-        conditions.append("The " + applied_rule.label.lower() + " price is counted for your ticket only; the others pay " + money(list_cents))
+        counted_notes.append("The " + applied_rule.label.lower() + " price is counted for your ticket only; the others pay " + money(list_cents))
     total = final * discounted_tickets + list_cents * (quantity - discounted_tickets) + fees * quantity
     potential_rule = None
     potential_final = None
@@ -276,8 +283,57 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
         basis=row["price_basis"],
         ticket_type=applied_rule.label if applied_rule else "general admission",
         verified_at=verified_at,
+        counted_notes=counted_notes,
         conditions=conditions,
     )
+
+
+def lowest_venue_price(connection, venue_id, list_cents, plan_date):
+    if list_cents is None:
+        return None
+    lowest = list_cents
+    rows = connection.execute("SELECT * FROM discount_rules WHERE venue_id = ?", (venue_id,)).fetchall()
+    for rule in rows:
+        if not rule_applies_on(rule, plan_date):
+            continue
+        amount = rule_amount(rule, list_cents)
+        if amount is not None and amount < lowest:
+            lowest = amount
+    return lowest
+
+
+def deal_time_edges(connection, venue_id, plan_date):
+    edges = {0, MINUTES_IN_TWO_DAYS}
+    rows = connection.execute("SELECT * FROM discount_rules WHERE venue_id = ? AND start_min IS NOT NULL", (venue_id,)).fetchall()
+    for rule in rows:
+        if rule_applies_on(rule, plan_date) and rule["start_min"] < rule["end_min"]:
+            edges.add(rule["start_min"])
+            edges.add(rule["end_min"])
+    return sorted(edges)
+
+
+def venue_prices_by_start(connection, venue_id, plan_date, eligibility, quantity, today):
+    edges = deal_time_edges(connection, venue_id, plan_date)
+    if len(edges) == 2:
+        return []
+    timed = []
+    for index in range(len(edges) - 1):
+        start_min = edges[index]
+        price = venue_price(connection, venue_id, plan_date, eligibility, quantity, start_min, today)
+        timed.append(TimedPrice(start_min=start_min, end_min=edges[index + 1], price=price))
+    return timed
+
+
+def prices_by_start(connection, candidate_ids, plan_date, eligibility=(), party_size=1):
+    today = config.today()
+    timed = {}
+    for candidate_id in candidate_ids:
+        kind, number = candidate_id.split(":", 1)
+        if kind == "ven":
+            ranges = venue_prices_by_start(connection, int(number), plan_date, eligibility, party_size, today)
+            if ranges:
+                timed[candidate_id] = ranges
+    return timed
 
 
 def price_items(connection, candidate_ids, plan_date=None, eligibility=(), party_size=1, start_mins=None):
