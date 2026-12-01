@@ -251,7 +251,7 @@ def stop_times_by_form(plan):
                 if option.start_min is None:
                     continue
                 for form in title_forms(option.title):
-                    title, times = found.setdefault(form, (option.title, set()))
+                    _title, times = found.setdefault(form, (option.title, set()))
                     times.add(option.start_min % MINUTES_IN_DAY)
                     times.add(option.end_min % MINUTES_IN_DAY)
     return found

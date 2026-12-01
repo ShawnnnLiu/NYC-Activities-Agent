@@ -4,7 +4,11 @@ import pytest
 
 from planner.memory.session import create_session, load_session
 from planner.models import Constraints, ConstraintsPatch
-from planner.orchestrator.constraints import dates_to_plan, resolve_categories, preference_notes
+from planner.orchestrator.constraints import (
+    dates_to_plan,
+    preference_notes,
+    resolve_categories,
+)
 from planner.orchestrator.formatting import preference_lines
 from planner.orchestrator.nodes.schedule_and_validate import day_hints
 from planner.orchestrator.turn import run_turn
@@ -242,8 +246,8 @@ def test_the_reply_is_told_what_the_user_likes_and_not_to_claim_changes_that_did
 
 
 def test_a_day_with_a_free_evening_gets_a_note_instead_of_longer_hours(store):
-    from planner.orchestrator.nodes.schedule_and_validate import leaves_time_free
     from planner.models import TimeWindow
+    from planner.orchestrator.nodes.schedule_and_validate import leaves_time_free
     from planner.orchestrator.scheduler import Placed
     from tests.test_scheduler import candidate
 

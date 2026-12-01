@@ -10,7 +10,17 @@ from planner.orchestrator.nodes import retrieve_and_price
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.swap import apply_swap
 from planner.orchestrator.turn import run_turn
-from tests.planner_store import PLAN_GUARD, SATURDAY, SUNDAY, TODAY, FakeModel, add_event, no_embedding, patch, seeded_store
+from tests.planner_store import (
+    PLAN_GUARD,
+    SATURDAY,
+    SUNDAY,
+    TODAY,
+    FakeModel,
+    add_event,
+    no_embedding,
+    patch,
+    seeded_store,
+)
 
 SATURDAY_DATE = datetime.date.fromisoformat(SATURDAY)
 SUNDAY_DATE = datetime.date.fromisoformat(SUNDAY)

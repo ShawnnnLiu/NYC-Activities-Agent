@@ -12,7 +12,12 @@ from dataclasses import dataclass, field
 from planner.budget import is_unresolved
 from planner.config import MAX_PICKS_PER_CATEGORY
 from planner.orchestrator.formatting import activity_key
-from planner.orchestrator.scheduler import admission_cents, day_cost_cents, day_legs, insert
+from planner.orchestrator.scheduler import (
+    admission_cents,
+    day_cost_cents,
+    day_legs,
+    insert,
+)
 
 AUDIENCE_SPECIFIC_CATEGORIES = {"fitness", "family"}
 POOL_SIZE = 14
@@ -77,11 +82,15 @@ def suitable_candidates(candidates, picks, alternatives, must_do_ids):
             pick_categories.add(candidate.category)
     suitable = []
     for candidate in candidates:
-        if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
-            suitable.append(candidate)
-        elif candidate.candidate_id in chosen or candidate.category in pick_categories:
+        if suits_the_day(candidate, chosen, pick_categories):
             suitable.append(candidate)
     return suitable
+
+
+def suits_the_day(candidate, chosen, pick_categories):
+    if candidate.category not in AUDIENCE_SPECIFIC_CATEGORIES:
+        return True
+    return candidate.candidate_id in chosen or candidate.category in pick_categories
 
 
 def shortlist(candidates, weights, size=POOL_SIZE):

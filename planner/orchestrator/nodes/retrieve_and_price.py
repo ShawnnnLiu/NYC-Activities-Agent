@@ -134,8 +134,11 @@ def unchanged_day(state, services, plan_date, previous_day):
     return {"plan": plan, "notes": notes, "filter_counts": {}, "retrieved_count": 0, "date_index": state["date_index"] + 1}
 
 
+LISTINGS_FAILED = "Live listings failed, using the stored ones"
+PRICES_FAILED = "Live price checks failed, using the stored prices"
+
+
 def live_lookup_failed(services, label, error):
-    logger.exception(label)
     services.log.add("retrieve_and_price", "tool", "failed", label, {"error": type(error).__name__}, tool="live_search")
 
 
@@ -144,7 +147,8 @@ def live_listings(services, plan_date, refresh=False, too_few=False):
     try:
         return services.live.prepare_listings(plan_date, refresh=refresh, too_few=too_few)
     except Exception as error:
-        live_lookup_failed(services, "Live listings failed, using the stored ones", error)
+        logger.exception(LISTINGS_FAILED)
+        live_lookup_failed(services, LISTINGS_FAILED, error)
         return None
 
 
@@ -152,7 +156,8 @@ def live_prices(services, ids, refresh):
     try:
         services.live.verify_prices(venue_ids(ids), refresh=refresh)
     except Exception as error:
-        live_lookup_failed(services, "Live price checks failed, using the stored prices", error)
+        logger.exception(PRICES_FAILED)
+        live_lookup_failed(services, PRICES_FAILED, error)
 
 
 def search_with_live_lookup(services, request, refresh, price_check_ids=None):
@@ -165,9 +170,9 @@ def search_with_live_lookup(services, request, refresh, price_check_ids=None):
         return search(services, request)
     first_answer = live_listings(services, request.date, refresh=refresh)
     result = search(services, request)
-    if first_answer is not None and result is not None and len(result.candidates) < MIN_CANDIDATES:
-        if live_listings(services, request.date, too_few=True):
-            result = search(services, request)
+    needs_more = first_answer is not None and result is not None and len(result.candidates) < MIN_CANDIDATES
+    if needs_more and live_listings(services, request.date, too_few=True):
+        result = search(services, request)
     if result is not None:
         if price_check_ids is None:
             price_check_ids = candidate_ids(result.candidates)

@@ -1,3 +1,4 @@
+from planner.budget import caps_for, committed_cents
 from planner.config import (
     MAX_PICKS_PER_CATEGORY,
     MAX_STOPS_PER_DAY,
@@ -6,7 +7,6 @@ from planner.config import (
     PROMPT_CANDIDATES_PER_CATEGORY,
     SLOTS_BY_PACE,
 )
-from planner.budget import caps_for, committed_cents
 from planner.models import Relaxation
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.scheduler import day_cost_cents, day_legs, insert
@@ -51,6 +51,8 @@ def stop_limit(pace, window):
     """How many stops a day may hold: the pace's count, or more when the free window is long enough to need them."""
     by_time = (window.end_min - window.start_min) // MINUTES_PER_STOP_BY_PACE[pace]
     return min(MAX_STOPS_PER_DAY, max(SLOTS_BY_PACE[pace], by_time))
+
+
 def lowest_committed_cents(candidate):
     lowest = committed_cents(candidate.price)
     for timed in candidate.prices_by_start:

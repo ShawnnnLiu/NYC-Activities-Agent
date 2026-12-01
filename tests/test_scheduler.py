@@ -1,6 +1,14 @@
 import datetime
 
-from planner.models import Budget, Candidate, Constraints, Plan, StartPlace, TimedPrice, TimeWindow
+from planner.models import (
+    Budget,
+    Candidate,
+    Constraints,
+    Plan,
+    StartPlace,
+    TimedPrice,
+    TimeWindow,
+)
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
 from planner.orchestrator.nodes.schedule_and_validate import ranked_pool
 from planner.orchestrator.scheduler import DayContext, fit_between, schedule

@@ -1,7 +1,12 @@
 from planner.models import BudgetTerms, Constraints
 from planner.orchestrator.checks import reply_problems
 from planner.orchestrator.formatting import plan_summary
-from planner.orchestrator.nodes.explain import budget_news, day_changes, interest_matches, template_reply
+from planner.orchestrator.nodes.explain import (
+    budget_news,
+    day_changes,
+    interest_matches,
+    template_reply,
+)
 from tests.test_scheduler import candidate, plan_from, plan_with
 
 

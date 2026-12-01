@@ -1,15 +1,22 @@
 from dataclasses import dataclass
 
-from planner.budget import budget_status, budget_terms, caps_for, is_estimate, is_unresolved, meals_cents
+from planner.budget import (
+    budget_status,
+    budget_terms,
+    caps_for,
+    is_estimate,
+    is_unresolved,
+    meals_cents,
+)
 from planner.models import Budget, Day, OptionDelta, Plan, Slot, SlotOption, TimeWindow
 from planner.orchestrator.formatting import activity_key
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.scheduler import (
     DayContext,
+    admission_cents,
     day_cost_cents,
     day_legs,
     fit_between,
-    admission_cents,
     leg_into,
     leg_out_of,
     placed_at,
