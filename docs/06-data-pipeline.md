@@ -26,12 +26,12 @@ That depends on the curated venues and discount rules more than on the event fee
 
 | Source | Access | Status | Use |
 |---|---|---|---|
-| Ticketmaster Discovery API | Official, free key | Docs confirm a default of 5,000 calls a day and 5 requests a second. Not yet called with a key from this project. | Backbone: concerts, theater, comedy, sports, with prices when the listing has them |
+| Ticketmaster Discovery API | Official, free key | Docs confirm a default of 5,000 calls a day and 5 requests a second. A key was requested on 2026-11-30; the portal reviews each request and says access is not guaranteed. Not yet called from this project. | Backbone: concerts, theater, comedy, sports, with prices when the listing has them |
 | NYC Permitted Event Information, dataset `tvpp-9vvx` | Open data, no key | Live. The dataset was updated the same day it was checked. | Street events, markets, plaza events, parades. Needs heavy filtering, see 2.2. |
 | NYC Parks events feed, `nycgovparks.org/xml/events_300_rss.json` | Public JSON feed, no key | Live. It returned 499 events dated 2026-11-23 to 2026-12-07. | Free tours, art, nature, history, and fitness events in parks |
 | NYC Parks Events Listing on Open Data, dataset `fudw-fgrp` | Open data | **Stale. Do not use.** Last updated in August 2021, and its newest event is dated 2019-12-28. | None. The Parks feed above replaces it. |
 | Wikivoyage district articles for Manhattan and Brooklyn | MediaWiki API, no key | Live. 335 "see" and "do" listings after removing duplicates, fetched 2026-11-24. Prices and hours are free text, and most listings are undated or were last edited before 2022. | Seed list of visitable venues with coordinates and descriptions. Its prices are leads for the curated checking pass and are never quoted. |
-| Curated venue and discount files | Hand-maintained | To be written | Museums, gardens, and similar venues, and all discount rules |
+| Curated venue and discount files | Hand-maintained | 70 venues and 169 discount rules, checked on 2026-11-30, see section 3 | Museums, gardens, and similar venues, and all discount rules |
 
 The proposal says "NYC Open Data".
 The permitted-events dataset still fits that wording, and the Parks feed is the working replacement for the stale Parks dataset.
@@ -77,7 +77,12 @@ The permitted-events dataset still fits that wording, and the Parks feed is the 
 - The feed marks a cancellation only in the title, which starts with "CANCELED:".
   Those events are dropped, 30 in the 2026-11-24 snapshot, 17 of them in Manhattan and Brooklyn.
 - Events tagged "Virtual/Online Events" are dropped, because there is nowhere to go.
-- The site's terms for using this feed have not been read yet.
+- Terms, read on 2026-12-01: NYC Parks publishes the feed on its developer data page, nycgovparks.org/bigapps, as "NYC Parks Public Events - Upcoming 14 Days", with an RSS and a JSON version and a data dictionary.
+  That page carries no license of its own and links the NYC.gov Terms of Use.
+  Those terms ask for lawful use that does not disrupt the City's servers, say the content is the City's property with all rights reserved, and say that permission to reuse City material is requested from the agency.
+  They do not forbid reading a published feed.
+  What this project does: fetch it at most every 12 hours, keep each event's `source_url` so the plan links back to the Parks page, credit NYC Parks wherever an event is shown, and keep the snapshot only to rebuild the store.
+  The snapshot in the submitted zip is a copy of City content; if that matters for grading, ship the zip without `data/snapshots/nyc_parks` and rebuild from the live feed.
 
 ### 2.3 Niche sources (Decided as optional)
 
@@ -127,6 +132,11 @@ Venues whose admission page did not state the price or a free entry (the Morgan,
 `venues.csv` holds the weekly hours, the dates those hours are valid for, date exceptions such as holidays, the price basis, any mandatory fee, and a short `price_check_text` that the live check looks for on the page.
 Student and senior prices are discount rules with a `requires_flag`, so they apply only to a user who says they hold that status.
 A free or pay-what-you-wish program that needs a reservation has `needs_advance_step` set, so it stays a potential saving.
+
+**Extended on 2026-11-30:** 70 venues and 169 discount rules, each checked on the venue's or organizer's own page, listed in [data/README.md](../data/README.md#curated-venues).
+Seasonal entries, such as the December markets, Lightscape, and the Brooklyn menorah lighting, use `hours_valid_from` and `hours_valid_to` so they are open only on their dates.
+A price that changes by date, such as Wollman Rink's Peak and Off-Peak days, is the highest price as the list price plus one fixed-price rule per date.
+43 venues have a `price_check_text`; the rest are free places or show prices in a form the live check cannot read.
 
 Programs to cover, from the proposal: IDNYC, Culture Pass, student and resident programs, and museum free hours.
 
@@ -273,3 +283,5 @@ Set `PLANNER_LIVE_LOOKUP=0` to plan from the store only, for example in a demo w
 5. Extend the venue list and the discount rules beyond the first 7 venues, with a source and a verified date on every row.
 6. Choose the travel time method and measure its error.
 7. Decide which niche sources, if any, are in.
+
+Status on 2026-12-01: point 1 is waiting on the key; point 2 is done, see 2.2; point 5 is done, see section 3.

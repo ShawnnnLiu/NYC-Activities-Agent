@@ -133,4 +133,4 @@ Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row
   Any description shown to users must credit Wikivoyage and link to `source_url`.
 - The neighborhood names and aliases come from Wikipedia's lists of community boards and, for a few landmark short names, the landmark's own article, under CC BY-SA 4.0, with the exact revision in each row's `source_url`.
 - The permitted events dataset and the community district boundaries come from NYC Open Data, under the city's terms of use.
-- The terms for the NYC Parks events feed have not been read yet, which is an open point in [docs/06](../docs/06-data-pipeline.md#9-open-points-for-the-data-owner).
+- The NYC Parks events feed is published on the agency's developer data page under the NYC.gov Terms of Use, read on 2026-12-01. Each event keeps its Parks `source_url`, and NYC Parks should be credited wherever its events are shown. See [docs/06](../docs/06-data-pipeline.md#22-notes-per-source).
