@@ -75,7 +75,7 @@ The 2026-11-24 build holds 259 events and 313 venues.
 | 67 | Permitted events, placed by their community board |
 | 64 | Events longer than 3 hours, loaded as drop-in events, mostly farmers markets |
 | 313 | Wikivoyage venues, all with `visitable` set to 0. 22 have no coordinates and are skipped. |
-| 50 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, the dates those hours hold, and any date exceptions, with 106 discount rules. See "Curated venues" below. |
+| 64 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, the dates those hours hold, and any date exceptions, with 118 discount rules. See "Curated venues" below. |
 | 13 | Events whose own listing says they are free. Every other event's price is unknown. |
 
 `search_events` returns events and the curated venues open on the date.
@@ -86,7 +86,7 @@ After Dec 8 the Parks feed has not published yet, so those dates have almost not
 
 Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row's `source_url`.
 
-- 50 venues: museums, gardens, zoos, parks, and landmarks in Manhattan and Brooklyn, plus 4 seasonal entries.
+- 64 venues: museums, historic houses, gardens, zoos, parks, landmarks, and ferries in Manhattan and Brooklyn, plus 4 seasonal entries.
 - Seasonal entries use `hours_valid_from` and `hours_valid_to` so they are open only on their dates:
   - The Rink at Bryant Park, through 2027-02-28, open to midnight through 2027-01-03 as date exceptions.
   - The Bryant Park Holiday Shops, through 2027-01-03. The end date is from 6sqft's opening report; the hours are from bryantpark.org.
@@ -94,12 +94,12 @@ Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row
   - The Holiday Nostalgia Train, Sundays from 2026-12-06 to 2026-12-27. The schedule is from 6sqft's report of the Transit Museum's announcement, because the museum's page could not be read. Its price is the subway fare, left unknown.
 - Weekly hours hold from 2026-11-30 to 2027-01-31 unless the row says otherwise, such as the High Line's winter hours through March.
 - Holiday closures are recorded only where a page showed them, such as the NYPL Schwarzman Building on Dec 4 and 6. Other venues may close on Dec 25 and Jan 1 without a row saying so.
-- `price_check_text` is filled only where the page's exact wording was seen. 38 venues have none yet, so the live price check skips them and their prices go stale after 14 days.
+- `price_check_text` is filled only where the page's exact wording was seen. 21 venues have none yet, so the live price check skips them and their prices go stale after 14 days. Most are free parks, national memorials, and seasonal entries; AMNH lists the New York State resident price first, so a check text would match the wrong price, and MoMath and the Museum of Broadway write prices in forms the check cannot read.
 - A pay-what-you-wish rule has a `value` only when the venue publishes a minimum.
 - Monthly programs such as Second Sundays have one row per date, with `valid_from` and `valid_to` set to that date.
 - The `senior` flag has no age, so a venue's own age limit is kept in the rule's note. MOCA counts seniors as over 55.
 - Not modeled: discounts for students of named schools, and free or reduced entry for children, educators, military, and veterans, because the flags have no such groups. Where a venue offers it, its summary says so.
-- Left out: the Morris-Jumel Mansion while it is temporarily closed, and Lightscape at Brooklyn Botanic Garden until its nightly times and prices are checked.
+- Left out: the Morris-Jumel Mansion while it is temporarily closed, Wollman Rink until its 2026-27 price tiers are checked on its own page, and Lightscape at Brooklyn Botanic Garden until its nightly times and prices are checked.
 
 ## Embeddings
 

@@ -55,7 +55,7 @@ brooklyn-museum,pay_what_you_can,Pay what you can at the Admissions Desk,,pay_wh
 brooklyn-museum,student,Students 20 and over with ID,student,fixed,1400,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,
 brooklyn-museum,senior,Adults 65 and over,senior,fixed,1400,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,
 brooklyn-botanic-garden,culture_pass,Free with a library Culture Pass,library_card,free,,,,,,,1,Reserve a Brooklyn Botanic Garden pass at culturepass.nyc with your NYC library card before the visit.,https://bbg.org/visit/hours,2026-11-30,
-transit-museum,senior,Seniors 62 and over,senior,fixed,500,,,,,,0,,https://www.nytransitmuseum.org/visit,2026-11-30,
+transit-museum,senior,Seniors 62 and over,senior,fixed,1000,,,,,,0,,https://www.nytransitmuseum.org/visit,2026-11-30,
 mad,pay_what_you_wish,Pay what you wish on the first Wednesday evening,,pay_what_you_wish,,wed,17:00,20:00,2026-12-02,2026-12-02,0,,https://www.madmuseum.org/visit,2026-11-30,First Wednesday of the month. Tickets only in person.
 mad,pay_what_you_wish,Pay what you wish on the first Wednesday evening,,pay_what_you_wish,,wed,17:00,20:00,2027-01-06,2027-01-06,0,,https://www.madmuseum.org/visit,2026-11-30,First Wednesday of the month. Tickets only in person.
 mad,student,Students,student,fixed,1400,,,,,,0,,https://www.madmuseum.org/visit,2026-11-30,
@@ -78,9 +78,9 @@ ny-historical,student,Students,student,fixed,1300,,,,,,0,,https://www.nyhistory.
 ny-historical,senior,"Seniors, educators, and active military",senior,fixed,1900,,,,,,0,,https://www.nyhistory.org/visit,2026-11-30,
 momath,student,Full-time students with ID,student,fixed,2200,,,,,,0,,https://momath.org/visit,2026-11-30,Advance purchase price.
 momath,senior,Seniors 60 and over with ID,senior,fixed,2200,,,,,,0,,https://momath.org/visit,2026-11-30,Advance purchase price.
-mjh,free_hours,Free admission on Thursday evenings,,free,,thu,16:00,20:00,,,1,Reserve a free ticket on the museum's ticketing calendar: pick a Thursday and the 4 pm time slot.,https://mjhnyc.org/visit,2026-11-30,
-mjh,student,Students with school ID,student,fixed,1200,,,,,,0,,https://mjhnyc.org/visit,2026-11-30,
-mjh,senior,Seniors,senior,fixed,1200,,,,,,0,,https://mjhnyc.org/visit,2026-11-30,
+mjh,free_hours,Free admission on Thursday evenings,,free,,thu,16:00,20:00,,,1,Reserve a free ticket on the museum's ticketing calendar: pick a Thursday and the 4 pm time slot.,https://mjhnyc.org/visitor-information/,2026-11-30,
+mjh,student,Students with school ID,student,fixed,1200,,,,,,0,,https://mjhnyc.org/visitor-information/,2026-11-30,
+mjh,senior,Seniors,senior,fixed,1200,,,,,,0,,https://mjhnyc.org/visitor-information/,2026-11-30,
 brooklyn-childrens-museum,free_hours,Free Community Access Thursdays,,free,,thu,14:00,17:00,,,1,Get a free Community Access Thursday ticket on the museum website.,https://www.brooklynkids.org/faq/,2026-11-30,
 brooklyn-childrens-museum,idnyc,Free general admission for one IDNYC cardholder age 18 and over,idnyc,free,,,,,,,1,Sign up for the free IDNYC membership with the museum before the visit.,https://www.brooklynkids.org/faq/,2026-11-30,
 prospect-park-zoo,senior,Seniors 65 and over,senior,fixed,895,,,,,,0,,https://prospectparkzoo.com/tickets,2026-11-30,
@@ -105,3 +105,15 @@ fraunces-tavern,student,Students with valid ID,student,fixed,500,,,,,,0,,https:/
 city-reliquary,resident,NYC residents with valid ID,nyc_resident,fixed,800,,,,,,0,,https://www.cityreliquary.org/?p=476,2026-11-30,
 city-reliquary,student,College students and educators with ID,student,fixed,500,,,,,,0,,https://www.cityreliquary.org/?p=476,2026-11-30,
 city-reliquary,senior,Seniors 65 and over,senior,fixed,500,,,,,,0,,https://www.cityreliquary.org/?p=476,2026-11-30,
+merchants-house,senior,Seniors over 65,senior,fixed,1050,,,,,,0,,https://merchantshouse.org/visit/,2026-11-30,
+merchants-house,student,Students with ID,student,fixed,1050,,,,,,0,,https://merchantshouse.org/visit/,2026-11-30,
+new-museum,senior,Seniors 65 and over,senior,fixed,2400,,,,,,0,,https://www.newmuseum.org/visit/,2026-11-30,
+new-museum,student,Students,student,fixed,1900,,,,,,0,,https://www.newmuseum.org/visit/,2026-11-30,
+new-museum,pay_what_you_wish,Pay what you wish on Thursday evenings,,pay_what_you_wish,,thu,19:00,21:00,,,1,Reserve pay-what-you-wish tickets online in advance at newmuseum.org.,https://www.newmuseum.org/visit/,2026-11-30,No minimum is published.
+new-museum,family_day,Free Family Day,,free,,sun,11:00,15:00,2026-12-06,2026-12-06,1,Register for Family Day on newmuseum.org.,https://www.newmuseum.org/learn/for-families/,2026-11-30,First Sunday of the month.
+new-museum,family_day,Free Family Day,,free,,sun,11:00,15:00,2027-01-03,2027-01-03,1,Register for Family Day on newmuseum.org.,https://www.newmuseum.org/learn/for-families/,2026-11-30,First Sunday of the month.
+governors-island,senior,Free ferry for adults 65 and over,senior,free,,,,,,,0,,https://www.govisland.com/blog/trust-for-governors-island-announces-2026-season,2026-11-30,
+governors-island,idnyc,Free ferry for IDNYC holders,idnyc,free,,,,,,,0,,https://www.govisland.com/blog/trust-for-governors-island-announces-2026-season,2026-11-30,
+governors-island,weekend_mornings,Free ferry on weekend mornings,,free,,"sat,sun",07:00,11:00,,,0,,https://www.govisland.com/blog/trust-for-governors-island-announces-2026-season,2026-11-30,Ferries before 11 am on Saturdays and Sundays are free for all.
+museum-of-broadway,student,"Students, Monday to Thursday",student,fixed,2900,"mon,tue,wed,thu",,,,,0,,https://www.themuseumofbroadway.com/plan-your-visit,2026-11-30,Before the service fee and sales tax.
+museum-of-broadway,senior,"Seniors 65 and over, Monday to Thursday",senior,fixed,3200,"mon,tue,wed,thu",,,,,0,,https://www.themuseumofbroadway.com/plan-your-visit,2026-11-30,Before the service fee and sales tax.
