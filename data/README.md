@@ -75,7 +75,7 @@ The 2026-11-24 build holds 259 events and 313 venues.
 | 67 | Permitted events, placed by their community board |
 | 64 | Events longer than 3 hours, loaded as drop-in events, mostly farmers markets |
 | 313 | Wikivoyage venues, all with `visitable` set to 0. 22 have no coordinates and are skipped. |
-| 70 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, the dates those hours hold, and any date exceptions, with 215 discount rules. See "Curated venues" below. |
+| 71 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, the dates those hours hold, and any date exceptions, with 218 discount rules. See "Curated venues" below. |
 | 13 | Events whose own listing says they are free. Every other event's price is unknown. |
 
 `search_events` returns events and the curated venues open on the date.
@@ -86,7 +86,7 @@ After Dec 8 the Parks feed has not published yet, so those dates have almost not
 
 Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row's `source_url`.
 
-- 70 venues: museums, historic houses, gardens, zoos, parks, landmarks, ferries, and rinks in Manhattan and Brooklyn, plus 10 seasonal entries.
+- 71 venues: museums, historic houses, gardens, zoos, parks, landmarks, ferries, and rinks in Manhattan and Brooklyn, plus 10 seasonal entries.
 - Seasonal entries use `hours_valid_from` and `hours_valid_to` so they are open only on their dates:
   - The Rink at Bryant Park, through 2027-02-28, open to midnight through 2027-01-03 as date exceptions. Its price is the cheapest skate rental, $18.72 with fees; skating with your own skates is free and shows as a potential saving.
   - The Bryant Park Holiday Shops, through 2027-01-03, with the dates and hours on Urbanspace's market page.
@@ -101,6 +101,7 @@ Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row
 - Monthly programs are dated through February: Whitney free Second Sunday (Feb 14), Jewish Museum free Third Thursday evening (Feb 18), MAD pay what you wish on the first Wednesday (Feb 3), New Museum Family Day (Feb 7), and Poster House third Sundays through March.
 - Wollman Rink's day types come from its 2026-27 calendar through the last Off-Peak day, March 13. Its Community Days (Jan 18, Feb 15, Mar 14 to 16) are free only for named groups that the flags do not cover, so those days keep the Prime price.
 - Not added yet, because their 2027 dates are not announced on an official page: Central Park Winter Jam, the Chinatown Lunar New Year Firecracker Ceremony and Parade (Lunar New Year is Feb 6, 2027), and Brooklyn Museum First Saturdays.
+- The 9/11 Memorial and the 9/11 Memorial Museum are separate venues: the outdoor Memorial is free and open 8 am to 8 pm every day, and the Museum is priced at its highest adult ticket, $36, since tickets run $24 to $36 by date and time. Its free Monday evenings (5:30 to 7 pm) and New York First Sundays (4 to 7 pm, for people who live, work, or study in New York) are potential savings, because both need a ticket from the museum website (`911memorial.org/visit`, `911memorial.org/faq/general`).
 - Holiday hours were rechecked on 2026-12-01 for the indoor venues most likely to close, from each venue's own pages:
   - AMNH: closed Dec 25, open to 8 pm on Dec 5, Dec 19, and Jan 2, and 9 am to 8 pm on Dec 26 to 30 (`amnh.org/plan-your-visit/holiday-visit-tips`).
   - The Morgan: closes at 4 pm on Dec 24, closed Dec 25 and Jan 1 (`themorgan.org/visit`).

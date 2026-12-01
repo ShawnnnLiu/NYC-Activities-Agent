@@ -264,6 +264,17 @@ def test_weekly_hours_and_day_prices_reach_february(loaded):
     assert "free_day" in [r["program"] for r in rules_on(loaded, "whitney", datetime.date(2027, 2, 14))]
 
 
+def test_the_911_memorial_is_free_and_the_museum_is_priced_with_its_free_times(loaded):
+    tuesday = datetime.date(2026, 12, 8)
+    assert {"911-memorial", "911-museum"} <= set(open_slugs(loaded, tuesday))
+    memorial = rink_price(loaded, "911-memorial", tuesday)
+    museum = rink_price(loaded, "911-museum", tuesday)
+    assert memorial.final_cents == 0
+    assert museum.final_cents == 3600
+    assert "ny_first_sunday" in [r["program"] for r in rules_on(loaded, "911-museum", datetime.date(2026, 12, 6))]
+    assert "free_hours" in [r["program"] for r in rules_on(loaded, "911-museum", datetime.date(2026, 12, 7))]
+
+
 def rink_price(connection, slug, plan_date):
     venue_id = connection.execute("SELECT id FROM venues WHERE source_id = ?", (slug,)).fetchone()["id"]
     return price_items.venue_price(connection, venue_id, plan_date, [], 1, 600, datetime.date(2026, 12, 1))
