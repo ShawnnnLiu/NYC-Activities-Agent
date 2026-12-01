@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronDown, Footprints, LocateFixed, MapPin, TrainFront, Wallet } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { eligibilityLabels, type Budget, type Constraints, type Day, type Leg, type Plan, type SlotOption, type SwapRequest } from "@/lib/api";
 import { formatDate, money, time } from "@/lib/format";
 import { confirmedSavings, priceLabel } from "@/lib/pricing";
@@ -32,12 +32,12 @@ function BudgetDetails({ budget, savings }: { budget: Budget; savings: number })
     <div className="budget-details">
       <div className="budget-heading">
         <div className="budget-total">
-          <strong>{money(budget.total_cents)}</strong>
+          <strong className="plan-value" key={budget.total_cents}>{money(budget.total_cents)}</strong>
           <span>{limit !== null ? ` of ${money(limit)} planned` : " planned"}</span>
         </div>
         {remaining !== null && (
           <div className={`budget-balance${remaining < 0 ? " budget-balance--over" : ""}`}>
-            <strong>{money(Math.abs(remaining))}</strong>
+            <strong className="plan-value" key={remaining}>{money(Math.abs(remaining))}</strong>
             <span>{remainingLabel}</span>
           </div>
         )}
@@ -173,36 +173,68 @@ function alternativeDelta({ price_cents: admission, fare_cents: fares, travel_mi
 function Alternatives({ current, options, disabled, onSelect }: {
   current: SlotOption; options: SlotOption[]; disabled: boolean; onSelect: (candidate: string) => void;
 }) {
-  if (!options.length) return null;
   return (
-    <details className="stop-alternatives">
-      <summary aria-label={`Alternatives for ${current.title}`}>
-        Alternatives <ChevronDown size={14} aria-hidden="true" />
-      </summary>
-      <ul>
-        {options.map((option) => {
-          const timing = option.start_min !== null && option.end_min !== null
-            ? `${time(option.start_min)}–${time(option.end_min)}` : null;
-          return (
-            <li key={option.candidate_id} className="alternative">
-              <div className="alternative-copy">
-                <strong>{option.title}</strong>
-                <p>{[timing, priceLabel(option.price)].filter(Boolean).join(" · ")}<ParksCredit option={option} /></p>
-                {option.delta && <p>{alternativeDelta(option.delta)}</p>}
-              </div>
-              {option.swap_safe ? (
-                <Button variant="outline" size="sm" disabled={disabled}
-                  aria-label={`Swap ${current.title} for ${option.title}`}
-                  onClick={(event) => {
-                    event.currentTarget.closest("details")?.querySelector("summary")?.focus({ preventScroll: true });
-                    onSelect(option.candidate_id);
-                  }}>Swap</Button>
-              ) : <span className="alternative-unavailable">{blockedReason(option)}</span>}
-            </li>
-          );
-        })}
-      </ul>
-    </details>
+    <ul className="stop-alternatives">
+      {options.map((option) => {
+        const timing = option.start_min !== null && option.end_min !== null
+          ? `${time(option.start_min)}–${time(option.end_min)}` : null;
+        return (
+          <li key={option.candidate_id} className="alternative">
+            <div className="alternative-copy">
+              <strong>{option.title}</strong>
+              <p>{[timing, priceLabel(option.price)].filter(Boolean).join(" · ")}<ParksCredit option={option} /></p>
+              {option.delta && <p>{alternativeDelta(option.delta)}</p>}
+            </div>
+            {option.swap_safe ? (
+              <Button variant="outline" size="sm" disabled={disabled}
+                aria-label={`Swap ${current.title} for ${option.title}`}
+                onClick={() => onSelect(option.candidate_id)}>Swap</Button>
+            ) : <span className="alternative-unavailable">{blockedReason(option)}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type ActivityPanel = "pricing" | "alternatives";
+
+function ActivityDisclosures({ current, options, swapDisabled, onSelect }: {
+  current: SlotOption; options: SlotOption[]; swapDisabled: boolean; onSelect: (candidate: string) => void;
+}) {
+  const panelId = useId();
+  const alternativesButton = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState<{ candidate: string; panel: ActivityPanel } | null>(null);
+  const active = expanded?.candidate === current.candidate_id && (expanded.panel === "pricing" || options.length > 0)
+    ? expanded.panel : null;
+  const alternativeLabel = `Alternatives (${options.length})`;
+
+  function toggle(panel: ActivityPanel) {
+    setExpanded(active === panel ? null : { candidate: current.candidate_id, panel });
+  }
+
+  return (
+    <div className="stop-actions">
+      <div className="stop-action-controls">
+        <button type="button" id={`${panelId}-pricing`} aria-label={`Pricing for ${current.title}`}
+          aria-controls={panelId} aria-expanded={active === "pricing"} onClick={() => toggle("pricing")}>
+          Pricing <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {options.length > 0 && <button type="button" ref={alternativesButton} id={`${panelId}-alternatives`}
+          aria-label={`${alternativeLabel} for ${current.title}`}
+          aria-controls={panelId} aria-expanded={active === "alternatives"} onClick={() => toggle("alternatives")}>
+          {alternativeLabel} <ChevronDown size={14} aria-hidden="true" />
+        </button>}
+      </div>
+      <div id={panelId} hidden={!active} role="region" aria-labelledby={active ? `${panelId}-${active}` : undefined}>
+        {active === "pricing" && <ActivityPricing option={current} />}
+        {active === "alternatives" && <Alternatives current={current} options={options} disabled={swapDisabled}
+          onSelect={(candidate) => {
+            alternativesButton.current?.focus({ preventScroll: true });
+            onSelect(candidate);
+          }} />}
+      </div>
+    </div>
   );
 }
 
@@ -233,21 +265,18 @@ function DayPlan({ day, showDate, swapDisabled, onSelect }: {
               <article className="stop">
                 <span className="stop-marker" aria-hidden="true" />
                 <div className="stop-time">
-                  {selected.start_min !== null && <span>{time(selected.start_min)}</span>}
-                  {selected.end_min !== null && <small>to {time(selected.end_min)}</small>}
+                  {selected.start_min !== null && <span className="plan-value" key={`start-${selected.start_min}`}>{time(selected.start_min)}</span>}
+                  {selected.end_min !== null && <small className="plan-value" key={`end-${selected.end_min}`}>to {time(selected.end_min)}</small>}
                 </div>
-                <div className="stop-content"><h4>{selected.title}</h4>
+                <div className="stop-content"><h4 className="plan-value" key={selected.candidate_id}>{selected.title}</h4>
                   <p>{selected.neighborhood}<ParksCredit option={selected} /></p>
                 </div>
                 <span className={`stop-price${selected.price.planning_cents === 0 && selected.price.status === "verified" ? " stop-price--free" : ""}`}>
                   {priceLabel(selected.price)}
                 </span>
               </article>
-              <div className="stop-actions">
-                <ActivityPricing key={selected.candidate_id} option={selected} />
-                <Alternatives current={selected} options={slot.options.filter((option) => option.candidate_id !== slot.selected)}
-                  disabled={swapDisabled} onSelect={(candidate) => onSelect(day.date, slot.slot_id, candidate)} />
-              </div>
+              <ActivityDisclosures current={selected} options={slot.options.filter((option) => option.candidate_id !== slot.selected)}
+                swapDisabled={swapDisabled} onSelect={(candidate) => onSelect(day.date, slot.slot_id, candidate)} />
             </li>
           );
         })}
@@ -281,6 +310,7 @@ export function ItineraryWindow({ plan, constraints, preferences, swapDisabled, 
   return (
     <Window title="Itinerary" icon={MapPin} className="itinerary-window">
       <div role="status" className="swap-feedback">
+        {swapHold && <strong className="previous-plan">Previous itinerary · awaiting revision</strong>}
         {swapping ? "Checking this swap…" : feedback?.error ? null : swapHold ?? feedback?.text}
       </div>
       {feedback?.error && <div ref={swapAlert} role="alert" className="swap-feedback error-message">{feedback.text}</div>}
@@ -299,7 +329,9 @@ export function ItineraryWindow({ plan, constraints, preferences, swapDisabled, 
                 ))}
               </TabsList>
               {plan.days.map((day) => (
-                <TabsContent value={day.date} key={day.date}><DayPlan day={day} {...dayActions} /></TabsContent>
+                <TabsContent value={day.date} key={day.date} forceMount hidden={day.date !== selected}>
+                  <DayPlan day={day} {...dayActions} />
+                </TabsContent>
               ))}
             </Tabs>}
           </>

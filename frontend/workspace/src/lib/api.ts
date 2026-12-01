@@ -145,10 +145,12 @@ export type Outcome = "valid_plan" | "partial_plan" | "clarify" | "answer" | "re
 
 export interface StepEvent {
   seq: number;
-  kind: "guardrail" | "model" | "tool" | "code" | "memory";
-  tool: string | null;
+  kind: string;
+  tool?: string | null;
   label: string;
-  status: "ok" | "retry" | "fallback" | "failed" | "skipped";
+  status: string;
+  detail?: Record<string, unknown> | null;
+  duration_ms?: number | null;
 }
 
 export interface Turn {

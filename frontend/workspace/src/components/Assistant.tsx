@@ -1,7 +1,9 @@
-import { Activity, ChevronDown, MessageCircle, Send } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import type { Turn } from "@/lib/api";
+import { ChevronDown, MessageCircle, Send } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import type { SessionState, Turn } from "@/lib/api";
 import { MAX_MESSAGE_LENGTH } from "@/lib/presets";
+import { ExecutionDetails } from "./ExecutionDetails";
+import { TripDetails } from "./TripDetails";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/input";
 import { Window } from "./Window";
@@ -34,7 +36,7 @@ function TranscriptTurn({ turn, firstRequest }: { turn: Turn; firstRequest: bool
   const agent = turn.role === "agent";
   const collapsible = firstRequest && turn.text.length > 185;
   return (
-    <article className={`turn turn--${turn.role}`} tabIndex={firstRequest && !collapsible ? -1 : undefined}>
+    <article className={`turn turn--${turn.role}`}>
       <p className="turn-role">{agent ? "Assistant" : "You"}</p>
       {collapsible ? (
         <details className="turn-request">
@@ -50,28 +52,17 @@ function TranscriptTurn({ turn, firstRequest }: { turn: Turn; firstRequest: bool
         "Tap any choice in the panel to switch it.",
         "When available, activity alternatives are listed under each stop in the itinerary.",
       ) : turn.text}</div>}
-      {agent && turn.events.length > 0 && (
-        <details className="turn-steps">
-          <summary><Activity size={14} aria-hidden="true" /> {turn.events.length} execution {turn.events.length === 1 ? "step" : "steps"}</summary>
-          <ol>
-            {turn.events.map((event) => (
-              <li key={event.seq}>
-                <span>{event.label}</span>
-                {event.status !== "ok" && <small> · {event.status}</small>}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
+      {agent && turn.events.length > 0 && <ExecutionDetails events={turn.events} />}
     </article>
   );
 }
 
 export function Assistant({
-  started, pending, restoring, swapping, turns, description, composer, setDescription, setComposer,
-  onSend, error, onRestore,
+  started, starting, pending, restoring, swapping, turns, description, composer, setDescription, setComposer,
+  onSend, error, onRestore, trip,
 }: {
   started: boolean;
+  starting: boolean;
   pending: boolean;
   restoring: boolean;
   swapping: boolean;
@@ -83,17 +74,21 @@ export function Assistant({
   onSend: () => void;
   error: string | null;
   onRestore?: () => void;
+  trip: SessionState | null;
 }) {
   const transcript = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const tripDetailsId = useId();
 
   useLayoutEffect(() => {
     if (!started) {
       followLatest.current = true;
       setAwayFromLatest(false);
+      setDetailsOpen(false);
       return;
     }
     const field = composerInput.current;
@@ -129,18 +124,6 @@ export function Assistant({
     if (log) log.scrollTop = log.scrollHeight;
   }
 
-  function showRequest() {
-    const log = transcript.current;
-    const first = log?.querySelector<HTMLElement>(".turn--user");
-    if (!log || !first) return;
-    const details = first.querySelector("details");
-    if (details) details.open = true;
-    const target = details?.querySelector("summary") ?? first;
-    log.scrollTop += first.getBoundingClientRect().top - log.getBoundingClientRect().top - 10;
-    updateScrollPosition();
-    target.focus({ preventScroll: true });
-  }
-
   function addIdea(text: string) {
     const current = description.trim();
     if (!current.includes(text)) {
@@ -158,11 +141,14 @@ export function Assistant({
 
   return (
     <Window title="Assistant" icon={MessageCircle} className="assistant-window"
-      action={started && turns[0]?.role === "user" && (
-        <Button variant="outline" size="sm" onClick={showRequest}>Trip request</Button>
+      action={started && (
+        <Button variant="outline" size="sm" aria-expanded={detailsOpen} aria-controls={tripDetailsId}
+          onClick={() => setDetailsOpen((open) => !open)}>Trip context</Button>
       )}>
       {started ? (
         <>
+          <TripDetails id={tripDetailsId} open={detailsOpen} constraints={trip?.constraints ?? null}
+            preferences={trip?.preferences ?? []} request={turns[0]?.role === "user" ? turns[0].text : undefined} />
           <div className="panel-scroll transcript" ref={transcript} role="log" aria-label="Conversation"
             onScroll={updateScrollPosition}>
             {restoring && <p className="quiet-status">Restoring your itinerary…</p>}
@@ -172,7 +158,10 @@ export function Assistant({
             {turns.map((turn, index) => <TranscriptTurn key={turn.id} turn={turn}
               firstRequest={index === 0 && turn.role === "user"} />)}
             {pending && (
-              <p className="pending-turn" role="status"><span aria-hidden="true" /> Planning…</p>
+              <p className="pending-turn" role="status">
+                <span className="pending-dots" aria-hidden="true"><i /><i /><i /></span>
+                {starting ? "Planning your trip…" : "Working on your message…"}
+              </p>
             )}
           </div>
           <form className="composer" onSubmit={submit}>

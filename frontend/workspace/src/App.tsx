@@ -42,6 +42,7 @@ export function App() {
   const [description, setDescription] = useState("");
   const [composer, setComposer] = useState("");
   const [starting, setStarting] = useState(false);
+  const [enteredFromSetup, setEnteredFromSetup] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [swapping, setSwapping] = useState(false);
@@ -182,6 +183,7 @@ export function App() {
     try {
       const session = await createSession();
       rememberSession(session.session_id);
+      setEnteredFromSetup(true);
       setSessionId(session.session_id);
       await send(session.session_id, text);
     } catch (reason) {
@@ -195,6 +197,7 @@ export function App() {
     rememberSession(null);
     setRestoreId(null);
     setSessionId(null);
+    setEnteredFromSetup(false);
     setState(null);
     setTurns([]);
     setPresets(initialPresets);
@@ -221,8 +224,8 @@ export function App() {
           </Button>
         )}
       </header>
-      <main className={`workspace workspace--${workspaceMode}`}>
-        <Assistant started={started} pending={starting || pending} restoring={restoring} swapping={swapping} turns={turns}
+      <main className={`workspace workspace--${workspaceMode}${enteredFromSetup ? " workspace--from-setup" : ""}`}>
+        <Assistant started={started} starting={starting} pending={starting || pending} restoring={restoring} swapping={swapping} turns={turns} trip={state}
           description={description} composer={composer} setDescription={setDescription} setComposer={setComposer}
           error={started ? error : null} onRestore={restoreId && error ? retryRestore : undefined}
           onSend={() => {
