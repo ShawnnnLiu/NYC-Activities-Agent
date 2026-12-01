@@ -75,7 +75,7 @@ The 2026-11-24 build holds 259 events and 313 venues.
 | 67 | Permitted events, placed by their community board |
 | 64 | Events longer than 3 hours, loaded as drop-in events, mostly farmers markets |
 | 313 | Wikivoyage venues, all with `visitable` set to 0. 22 have no coordinates and are skipped. |
-| 70 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, the dates those hours hold, and any date exceptions, with 171 discount rules. See "Curated venues" below. |
+| 70 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, the dates those hours hold, and any date exceptions, with 215 discount rules. See "Curated venues" below. |
 | 13 | Events whose own listing says they are free. Every other event's price is unknown. |
 
 `search_events` returns events and the curated venues open on the date.
@@ -97,7 +97,10 @@ Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row
   - Brooklyn's Largest Menorah lighting at Grand Army Plaza, each night of Chanukah from 2026-12-04 to 12-11, at the times Chabad of Park Slope lists. The Manhattan menorah is left out until its 2026 times are published.
   - Wollman Rink, whose price depends on the day: Prime is the list price, and Peak and Off-Peak are one rule per date through January 2027, from the rink's calendar. Every price includes the $12 skate rental, and own skates are a $12 potential saving. WRAP tickets for IDNYC and New York Public Library cardholders are $16 with skates.
 - Where most visitors must rent equipment, such as skates, the price counts the cheapest rental, and bringing your own is a potential saving rather than the default, so a plan never shows a rink as free when skating there costs money.
-- Weekly hours hold from 2026-11-30 to 2027-01-31 unless the row says otherwise, such as the High Line's winter hours through March.
+- Weekly hours hold from 2026-11-30 to 2027-02-28 unless the row says otherwise, such as the High Line's winter hours through March and Wollman Rink's season to 2027-03-16. The pages checked on 2026-11-30 gave no end date for these hours, so February assumes they do not change; Monday holidays (Jan 18 and Feb 15) were not rechecked. Brooklyn Botanic Garden stays valid only through Dec 31, because its January and February hours for 2027 are not published yet.
+- Monthly programs are dated through February: Whitney free Second Sunday (Feb 14), Jewish Museum free Third Thursday evening (Feb 18), MAD pay what you wish on the first Wednesday (Feb 3), New Museum Family Day (Feb 7), and Poster House third Sundays through March.
+- Wollman Rink's day types come from its 2026-27 calendar through the last Off-Peak day, March 13. Its Community Days (Jan 18, Feb 15, Mar 14 to 16) are free only for named groups that the flags do not cover, so those days keep the Prime price.
+- Not added yet, because their 2027 dates are not announced on an official page: Central Park Winter Jam, the Chinatown Lunar New Year Firecracker Ceremony and Parade (Lunar New Year is Feb 6, 2027), and Brooklyn Museum First Saturdays.
 - Holiday hours were rechecked on 2026-12-01 for the indoor venues most likely to close, from each venue's own pages:
   - AMNH: closed Dec 25, open to 8 pm on Dec 5, Dec 19, and Jan 2, and 9 am to 8 pm on Dec 26 to 30 (`amnh.org/plan-your-visit/holiday-visit-tips`).
   - The Morgan: closes at 4 pm on Dec 24, closed Dec 25 and Jan 1 (`themorgan.org/visit`).

@@ -31,7 +31,7 @@ That depends on the curated venues and discount rules more than on the event fee
 | NYC Parks events feed, `nycgovparks.org/xml/events_300_rss.json` | Public JSON feed, no key | Live. It returned 499 events dated 2026-11-23 to 2026-12-07. | Free tours, art, nature, history, and fitness events in parks |
 | NYC Parks Events Listing on Open Data, dataset `fudw-fgrp` | Open data | **Stale. Do not use.** Last updated in August 2021, and its newest event is dated 2019-12-28. | None. The Parks feed above replaces it. |
 | Wikivoyage district articles for Manhattan and Brooklyn | MediaWiki API, no key | Live. 335 "see" and "do" listings after removing duplicates, fetched 2026-11-24. Prices and hours are free text, and most listings are undated or were last edited before 2022. | Seed list of visitable venues with coordinates and descriptions. Its prices are leads for the curated checking pass and are never quoted. |
-| Curated venue and discount files | Hand-maintained | 70 venues and 171 discount rules, checked on 2026-11-30 and 2026-12-01, see section 3 | Museums, gardens, and similar venues, and all discount rules |
+| Curated venue and discount files | Hand-maintained | 70 venues and 215 discount rules, checked on 2026-11-30 and 2026-12-01, see section 3 | Museums, gardens, and similar venues, and all discount rules |
 
 The proposal says "NYC Open Data".
 The permitted-events dataset still fits that wording, and the Parks feed is the working replacement for the stale Parks dataset.
@@ -133,7 +133,7 @@ Venues whose admission page did not state the price or a free entry (the Morgan,
 Student and senior prices are discount rules with a `requires_flag`, so they apply only to a user who says they hold that status.
 A free or pay-what-you-wish program that needs a reservation has `needs_advance_step` set, so it stays a potential saving.
 
-**Extended on 2026-11-30:** 70 venues and 171 discount rules, each checked on the venue's or organizer's own page, listed in [data/README.md](../data/README.md#curated-venues).
+**Extended on 2026-11-30:** 70 venues and 215 discount rules, each checked on the venue's or organizer's own page, listed in [data/README.md](../data/README.md#curated-venues).
 Seasonal entries, such as the December markets, Lightscape, and the Brooklyn menorah lighting, use `hours_valid_from` and `hours_valid_to` so they are open only on their dates.
 A price that changes by date, such as Wollman Rink's Peak and Off-Peak days, is the highest price as the list price plus one fixed-price rule per date.
 43 venues have a `price_check_text`; the rest are free places or show prices in a form the live check cannot read.

@@ -22,6 +22,7 @@ met-cloisters,student,Students,student,fixed,1700,,,,,,0,,https://www.metmuseum.
 met-cloisters,senior,Seniors 65 and over,senior,fixed,2200,,,,,,0,,https://www.metmuseum.org/en/plan-your-visit,2026-11-30,
 whitney,free_day,Free Second Sunday,,free,,sun,,,2026-12-13,2026-12-13,1,Reserve a free ticket online; tickets are required.,https://whitney.org/free-days-and-nights,2026-11-30,Second Sunday of the month.
 whitney,free_day,Free Second Sunday,,free,,sun,,,2027-01-10,2027-01-10,1,Reserve a free ticket online; tickets are required.,https://whitney.org/free-days-and-nights,2026-11-30,Second Sunday of the month.
+whitney,free_day,Free Second Sunday,,free,,sun,,,2027-02-14,2027-02-14,1,Reserve a free ticket online; tickets are required.,https://whitney.org/free-days-and-nights,2026-11-30,Second Sunday of the month.
 amnh,resident_pwyw,New York State residents pay what they wish for General Admission,nyc_resident,pay_what_you_wish,,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Requires ID. Applies to General Admission only.
 amnh,idnyc,IDNYC members get complimentary General Admission,idnyc,free,,,,,,,1,Reserve a timed-entry ticket online with the IDNYC option before the visit.,https://www.amnh.org/plan-your-visit,2026-11-30,
 amnh,student,Students,student,fixed,3000,,,,,,0,,https://www.amnh.org/plan-your-visit,2026-11-30,Standard price for visitors from outside NY State.
@@ -49,6 +50,7 @@ mcny,senior,Seniors 65 and over with ID,senior,fixed,1800,,,,,,0,,https://www.mc
 jewish-museum,free_day,Free Saturdays,,free,,sat,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
 jewish-museum,free_hours,Free Third Thursday evening,,free,,thu,17:00,20:00,2026-12-17,2026-12-17,0,,https://thejewishmuseum.org/visit,2026-11-30,Third Thursday of the month.
 jewish-museum,free_hours,Free Third Thursday evening,,free,,thu,17:00,20:00,2027-01-21,2027-01-21,0,,https://thejewishmuseum.org/visit,2026-11-30,Third Thursday of the month.
+jewish-museum,free_hours,Free Third Thursday evening,,free,,thu,17:00,20:00,2027-02-18,2027-02-18,0,,https://thejewishmuseum.org/visit,2026-11-30,Third Thursday of the month.
 jewish-museum,student,Students,student,fixed,1000,,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
 jewish-museum,senior,Seniors 65 and over,senior,fixed,1400,,,,,,0,,https://thejewishmuseum.org/visit,2026-11-30,
 brooklyn-museum,pay_what_you_can,Pay what you can at the Admissions Desk,,pay_what_you_wish,,,,,,,0,,https://brooklynmuseum.org/visit/tickets,2026-11-30,The listed price is suggested. Online and kiosk tickets charge the full suggested amount.
@@ -58,6 +60,7 @@ brooklyn-botanic-garden,culture_pass,Free with a library Culture Pass,library_ca
 transit-museum,senior,Seniors 62 and over,senior,fixed,1000,,,,,,0,,https://www.nytransitmuseum.org/visit,2026-11-30,
 mad,pay_what_you_wish,Pay what you wish on the first Wednesday evening,,pay_what_you_wish,,wed,17:00,20:00,2026-12-02,2026-12-02,0,,https://www.madmuseum.org/visit,2026-11-30,First Wednesday of the month. Tickets only in person.
 mad,pay_what_you_wish,Pay what you wish on the first Wednesday evening,,pay_what_you_wish,,wed,17:00,20:00,2027-01-06,2027-01-06,0,,https://www.madmuseum.org/visit,2026-11-30,First Wednesday of the month. Tickets only in person.
+mad,pay_what_you_wish,Pay what you wish on the first Wednesday evening,,pay_what_you_wish,,wed,17:00,20:00,2027-02-03,2027-02-03,0,,https://www.madmuseum.org/visit,2026-11-30,First Wednesday of the month. Tickets only in person.
 mad,student,Students,student,fixed,1400,,,,,,0,,https://www.madmuseum.org/visit,2026-11-30,
 mad,senior,Seniors,senior,fixed,1600,,,,,,0,,https://www.madmuseum.org/visit,2026-11-30,
 el-museo,pay_what_you_can,Pay what you can,,pay_what_you_wish,,,,,,,0,,https://elmuseo.org/plan-your-visit/,2026-11-30,The $9 adult price is suggested.
@@ -112,6 +115,7 @@ new-museum,student,Students,student,fixed,1900,,,,,,0,,https://www.newmuseum.org
 new-museum,pay_what_you_wish,Pay what you wish on Thursday evenings,,pay_what_you_wish,,thu,19:00,21:00,,,1,Reserve pay-what-you-wish tickets online in advance at newmuseum.org.,https://www.newmuseum.org/visit/,2026-11-30,No minimum is published.
 new-museum,family_day,Free Family Day,,free,,sun,11:00,15:00,2026-12-06,2026-12-06,1,Register for Family Day on newmuseum.org.,https://www.newmuseum.org/learn/for-families/,2026-11-30,First Sunday of the month.
 new-museum,family_day,Free Family Day,,free,,sun,11:00,15:00,2027-01-03,2027-01-03,1,Register for Family Day on newmuseum.org.,https://www.newmuseum.org/learn/for-families/,2026-11-30,First Sunday of the month.
+new-museum,family_day,Free Family Day,,free,,sun,11:00,15:00,2027-02-07,2027-02-07,1,Register for Family Day on newmuseum.org.,https://www.newmuseum.org/learn/for-families/,2026-11-30,First Sunday of the month.
 governors-island,senior,Free ferry for adults 65 and over,senior,free,,,,,,,0,,https://www.govisland.com/blog/trust-for-governors-island-announces-2026-season,2026-11-30,
 governors-island,idnyc,Free ferry for IDNYC holders,idnyc,free,,,,,,,0,,https://www.govisland.com/blog/trust-for-governors-island-announces-2026-season,2026-11-30,
 governors-island,weekend_mornings,Free ferry on weekend mornings,,free,,"sat,sun",07:00,11:00,,,0,,https://www.govisland.com/blog/trust-for-governors-island-announces-2026-season,2026-11-30,Ferries before 11 am on Saturdays and Sundays are free for all.
@@ -151,6 +155,21 @@ wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-01-24,2027-01-24,0,,htt
 wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-01-29,2027-01-29,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
 wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-01-30,2027-01-30,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
 wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-01-31,2027-01-31,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-05,2027-02-05,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-06,2027-02-06,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-07,2027-02-07,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-12,2027-02-12,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-13,2027-02-13,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-14,2027-02-14,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-16,2027-02-16,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-17,2027-02-17,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-18,2027-02-18,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-19,2027-02-19,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-20,2027-02-20,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-21,2027-02-21,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-26,2027-02-26,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-27,2027-02-27,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,peak_day,Peak day price,,fixed,4000,,,,2027-02-28,2027-02-28,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
 wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-01-05,2027-01-05,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
 wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-01-06,2027-01-06,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
 wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-01-07,2027-01-07,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
@@ -165,6 +184,31 @@ wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-01-25,2027-01-2
 wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-01-26,2027-01-26,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
 wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-01-27,2027-01-27,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
 wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-01-28,2027-01-28,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-01,2027-02-01,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-02,2027-02-02,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-03,2027-02-03,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-04,2027-02-04,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-08,2027-02-08,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-09,2027-02-09,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-10,2027-02-10,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-11,2027-02-11,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-22,2027-02-22,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-23,2027-02-23,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-24,2027-02-24,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-02-25,2027-02-25,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-01,2027-03-01,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-02,2027-03-02,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-03,2027-03-03,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-04,2027-03-04,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-05,2027-03-05,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-06,2027-03-06,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-07,2027-03-07,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-08,2027-03-08,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-09,2027-03-09,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-10,2027-03-10,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-11,2027-03-11,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-12,2027-03-12,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
+wollman-rink,off_peak_day,Off-Peak day price,,fixed,2800,,,,2027-03-13,2027-03-13,0,,https://wollmanrinknyc.com/plan/,2026-12-01,
 wollman-rink,senior,Seniors 65 and over,senior,fixed,2400,,,,,,0,,https://wollmanrinknyc.com/plan/,2026-11-30,
 wollman-rink,wrap_idnyc,"WRAP with an IDNYC card: admission, skates, and cocoa",idnyc,fixed,1600,,,,,,0,,https://wollmanrinknyc.com/plan/,2026-11-30,"Walk-up only at the box office with a physical IDNYC card, not sold online. Includes skate rental."
 wollman-rink,wrap_library,"WRAP with a New York Public Library card: admission, skates, and cocoa",library_card,fixed,1600,,,,,,0,,https://wollmanrinknyc.com/plan/,2026-11-30,"Walk-up only at the box office with a physical New York Public Library card, not sold online. The flag also covers Brooklyn and Queens library cards, which WRAP does not take. Includes skate rental."

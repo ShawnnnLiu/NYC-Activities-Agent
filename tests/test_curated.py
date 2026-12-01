@@ -253,6 +253,17 @@ def test_a_day_priced_venue_gets_its_price_from_the_rule_for_that_date(loaded):
     assert prime == []
 
 
+def test_weekly_hours_and_day_prices_reach_february(loaded):
+    assert "met-fifth-avenue" in open_slugs(loaded, datetime.date(2027, 2, 13))
+    assert "met-fifth-avenue" not in open_slugs(loaded, datetime.date(2027, 3, 13))
+    # Wollman stays open to its season end on March 16, with a price rule for each February day.
+    assert "wollman-rink" in open_slugs(loaded, datetime.date(2027, 3, 10))
+    assert "wollman-rink" not in open_slugs(loaded, datetime.date(2027, 3, 20))
+    assert [r["value"] for r in rules_on(loaded, "wollman-rink", datetime.date(2027, 2, 6)) if r["program"] == "peak_day"] == [4000]
+    assert [r["value"] for r in rules_on(loaded, "wollman-rink", datetime.date(2027, 2, 9)) if r["program"] == "off_peak_day"] == [2800]
+    assert "free_day" in [r["program"] for r in rules_on(loaded, "whitney", datetime.date(2027, 2, 14))]
+
+
 def rink_price(connection, slug, plan_date):
     venue_id = connection.execute("SELECT id FROM venues WHERE source_id = ?", (slug,)).fetchone()["id"]
     return price_items.venue_price(connection, venue_id, plan_date, [], 1, 600, datetime.date(2026, 12, 1))
