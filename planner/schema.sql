@@ -191,6 +191,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     plan_json TEXT,
     plan_version INTEGER NOT NULL DEFAULT 0,
     candidates_json TEXT NOT NULL DEFAULT '{}',
+    -- The profile this session reads and updates; NULL for a guest session.
+    profile_id TEXT REFERENCES profiles(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

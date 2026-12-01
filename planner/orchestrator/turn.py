@@ -5,6 +5,7 @@ from planner import config, embeddings
 from planner.config import HISTORY_TURNS
 from planner.live.lookup import LiveLookup
 from planner.memory.knowledge import load_neighborhoods
+from planner.memory.profiles import ProfileError, remember_from_constraints
 from planner.memory.session import load_session, load_turns, new_id, save_turn
 from planner.orchestrator import templates
 from planner.orchestrator.constraints import load_place_names
@@ -14,6 +15,7 @@ from planner.tools.get_travel import Travel
 
 STATE_CHANGING_OUTCOMES = {"valid_plan", "partial_plan", "clarify"}
 GRAPH_STEP_LIMIT = 60
+PROFILE_FIELD_WORDS = {"add_flags": "discount eligibility", "age_band": "age group", "add_interests": "interests"}
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +61,18 @@ def default_live(connection, log):
     return LiveLookup(connection, log)
 
 
+def remember_profile(connection, profile_id, constraints, log):
+    """Write what the turn learned to the user's profile. A failure here never fails the turn."""
+    try:
+        changed = remember_from_constraints(connection, profile_id, constraints)
+    except ProfileError as error:
+        log.add("memory", "memory", "failed", "Profile not updated: " + str(error))
+        return
+    if changed:
+        words = [PROFILE_FIELD_WORDS[field] for field in sorted(changed)]
+        log.add("memory", "memory", "ok", "Saved to your profile: " + ", ".join(words), {"updates": changed})
+
+
 def run_turn(connection, session_id, message, llm, embed_queries=embeddings.embed_queries, listener=None, live=default_live, embed_documents=embeddings.embed_documents):
     session = load_session(connection, session_id)
     turn_id = new_id("t")
@@ -93,6 +107,8 @@ def run_turn(connection, session_id, message, llm, embed_queries=embeddings.embe
         "events": log.events,
         "state_changed": final_state["outcome"] in STATE_CHANGING_OUTCOMES,
     }
+    if result["state_changed"] and session["profile_id"] is not None:
+        remember_profile(connection, session["profile_id"], result["constraints"], log)
     save_turn(connection, session_id, result)
     if not result["state_changed"]:
         result["constraints"] = session["constraints"]

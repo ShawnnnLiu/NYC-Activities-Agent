@@ -10,7 +10,7 @@ import re
 from typing import get_args
 
 from planner import config
-from planner.models import AgeBand, EligibilityFlag
+from planner.models import AgeBand, Constraints, EligibilityFlag, StartPlace
 
 FLAGS = set(get_args(EligibilityFlag))
 AGE_BANDS = set(get_args(AgeBand))
@@ -175,3 +175,48 @@ def clear_profile(connection, profile_id):
     with connection:
         cursor = connection.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
     return cursor.rowcount == 1
+
+
+# Constraints hold at most 10 interests of at most 40 characters each (planner/models.py).
+SEED_INTERESTS = 10
+INTEREST_CHARACTERS = 40
+
+
+def constraints_from_profile(profile):
+    """Starting constraints for a new session: the standing facts, never dates, times, or a budget."""
+    interests = [item for item in profile["interests"] if len(item) <= INTEREST_CHARACTERS][:SEED_INTERESTS]
+    start = None
+    if profile["home_neighborhood_id"] and profile["home_text"]:
+        start = StartPlace(text=profile["home_text"], neighborhood_id=profile["home_neighborhood_id"])
+    return Constraints(
+        eligibility=list(profile["flags"]),
+        age_band=profile["age_band"],
+        interests=interests,
+        start=start,
+    )
+
+
+def updates_from_constraints(profile, constraints):
+    """The standing facts a turn added: new eligibility flags, a known age band, and new interests."""
+    updates = {}
+    new_flags = sorted(set(constraints.eligibility) - set(profile["flags"]))
+    if new_flags:
+        updates["add_flags"] = new_flags
+    if constraints.age_band != "unknown" and constraints.age_band != profile["age_band"]:
+        updates["age_band"] = constraints.age_band
+    known = {item.lower() for item in profile["interests"]}
+    new_interests = [item for item in constraints.interests if item.lower() not in known]
+    if new_interests:
+        updates["add_interests"] = new_interests
+    return updates
+
+
+def remember_from_constraints(connection, profile_id, constraints):
+    """Save what a turn learned about the user. Returns the fields that changed, empty when nothing did."""
+    profile = get_profile(connection, profile_id)
+    if profile is None:
+        return {}
+    updates = updates_from_constraints(profile, constraints)
+    if updates:
+        save_profile(connection, profile_id, updates)
+    return updates
