@@ -1,19 +1,23 @@
-import re
 
 from langgraph.runtime import Runtime
 
 from planner.models import ReplyText
+from planner.orchestrator.absences import interest_findings
 from planner.orchestrator.checks import previous_reply, reply_problems
 from planner.orchestrator.formatting import (
     clock_label,
     date_label,
-    kind_text,
-    money,
     plan_summary,
     selected_options,
+    status_sentence,
+    unpublished_sentence,
 )
+from planner.orchestrator.itinerary import PlanContext
+from planner.orchestrator.matching import names_interest, wanted_words
 from planner.orchestrator.prompts import explain_prompt
 from planner.orchestrator.state import call_model
+
+PANEL_TIP = "Tap any choice in the panel to switch it."
 
 
 def day_sentence(day):
@@ -59,24 +63,6 @@ def budget_news(plan, previous_plan):
     return {"reading": reading, "status": status}
 
 
-def status_sentence(budget):
-    if budget.status == "over_limit":
-        return "The plan comes to " + money(budget.total_cents) + ", " + money(budget.total_cents - budget.limit_cents) + " over your budget."
-    if budget.status == "unverified":
-        if budget.unknown_price_items == 1:
-            return "One stop has no published price, so I can't confirm the plan fits your budget."
-        return str(budget.unknown_price_items) + " stops have no published price, so I can't confirm the plan fits your budget."
-    if budget.status == "estimated":
-        return "Some prices are estimates, counted at the higher amount."
-    return "Every stop has a published price, and the plan fits your budget."
-
-
-def unpublished_sentence(count):
-    if count == 1:
-        return "One stop has no published price, so the total leaves it out."
-    return str(count) + " stops have no published price, so the total leaves them out."
-
-
 def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
     sentences = list(notes)
     days = changed_days(plan, changed_dates)
@@ -92,9 +78,14 @@ def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
         sentences.append(status_sentence(budget))
     elif first_plan and budget.unknown_price_items:
         sentences.append(unpublished_sentence(budget.unknown_price_items))
-    if first_plan:
-        sentences.append("Tap any choice in the panel to switch it.")
-    return " ".join(sentences)
+    return with_panel_tip(" ".join(sentences), first_plan)
+
+
+def with_panel_tip(reply, first_plan):
+    """The first plan's reply ends with how to switch a choice, in fixed words the app can recognize."""
+    if not first_plan:
+        return reply
+    return reply + " " + PANEL_TIP
 
 
 def stops_of(day):
@@ -118,63 +109,66 @@ def dates_that_changed(plan, previous_plan, replanned_dates):
     return changed
 
 
-LETTERS = re.compile(r"[a-z]+")
-FILLER_WORDS = {"and", "the", "for", "with", "from"}
-MIN_SHARED_STEM = 5
+def stops_named(plan, changed_dates, interest):
+    titles = []
+    for day in changed_days(plan, changed_dates):
+        for option in selected_options(day):
+            if names_interest(option, interest) and option.title not in titles:
+                titles.append(option.title)
+    return titles
 
 
-def word_stem(word):
-    if len(word) > 3 and word.endswith("s"):
-        return word[:-1]
-    return word
-
-
-def words_match(first, second):
-    """The same word, a plural of it, or two forms sharing a long stem, such as "history" and "historic"."""
-    first = word_stem(first)
-    second = word_stem(second)
-    if first == second:
-        return True
-    shared = 0
-    while shared < len(first) and shared < len(second) and first[shared] == second[shared]:
-        shared = shared + 1
-    return shared >= MIN_SHARED_STEM
-
-
-def meaningful_words(text):
-    words = []
-    for word in LETTERS.findall(text.lower()):
-        if len(word) >= 3 and word not in FILLER_WORDS:
-            words.append(word)
-    return words
-
-
-def names_interest(option, interest):
-    stop_words = meaningful_words(option.title + " " + kind_text(option.category))
-    for wanted in meaningful_words(interest):
-        for word in stop_words:
-            if words_match(wanted, word):
-                return True
-    return False
-
-
-def interest_matches(plan, changed_dates, interests):
-    """For each interest, the stops on the changed days whose title or kind names it, so the reply never has to guess
-    whether the day suits what the user likes."""
+def interest_matches(plan, changed_dates, interests, findings=None):
+    """For each interest, the stops on the changed days that serve it, or the reason none does when code found one,
+    so the reply never has to guess whether the day suits what the user likes or why it does not."""
     if not interests or not changed_dates:
         return None
+    findings = findings or {}
     parts = []
     for interest in interests:
-        titles = []
-        for day in changed_days(plan, changed_dates):
-            for option in selected_options(day):
-                if names_interest(option, interest) and option.title not in titles:
-                    titles.append(option.title)
+        titles = stops_named(plan, changed_dates, interest)
+        finding = findings.get(interest)
+        if not titles and finding is not None:
+            titles = finding.stops
         if titles:
             parts.append(interest + ": " + ", ".join(titles))
+        elif finding is not None and finding.reason is not None:
+            parts.append(interest + ": none of them, because " + finding.reason.rstrip("."))
         else:
             parts.append(interest + ": none of them")
     return "; ".join(parts)
+
+
+def interests_to_report(constraints):
+    """The interests, leaving out any that is also a place the user insisted on, since a note covers those."""
+    insisted = []
+    for name in constraints.must_do:
+        insisted.append(wanted_words(name))
+    interests = []
+    for interest in constraints.interests:
+        if wanted_words(interest) not in insisted:
+            interests.append(interest)
+    return interests
+
+
+def unmatched_interests(plan, changed_dates, interests):
+    unmatched = []
+    for interest in interests:
+        if not stops_named(plan, changed_dates, interest):
+            unmatched.append(interest)
+    return unmatched
+
+
+def interest_facts(services, state, plan, changed_dates):
+    interests = interests_to_report(state["constraints"])
+    if not interests or not changed_dates:
+        return None
+    unmatched = unmatched_interests(plan, changed_dates, interests)
+    findings = {}
+    if unmatched:
+        context = PlanContext(constraints=state["constraints"], candidates=state["candidates"], travel=services.travel)
+        findings = interest_findings(services, state, plan, changed_dates, unmatched, context)
+    return interest_matches(plan, changed_dates, interests, findings)
 
 
 def selected_by_id(day):
@@ -239,6 +233,31 @@ def changed_text(plan, changed_dates, previous_plan=None):
     return text
 
 
+def budget_status_fact(plan, news):
+    if not news["status"]:
+        return None
+    return status_sentence(plan.budget)
+
+
+def unpriced_fact(plan, first_plan):
+    """On a first plan with no limit, that the total leaves out the stops with no published price, and only when there are some."""
+    budget = plan.budget
+    if not first_plan or budget.limit_cents is not None or not budget.unknown_price_items:
+        return None
+    return unpublished_sentence(budget.unknown_price_items)
+
+
+def candidate_titles(candidates_by_date):
+    titles = []
+    if not candidates_by_date:
+        return titles
+    for candidates in candidates_by_date.values():
+        for candidate in candidates:
+            if candidate.title not in titles:
+                titles.append(candidate.title)
+    return titles
+
+
 def explain(state, runtime: Runtime):
     services = runtime.context
     plan = state["plan"]
@@ -257,23 +276,31 @@ def explain(state, runtime: Runtime):
     context = {
         "first_plan": first_plan,
         "budget_reading": news["reading"],
-        "budget_status": news["status"],
+        "budget_status": budget_status_fact(plan, news),
+        "unpriced_stops": plan.budget.unknown_price_items,
+        "unpriced_fact": unpriced_fact(plan, first_plan),
         "request": state["request"],
         "changed": changed_text(plan, changed_dates, previous_plan),
         "interests": ", ".join(state["constraints"].interests) or "nothing in particular",
-        "interest_matches": interest_matches(plan, changed_dates, state["constraints"].interests),
+        "interest_matches": interest_facts(services, state, plan, changed_dates),
         "previous_reply": earlier_reply or "(none, this is your first reply)",
         "plan_text": plan_text,
     }
+    interest_text = context["interest_matches"] or ""
+    told = " ".join([state["request"], context["changed"], plan_text, interest_text])
+    changes = " ".join([context["changed"]] + list(notes))
+    facts = " ".join(list(notes) + [interest_text])
+    other_titles = candidate_titles(state.get("candidates"))
     problems = []
     for attempt in range(2):
         prompt = explain_prompt(context, problems)
         result = call_model(services, "explain", "explain_plan", "Wrote the reply", prompt, ReplyText, "lite")
         if result is None:
             continue
-        problems = reply_problems(result.reply, plan, state["constraints"], earlier_reply)
+        reply = with_panel_tip(result.reply.strip(), first_plan)
+        problems = reply_problems(reply, plan, state["constraints"], earlier_reply, other_titles, told, changes, facts)
         if not problems:
-            return {"outcome": outcome, "reply": result.reply.strip()}
+            return {"outcome": outcome, "reply": reply}
         services.log.add("explain", "guardrail", "retry", "Rejected a reply that did not match the plan", {"problems": problems})
     services.log.add("explain", "code", "fallback", "Wrote the reply from a template")
     return {"outcome": outcome, "reply": template_reply(plan, previous_plan, changed_dates, notes, first_plan)}

@@ -4,6 +4,12 @@ from dataclasses import dataclass, field
 from langgraph.runtime import Runtime
 
 from planner.config import FREE_STRETCH_MIN, MAX_PICKS_PER_CATEGORY, OPTIONS_PER_SLOT
+from planner.orchestrator.absences import (
+    DateMoney,
+    absence_sentence,
+    cost_absence,
+    must_do_notes,
+)
 from planner.orchestrator.formatting import (
     MOSTLY_FREE_SHARE,
     activity_key,
@@ -18,6 +24,7 @@ from planner.orchestrator.itinerary import (
     draft_day,
     refresh_plan,
 )
+from planner.orchestrator.matching import must_do_groups, must_do_ids
 from planner.orchestrator.optimizer import (
     AUDIENCE_SPECIFIC_CATEGORIES,
     allocate,
@@ -68,34 +75,6 @@ def ranked_pool(pick_id, pick_category, alternatives, candidates):
         if suits_the_pick(candidate, pick_category):
             pool.append(candidate)
     return pool
-
-
-def names_activity(wanted_words, title_words):
-    for start in range(len(title_words) - len(wanted_words) + 1):
-        matched = True
-        for offset, word in enumerate(wanted_words):
-            if not title_words[start + offset].startswith(word):
-                matched = False
-                break
-        if matched:
-            return True
-    return False
-
-
-def must_do_ids(constraints, candidates):
-    """Candidates whose title holds an activity the user insisted on: each of its words starts a title word, in order."""
-    wanted = []
-    for title in constraints.must_do:
-        words = activity_key(title).split()
-        if words:
-            wanted.append(words)
-    ids = set()
-    for candidate in candidates:
-        title_words = activity_key(candidate.title).split()
-        for words in wanted:
-            if names_activity(words, title_words):
-                ids.add(candidate.candidate_id)
-    return ids
 
 
 def pick_categories(selection, candidates):
@@ -284,7 +263,7 @@ def schedule_and_validate(state, runtime: Runtime):
     window = constraints.windows[plan_date]
     pace_limit = stop_limit(constraints.pace, window)
     slot_limit = min(pace_limit, max(1, len(selection["picks"]) + len(gone)))
-    must_do = must_do_ids(constraints, candidates)
+    must_do = must_do_groups(state.get("named_places") or {}, candidates)
     kept = None
     if selection["source"] == "kept":
         kept = kept_day(services, selection, candidates, day_context)
@@ -339,6 +318,10 @@ class DayChoice:
     day_context: object
     money_left: int | None
     alternatives: dict = field(default_factory=dict)
+    known_ids: frozenset = frozenset()
+    shown_ids: frozenset | None = None
+    limit_cents: int | None = None
+    money_most: int | None = None
 
 
 def date_with_activity(candidate, iso, chosen):
@@ -399,6 +382,14 @@ def substitution_note(old, new, day, chosen, by_id):
         return "I chose " + new.title + " instead of " + old.title + ", which is already planned on " + date_label(other_date) + "."
     if other_date is not None:
         return old.title + " is already planned on " + date_label(other_date) + ", so I left it out here."
+    too_costly = cost_absence(old, option_date(day.iso), day.day_context, DateMoney(day.money_most, day.money_left))
+    if too_costly is not None and too_costly.reason in ("price", "fares"):
+        sentence = absence_sentence(too_costly, day.day_context.party_size, day.limit_cents)
+        if new is None:
+            return sentence
+        if day.shown_ids is not None and new.candidate_id in day.shown_ids:
+            return sentence[:-1] + ", so I kept " + new.title + "."
+        return sentence[:-1] + ", so I chose " + new.title + " instead."
     reason = drop_reason(old, day, by_id)
     if new is None:
         return DROP_REASONS[reason].format(old=old.title)
@@ -412,15 +403,32 @@ def substitution_notes(day, chosen):
     swapped, dropped, added = substitutions(day.picks, day.option.candidate_ids, by_id, day.alternatives)
     notes = []
     for old, new in swapped:
-        notes.append(substitution_note(old, new, day, chosen, by_id))
+        if old.candidate_id in day.known_ids:
+            notes.append(substitution_note(old, new, day, chosen, by_id))
     for old_id in dropped:
-        notes.append(substitution_note(by_id[old_id], None, day, chosen, by_id))
-    if added:
-        titles = []
+        if old_id in day.known_ids:
+            notes.append(substitution_note(by_id[old_id], None, day, chosen, by_id))
+    new_titles = []
+    if day.shown_ids is not None:
         for candidate_id in added:
-            titles.append(by_id[candidate_id].title)
-        notes.append("I added " + ", ".join(titles) + " to fill more of your free time on " + date_label(option_date(day.iso)) + ".")
+            if candidate_id not in day.shown_ids:
+                new_titles.append(by_id[candidate_id].title)
+    if new_titles:
+        notes.append("I added " + ", ".join(new_titles) + " to fill more of your free time on " + date_label(option_date(day.iso)) + ".")
     return notes
+
+
+def shown_stop_ids(previous_day):
+    if previous_day is None:
+        return None
+    return frozenset(selected_options_by_id(previous_day))
+
+
+def stops_the_user_knows(shown_ids, named_places, candidates):
+    known = set(must_do_ids(named_places, candidates))
+    if shown_ids is not None:
+        known.update(shown_ids)
+    return frozenset(known)
 
 
 def same_stops(previous_day, timeline):
@@ -479,13 +487,13 @@ def keys_on_other_dates(iso, chosen):
     return keys
 
 
-def listings_left_out(timeline, entry, candidates, taken_keys, room_for_more, day_context, money_left, constraints):
+def listings_left_out(timeline, entry, candidates, taken_keys, room_for_more, day_context, money_left, named_places):
     """Listings that would still fit the day's free time, counted as within the money left for the day or past it."""
     within = 0
     over = 0
     if money_left is None or not room_for_more:
         return within, over
-    must_do = must_do_ids(constraints, candidates)
+    must_do = must_do_ids(named_places, candidates)
     for candidate in suitable_candidates(candidates, set(entry["picks"]), entry["alternatives"], must_do):
         if activity_key(candidate.title) in taken_keys or category_full(timeline, candidate.category):
             continue
@@ -518,6 +526,7 @@ def allocate_budget(state, runtime: Runtime):
     constraints = state["constraints"]
     context = PlanContext(constraints=constraints, candidates=state["candidates"], travel=services.travel)
     entries = state.get("day_options") or {}
+    named_places = state.get("named_places") or {}
     replanned = set()
     for iso in entries:
         replanned.add(option_date(iso))
@@ -529,6 +538,7 @@ def allocate_budget(state, runtime: Runtime):
     chosen = allocate(options_by_date, cap)
     plan = state["plan"]
     notes = list(state.get("notes", []))
+    earlier_notes = len(notes)
     spent = {}
     for iso, option in chosen.items():
         entry = entries[iso]
@@ -543,12 +553,18 @@ def allocate_budget(state, runtime: Runtime):
         if status != "valid" or idle:
             taken_keys = timeline_keys(option.timeline) | keys_on_other_dates(iso, chosen)
             room_for_more = len(option.timeline) < stop_limit(constraints.pace, window)
-            within, over = listings_left_out(option.timeline, entry, candidates, taken_keys, room_for_more, context.day_context(plan_date), money_left, constraints)
+            within, over = listings_left_out(option.timeline, entry, candidates, taken_keys, room_for_more, context.day_context(plan_date), money_left, named_places)
         unspent = None if money_left is None else money_left - option.cost_cents
         relax, note = day_hints(status, idle, counts, constraints, unspent, over, within)
         plan = refresh_plan(with_day(plan, draft_day(plan_date, window, option.timeline, [], status, relax, note)), context, plan.version)
-        if entry["source"] == "model" and not same_stops(day_on(state.get("previous_plan"), plan_date), option.timeline):
-            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left, entry["alternatives"])
+        previous_day = day_on(state.get("previous_plan"), plan_date)
+        change_requested = bool(state.get("instruction"))
+        if entry["source"] == "model" and (change_requested or not same_stops(previous_day, option.timeline)):
+            shown_ids = shown_stop_ids(previous_day)
+            known_ids = stops_the_user_knows(shown_ids, named_places, candidates)
+            if change_requested:
+                known_ids = known_ids | frozenset(entry["picks"])
+            day = DayChoice(iso, option, entry["picks"], candidates, context.day_context(plan_date), money_left, entry["alternatives"], known_ids, shown_ids, plan.budget.limit_cents, most_for_date(cap, day_cap))
             notes.extend(substitution_notes(day, chosen))
         elif entry["source"] == "kept":
             notes.extend(recheck_notes(day_on(state["previous_plan"], plan_date), option.timeline, entry["gone"], plan_date))
@@ -564,6 +580,11 @@ def allocate_budget(state, runtime: Runtime):
         alternatives_by_slot = choose_alternatives(plan, plan_date, pools, OPTIONS_PER_SLOT - 1, context)
         rebuilt = draft_day(plan_date, day.window, option.timeline, alternatives_by_slot, day.status, day.relax, day.note)
         plan = refresh_plan(with_day(plan, rebuilt), context, plan.version)
+    money_by_date = {}
+    for plan_date in state["dates_to_plan"]:
+        iso = plan_date.isoformat()
+        money_by_date[iso] = DateMoney(most_for_date(cap, day_cap), money_left_for(iso, chosen, cap, day_cap))
+    notes[earlier_notes:earlier_notes] = must_do_notes(services, state, plan, context, money_by_date, notes[earlier_notes:])
     detail = {"cap_cents": cap, "spent_by_date": spent}
     label = "Split the budget across " + str(len(chosen)) + (" date" if len(chosen) == 1 else " dates")
     if cap is not None:
@@ -572,7 +593,16 @@ def allocate_budget(state, runtime: Runtime):
     for day in plan.days:
         if day.date.isoformat() in chosen:
             services.log.add("allocate_budget", "code", "ok", "Scheduled " + stop_count(len(day.slots)) + " for " + date_label(day.date), {"date": day.date.isoformat(), "stops": len(day.slots), "status": day.status, "subtotal_cents": day.subtotal_cents})
-    return {"plan": plan, "notes": notes}
+    return {"plan": plan, "notes": notes, "money_by_date": money_by_date}
+
+
+def most_for_date(cap, day_cap):
+    """The most one date could spend: the shared cap for the dates being planned, or the day limit when it is lower."""
+    if cap is None:
+        return day_cap
+    if day_cap is None:
+        return cap
+    return min(cap, day_cap)
 
 
 def option_date(iso):

@@ -26,7 +26,7 @@ MAX_DAY_OPTIONS = 12
 WEIGHT_PICK = 3.0
 WEIGHT_ALTERNATIVE = 2.0
 WEIGHT_OTHER = 1.0
-WEIGHT_MUST_DO = 10.0
+MUST_DO_BONUS = 9.0
 PREFERRED_CATEGORY_BONUS = 1.0
 SCORE_WEIGHT = 1.0
 VARIETY_BONUS = 0.4
@@ -47,17 +47,16 @@ class DayOption:
     keys: frozenset = frozenset()
 
 
-def candidate_weights(candidates, picks, alternatives, must_do_ids, preferred_categories=()):
+def candidate_weights(candidates, picks, alternatives, preferred_categories=()):
     """How much the user would want each candidate: the model's pick, then its alternatives, then the rest by rank,
-    with a bonus for the kinds of activity the user asked for more of."""
+    with a bonus for the kinds of activity the user asked for more of. A place the user insisted on is worth more
+    through `must_do_value`, once for each thing they asked for."""
     alternative_ids = set()
     for options in alternatives.values():
         alternative_ids.update(options)
     weights = {}
     for candidate in candidates:
-        if candidate.candidate_id in must_do_ids:
-            weight = WEIGHT_MUST_DO
-        elif candidate.candidate_id in picks:
+        if candidate.candidate_id in picks:
             weight = WEIGHT_PICK
         elif candidate.candidate_id in alternative_ids:
             weight = WEIGHT_ALTERNATIVE
@@ -67,6 +66,35 @@ def candidate_weights(candidates, picks, alternatives, must_do_ids, preferred_ca
             weight = weight + PREFERRED_CATEGORY_BONUS
         weights[candidate.candidate_id] = weight + SCORE_WEIGHT * max(0.0, candidate.score)
     return weights
+
+
+def ids_in(must_do_groups):
+    ids = set()
+    for group in must_do_groups:
+        ids.update(group)
+    return ids
+
+
+def ranking_weights(weights, must_do_groups):
+    """The weights the shortlist is ranked by, with every place the user insisted on first, so the search has it."""
+    ranked = dict(weights)
+    for candidate_id in ids_in(must_do_groups):
+        if candidate_id in ranked:
+            ranked[candidate_id] = weights[candidate_id] + MUST_DO_BONUS
+    return ranked
+
+
+def must_do_value(timeline, must_do_groups):
+    """The bonus for each thing the user insisted on that the plan holds. A request several listings meet, such as
+    ice skating at either rink, counts once, so the plan never takes two of them for it."""
+    placed_ids = set()
+    for placed in timeline:
+        placed_ids.add(placed.candidate.candidate_id)
+    value = 0.0
+    for group in must_do_groups:
+        if group & placed_ids:
+            value = value + MUST_DO_BONUS
+    return value
 
 
 def suitable_candidates(candidates, picks, alternatives, must_do_ids):
@@ -99,8 +127,8 @@ def shortlist(candidates, weights, size=POOL_SIZE):
     return ordered[:size]
 
 
-def plan_value(timeline, legs, weights):
-    value = 0.0
+def plan_value(timeline, legs, weights, must_do_groups=()):
+    value = must_do_value(timeline, must_do_groups)
     categories = set()
     useful_min = 0
     unknown_prices = 0
@@ -137,9 +165,10 @@ def category_count(timeline, category):
 class DaySearch:
     """Depth-first search over subsets of the shortlist, bounded by `MAX_NODES` and pruned by admissions cost."""
 
-    def __init__(self, pool, weights, slot_limit, cap_cents, day_context):
+    def __init__(self, pool, weights, slot_limit, cap_cents, day_context, must_do_groups=()):
         self.pool = pool
         self.weights = weights
+        self.must_do_groups = must_do_groups
         self.slot_limit = slot_limit
         self.cap = cap_cents
         self.day = day_context
@@ -151,7 +180,7 @@ class DaySearch:
         cost = day_cost_cents(timeline, legs)
         if self.cap is not None and cost > self.cap:
             return
-        value, travel_min = plan_value(timeline, legs, self.weights)
+        value, travel_min = plan_value(timeline, legs, self.weights, self.must_do_groups)
         # The best plan for each set of activities, so the allocation can trade an activity to another date.
         keys = frozenset(activity_key(placed.candidate.title) for placed in timeline)
         ids = [placed.candidate.candidate_id for placed in timeline]
@@ -238,13 +267,13 @@ def pareto(options):
     return sorted(kept, key=cost_order)
 
 
-def kept_option(timeline, weights, cap_cents, day_context):
+def kept_option(timeline, weights, cap_cents, day_context, must_do_groups=()):
     """The day the user already has as an option, or None when it no longer fits the cap."""
     legs = day_legs(timeline, day_context)
     cost = day_cost_cents(timeline, legs)
     if cap_cents is not None and cost > cap_cents:
         return None
-    value, travel_min = plan_value(timeline, legs, weights)
+    value, travel_min = plan_value(timeline, legs, weights, must_do_groups)
     ids = []
     keys = set()
     for placed in timeline:
@@ -253,16 +282,17 @@ def kept_option(timeline, weights, cap_cents, day_context):
     return DayOption(timeline, cost, value + KEPT_DAY_BONUS, travel_min, ids, frozenset(keys))
 
 
-def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), kept_timeline=None, preferred_categories=()):
-    """The feasible plans for one date. A kept timeline, the day the user already has, comes first when it fits."""
-    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids), set(preferred_categories))
-    suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
+def day_options(candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_groups=(), kept_timeline=None, preferred_categories=()):
+    """The feasible plans for one date. A kept timeline, the day the user already has, comes first when it fits.
+    `must_do_groups` holds, for each place the user insisted on, the candidates that are it."""
+    weights = candidate_weights(candidates, set(picks), alternatives, set(preferred_categories))
+    suitable = suitable_candidates(candidates, set(picks), alternatives, ids_in(must_do_groups))
     # The shortlist is chosen by weight; the search inserts fixed-time events first, as the scheduler does.
-    pool = sorted(shortlist(suitable, weights), key=insertion_order)
-    options = DaySearch(pool, weights, slot_limit, cap_cents, day_context).run()
+    pool = sorted(shortlist(suitable, ranking_weights(weights, must_do_groups)), key=insertion_order)
+    options = DaySearch(pool, weights, slot_limit, cap_cents, day_context, must_do_groups).run()
     if kept_timeline is None:
         return options
-    kept = kept_option(kept_timeline, weights, cap_cents, day_context)
+    kept = kept_option(kept_timeline, weights, cap_cents, day_context, must_do_groups)
     if kept is None:
         return options
     return [kept] + options
@@ -285,14 +315,15 @@ def joins_within_cap(candidate, timeline, cap_cents, day_context):
     return day_cost_cents(longer, day_legs(longer, day_context)) <= cap_cents
 
 
-def topped_up_options(options, candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_ids=(), preferred_categories=()):
+def topped_up_options(options, candidates, picks, alternatives, slot_limit, cap_cents, day_context, must_do_groups=(), preferred_categories=()):
     """More stops added around the best plan, for a day that plan leaves largely free. Its stops all stay, and the
     original options remain so the allocation can still trade an activity to another date. The stops searched are
     the best of those that fit into the plan within the cap, then the best of the rest, so a tight budget does not
     leave the search with only stops it cannot afford."""
     base = best_of(options)
-    weights = candidate_weights(candidates, set(picks), alternatives, set(must_do_ids), set(preferred_categories))
-    suitable = suitable_candidates(candidates, set(picks), alternatives, set(must_do_ids))
+    weights = candidate_weights(candidates, set(picks), alternatives, set(preferred_categories))
+    suitable = suitable_candidates(candidates, set(picks), alternatives, ids_in(must_do_groups))
+    ranking = ranking_weights(weights, must_do_groups)
     taken = set(base.candidate_ids)
     joinable = []
     others = []
@@ -303,9 +334,9 @@ def topped_up_options(options, candidates, picks, alternatives, slot_limit, cap_
             joinable.append(candidate)
         else:
             others.append(candidate)
-    ranked = shortlist(joinable, weights) + shortlist(others, weights)
+    ranked = shortlist(joinable, ranking) + shortlist(others, ranking)
     pool = sorted(ranked[:POOL_SIZE], key=insertion_order)
-    search = DaySearch(pool, weights, slot_limit, cap_cents, day_context)
+    search = DaySearch(pool, weights, slot_limit, cap_cents, day_context, must_do_groups)
     search.visit(0, base.timeline, base.keys)
     return options + pareto(list(search.best_by_keys.values()))
 

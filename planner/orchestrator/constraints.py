@@ -262,10 +262,22 @@ def resolve_budget(patch, constraints):
     return updates, notes
 
 
+def normalized_names(names):
+    """Names as the user wrote them, so a reply can repeat them, with each name kept once whatever its case."""
+    cleaned = []
+    seen = set()
+    for name in names:
+        text = " ".join(name.split())[:40]
+        if text and text.lower() not in seen:
+            cleaned.append(text)
+            seen.add(text.lower())
+    return cleaned
+
+
 def resolve_must_do(patch, constraints):
     if patch.must_do is None:
         return {}
-    return {"must_do": merged_list(constraints.must_do, normalized_interests(patch.must_do))[:5]}
+    return {"must_do": normalized_names(constraints.must_do + patch.must_do)[:5]}
 
 
 def merged_list(existing, added):

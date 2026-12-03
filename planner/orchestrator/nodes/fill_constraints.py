@@ -11,6 +11,7 @@ from planner.orchestrator.constraints import (
     refresh_dates,
 )
 from planner.orchestrator.formatting import date_label, plan_summary
+from planner.orchestrator.matching import resolve_named_places, store_places
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.prompts import extract_prompt
 from planner.orchestrator.state import call_model_with_retry
@@ -113,6 +114,26 @@ def date_labels(dates):
     return " and ".join(labels)
 
 
+def named_places(services, constraints):
+    if not constraints.must_do:
+        return {}
+    return resolve_named_places(constraints.must_do, store_places(services.connection))
+
+
+def must_do_asked(patch, constraints):
+    """The places the user insisted on in this message, as the constraints now spell them."""
+    if not patch.must_do:
+        return []
+    asked = set()
+    for name in patch.must_do:
+        asked.add(" ".join(name.split())[:40].lower())
+    found = []
+    for name in constraints.must_do:
+        if name.lower() in asked:
+            found.append(name)
+    return found
+
+
 def fill_constraints(state, runtime: Runtime):
     services = runtime.context
     prompt = extract_prompt(state["request"], state["message"], state["today"], state["constraints"], plan_summary(state["plan"]))
@@ -154,6 +175,8 @@ def fill_constraints(state, runtime: Runtime):
         "dates_to_plan": replanned_dates,
         "date_index": 0,
         "instruction": instruction,
+        "named_places": named_places(services, constraints),
+        "must_do_asked": must_do_asked(patch, constraints),
         "refresh_dates": refreshed,
         "recheck_dates": rechecked,
         "previous_plan": state["plan"],

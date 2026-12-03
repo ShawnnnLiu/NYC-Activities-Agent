@@ -352,14 +352,67 @@ def to_candidate(item, score, closest_interest, request, neighborhoods):
     )
 
 
-def search_events(connection, request, embed_queries=embeddings.embed_queries, embed_documents=None):
-    neighborhoods = load_neighborhoods(connection)
+def title_key(title):
+    return " ".join(WORD.findall(title.lower()))
+
+
+def named_first(entries, named_titles):
+    """The ranked items with the places the user insisted on moved to the front, so the limit never cuts them."""
+    wanted = set()
+    for title in named_titles:
+        wanted.add(title_key(title))
+    named = []
+    others = []
+    for entry in entries:
+        if title_key(entry[0].title) in wanted:
+            named.append(entry)
+        else:
+            others.append(entry)
+    return named + others
+
+
+def filter_context(connection, request, neighborhoods):
     if request.start_neighborhood_id not in neighborhoods:
         raise ValueError(f"Unknown start neighborhood {request.start_neighborhood_id}")
-    context = {
+    return {
         "transit_min": transit_minutes_from_start(connection, request.start_neighborhood_id, neighborhoods),
         "excluded": set(request.exclude_ids),
     }
+
+
+@dataclass
+class Listing:
+    candidate_id: str
+    title: str
+    category: str
+    venue: bool
+    words: str
+    failed: list
+    candidate: Candidate | None
+
+
+def listings_on(connection, request):
+    """Every item listed on the request's date with the filters it fails, so the planner can say why one is not in
+    the plan. An item that passes them all comes with its candidate, so it can be priced and scheduled."""
+    neighborhoods = load_neighborhoods(connection)
+    context = filter_context(connection, request, neighborhoods)
+    listings = []
+    for item in items_on(connection, request.date):
+        failed = []
+        for name in FILTER_NAMES:
+            if not FILTERS[name](item, request, context):
+                failed.append(name)
+        candidate = None
+        if not failed:
+            candidate = to_candidate(item, 0.0, None, request, neighborhoods)
+        words = item.keywords + " " + (item.summary or "")
+        listings.append(Listing(item.candidate_id, item.title, item.category, item.candidate_id.startswith("ven:"), words, failed, candidate))
+    return listings
+
+
+def search_events(connection, request, embed_queries=embeddings.embed_queries, embed_documents=None):
+    neighborhoods = load_neighborhoods(connection)
+    context = filter_context(connection, request, neighborhoods)
     survivors, filter_counts = apply_filters(items_on(connection, request.date), request, context)
     interests = normalized_interests(request.interests)
     if not survivors:
@@ -370,6 +423,7 @@ def search_events(connection, request, embed_queries=embeddings.embed_queries, e
     else:
         entries = rank_round_robin(survivors)
         ranking = "category_round_robin"
+    entries = named_first(entries, request.named_titles)
     candidates = []
     for item, score, closest_interest in entries[:request.limit]:
         candidates.append(to_candidate(item, score, closest_interest, request, neighborhoods))

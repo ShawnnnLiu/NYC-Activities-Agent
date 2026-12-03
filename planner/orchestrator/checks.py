@@ -1,6 +1,8 @@
 import re
+import unicodedata
 
 from planner.orchestrator.constraints import is_abbreviation
+from planner.orchestrator.formatting import money
 from planner.tools.get_travel import BASE_FARE_CENTS
 
 MAX_REPLY_WORDS = 90
@@ -14,7 +16,21 @@ MINUTES_IN_DAY = 1440
 DOLLARS = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{1,2})?)")
 CLOCK_WITH_MINUTES = re.compile(r"\b(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s?m\b\.?)?", re.IGNORECASE)
 CLOCK_HOUR_ONLY = re.compile(r"(?<![:\d])(\d{1,2})\s*([ap])\.?\s?m\b\.?", re.IGNORECASE)
-NO_PRICE_CLAIM = re.compile(r"\b(no published price|price (is )?not published|unknown price|no listed price)\b", re.IGNORECASE)
+PRICE_WORD = r"(?:published|listed|posted|known|set)\s+prices?"
+NO_PRICE_CLAIM = re.compile(
+    r"\b(?:no|without|lacks?|lacking|missing)\s+(?:an?\s+)?" + PRICE_WORD + r"\b"
+    r"|\b(?:don't|doesn't|do not|does not)\s+have\s+(?:an?\s+)?" + PRICE_WORD + r"\b"
+    r"|\bunpriced\b|\bunknown\s+prices?\b|\bno\s+price\b"
+    r"|\bprices?\s+(?:is\s+|are\s+)?(?:not|isn't|aren't)\s+(?:published|listed|posted|known)\b",
+    re.IGNORECASE,
+)
+NO_LIMIT_CLAIM = re.compile(
+    r"\bno\s+(?:budget|spending|price)\s+limit\b|\bno\s+limit\b(?!\s+(?:on|to|for)\b)"
+    r"|\bwithout\s+an?\s+(?:budget|limit)\b|\bunlimited\s+budget\b|\bbudget\s+is\s+unlimited\b"
+    r"|\b(?:didn't|did not|haven't|have not)\s+(?:set|give|given|gave)\s+(?:me\s+)?an?\s+(?:budget|limit)\b"
+    r"|\bno\s+budget\b(?!\s+(?:left|room)\b)",
+    re.IGNORECASE,
+)
 STOP_TIME_LEAD = re.compile(
     r"\s*,?\s*(?:which\s+)?(?:(?:starts|starting|begins|beginning|opens|runs)\s+(?:at\s+|from\s+|around\s+)?|(?:at|from|around)\s+)",
     re.IGNORECASE,
@@ -27,6 +43,14 @@ BOOKING_CLAIM = re.compile(
     r"\b(booked|purchased|bought|reserved for you|i reserved|i've reserved|have reserved|tickets are secured)\b",
     re.IGNORECASE,
 )
+SWAP_CLAIM = re.compile(r"\b(?:swapped|replaced|instead of|in place of|(?:chose|picked|went with)\b[^.!?]*?\bover)\b", re.IGNORECASE)
+CHANGE_FACT = re.compile(r"\b(?:removed|instead|left out|left it out|did not fit|no longer|so I kept)\b", re.IGNORECASE)
+NUMBER_WORD = (
+    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+    r"seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
+)
+AMOUNT_IN_WORDS = re.compile(r"\b" + NUMBER_WORD + r"(?:[\s-]+(?:and[\s-]+)?" + NUMBER_WORD + r")*[\s-]+dollars?\b", re.IGNORECASE)
+MIN_OTHER_TITLE_WORDS = 2
 
 
 def price_amounts(price, amounts):
@@ -150,7 +174,8 @@ def names_title(text_from_here, title):
     length = common_prefix_length(text_from_here.lower(), lowered_title)
     if length >= len(lowered_title):
         return True
-    cut_between_words = lowered_title[length] == " " or (length > 0 and lowered_title[length - 1] == " ")
+    word_goes_on = length < len(text_from_here) and text_from_here[length].isalnum()
+    cut_between_words = (lowered_title[length] in " ," and not word_goes_on) or (length > 0 and lowered_title[length - 1] == " ")
     if not cut_between_words:
         return False
     rest = text_from_here[length:].lstrip()
@@ -309,12 +334,60 @@ def stop_time_problems(text, plan, times):
     return problems
 
 
-def reply_problems(text, plan, constraints, earlier_reply=None):
+def names_phrase(text, phrase):
+    return re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text) is not None
+
+
+def titles_outside_plan(text, plan, other_titles, told):
+    in_plan = plan_titles(plan)
+    remaining = text.lower()
+    for title in in_plan:
+        remaining = remaining.replace(title.lower(), " ")
+    known = told.lower()
+    found = []
+    for title in other_titles:
+        lowered = title.lower()
+        if title in in_plan or title in found or len(lowered.split()) < MIN_OTHER_TITLE_WORDS:
+            continue
+        if names_phrase(remaining, lowered) and not names_phrase(known, lowered):
+            found.append(title)
+    return found
+
+
+def claims_a_swap_the_changes_lack(text, changes):
+    return SWAP_CLAIM.search(text) is not None and CHANGE_FACT.search(changes) is None
+
+
+def amounts_in(text):
+    amounts = set()
+    for match in DOLLARS.finditer(text):
+        amounts.add(dollars_to_cents(match.group(1)))
+    return amounts
+
+
+def unknown_characters(text, plan, told):
+    """Letters, digits, and symbols outside plain ASCII that neither the plan nor what the call was told contains,
+    such as a word from another script. Punctuation and spaces, such as curly quotes, are allowed."""
+    known = " ".join(plan_titles(plan)) + " " + (told or "")
+    found = []
+    for character in text:
+        if ord(character) < 128 or character in found or character in known:
+            continue
+        if unicodedata.category(character)[0] in ("P", "Z"):
+            continue
+        found.append(character)
+    return found
+
+
+def reply_problems(text, plan, constraints, earlier_reply=None, other_titles=(), told=None, changes=None, facts=""):
+    """What is wrong with a reply. `facts` is text code wrote for the reply, such as the notes, so its amounts count as known."""
     problems = []
-    amounts = plan_amounts(plan, constraints)
+    amounts = plan_amounts(plan, constraints) | amounts_in(facts)
     for match in DOLLARS.finditer(text):
         if dollars_to_cents(match.group(1)) not in amounts:
             problems.append("the amount $" + match.group(1) + " is not in the plan")
+    if AMOUNT_IN_WORDS.search(text):
+        problems.append("write amounts with a $ and digits, as the plan does")
     times = plan_times(plan, constraints)
     for mention, candidates in mentioned_times(text):
         if candidates and not set(candidates) & times:
@@ -322,10 +395,20 @@ def reply_problems(text, plan, constraints, earlier_reply=None):
     problems.extend(stop_time_problems(text, plan, times))
     for snippet in altered_titles(text, plan):
         problems.append("\"" + snippet + "...\" does not match a title in the plan exactly")
+    if told is not None:
+        for title in titles_outside_plan(text, plan, other_titles, told):
+            problems.append("it names " + title + ", which is not in the plan")
+    if changes is not None and claims_a_swap_the_changes_lack(text, changes):
+        problems.append("it says a stop was swapped or replaced, but nothing in the plan was")
     if plan is not None and plan.budget.unknown_price_items == 0 and NO_PRICE_CLAIM.search(text):
         problems.append("it says a stop has no published price, but every stop in the plan has one")
+    if plan is not None and plan.budget.limit_cents is not None and NO_LIMIT_CLAIM.search(text):
+        problems.append("it says there is no budget limit, but the plan has a " + money(plan.budget.limit_cents) + " limit")
     if BOOKING_CLAIM.search(text):
         problems.append("it claims something was booked or bought")
+    strange = unknown_characters(text, plan, told)
+    if strange:
+        problems.append("it has characters that are not in the plan: " + "".join(strange))
     if repeats_opening(text, earlier_reply):
         problems.append("it opens with the same words as your previous reply")
     for sentence in repeated_sentences(text, earlier_reply):

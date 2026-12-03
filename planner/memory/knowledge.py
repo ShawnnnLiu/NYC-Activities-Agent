@@ -1,3 +1,6 @@
+import json
+
+
 def load_neighborhoods(connection):
     neighborhoods = {}
     for row in connection.execute("SELECT id, name, borough, lat, lon FROM neighborhoods"):
@@ -44,3 +47,13 @@ def visitable_venues_open_on(connection, plan_date):
         values["open_min"], values["close_min"] = hours
         open_venues.append(values)
     return open_venues
+
+
+def listed_places(connection):
+    """Every visitable venue and every event title in the store, with the words that describe it."""
+    places = []
+    for row in connection.execute("SELECT name, category, summary FROM venues WHERE visitable = 1 ORDER BY id"):
+        places.append((row["name"], row["category"] + " " + (row["summary"] or ""), True))
+    for row in connection.execute("SELECT title, category, tags FROM events GROUP BY title ORDER BY MIN(id)"):
+        places.append((row["title"], row["category"] + " " + " ".join(json.loads(row["tags"])), False))
+    return places

@@ -1,13 +1,18 @@
 import datetime
+from types import SimpleNamespace
 
 import pytest
 
 from planner.memory.session import create_session, load_session
-from planner.models import Constraints
 from planner.orchestrator import optimizer
+from planner.orchestrator.matching import (
+    ListedPlace,
+    must_do_ids,
+    resolve_named_places,
+)
 from planner.orchestrator.nodes.schedule_and_validate import (
     DayChoice,
-    must_do_ids,
+    stops_the_user_knows,
     substitution_notes,
 )
 from planner.orchestrator.optimizer import allocate, day_options
@@ -482,7 +487,7 @@ def test_when_the_picks_fit_together_a_day_with_many_options_keeps_them(store):
     assert sorted(chosen) == sorted(picks)
 
 
-def broadway_night(connection, store_ids, budget_values, ticket_cents=30000):
+def broadway_night(connection, store_ids, budget_values, ticket_cents=30000, reply="fail"):
     show = add_event(connection, "Broadway Musical", "theater", "mn-05", 1140, 1290, price_cents=ticket_cents)
     improv = add_event(connection, "Free Improv Night", "theater", "mn-05", 1140, 1230)
     connection.commit()
@@ -490,14 +495,14 @@ def broadway_night(connection, store_ids, budget_values, ticket_cents=30000):
     slots.append({"pick": show, "alternatives": [improv]})
     picks = {"reason": "A big night out.", "slots": slots}
     extracted = patch(window={"start": "10:00", "end": "23:00"}, party_size=2, **budget_values)
-    model = model_for(store_ids, ConstraintsPatch=extracted, SelectionResult=picks, ReplyText="fail")
+    model = model_for(store_ids, ConstraintsPatch=extracted, SelectionResult=picks, ReplyText=reply)
     result = run_turn(connection, create_session(connection), "Saturday for two, we want a Broadway musical", model, no_embedding, live=None)
-    return result, show
+    return result, show, model
 
 
 def test_with_no_limit_an_expensive_pick_is_never_swapped_for_a_free_one(store):
     connection, store_ids = store
-    result, show = broadway_night(connection, store_ids, {"budget_usd": None, "budget_no_limit": True})
+    result, show, _model = broadway_night(connection, store_ids, {"budget_usd": None, "budget_no_limit": True})
     chosen = []
     for slot in result["plan"].days[0].slots:
         chosen.append(slot.selected)
@@ -506,10 +511,90 @@ def test_with_no_limit_an_expensive_pick_is_never_swapped_for_a_free_one(store):
     assert "budget" not in result["reply"]
 
 
-def test_a_pick_replaced_to_fit_the_limit_says_it_was_the_budget(store):
+def test_a_stop_the_user_saw_and_lost_to_a_new_limit_says_it_was_the_budget(store):
     connection, store_ids = store
-    result, _show = broadway_night(connection, store_ids, {"budget_usd": 100, "budget_per_person": False}, ticket_cents=4500)
-    assert "I chose Free Improv Night instead of Broadway Musical to stay inside the budget." in result["reply"]
+    result, show, _model = broadway_night(connection, store_ids, {"budget_usd": None, "budget_no_limit": True}, ticket_cents=4850)
+    session_id = result_session(connection)
+    assert show in selected_ids(result["plan"])
+    slots = [{"pick": store_ids["late_jazz"], "alternatives": []}, {"pick": store_ids["gallery_talk"], "alternatives": []}]
+    slots.append({"pick": show, "alternatives": [improv_id(connection)]})
+    lowered = patch(window={"start": "10:00", "end": "23:00"}, party_size=2, budget_usd=100, budget_per_person=False, change={"dates": [], "instruction": "keep it under $100"})
+    model = model_for(store_ids, ConstraintsPatch=lowered, SelectionResult={"reason": "A big night out.", "slots": slots}, ReplyText="fail")
+    second = run_turn(connection, session_id, "actually keep it under $100 for both of us", model, no_embedding, live=None)
+    assert show not in selected_ids(second["plan"])
+    assert "I chose Free Improv Night instead of Broadway Musical to stay inside the budget." in second["reply"]
+
+
+def selected_ids(plan):
+    found = []
+    for day in plan.days:
+        for slot in day.slots:
+            found.append(slot.selected)
+    return found
+
+
+def result_session(connection):
+    return connection.execute("SELECT id FROM sessions ORDER BY created_at DESC, rowid DESC LIMIT 1").fetchone()["id"]
+
+
+def improv_id(connection):
+    row = connection.execute("SELECT id FROM events WHERE title = 'Free Improv Night'").fetchone()
+    return "evt:" + str(row["id"])
+
+
+def named_among(phrases, candidates):
+    listed = []
+    for item in candidates:
+        listed.append(ListedPlace(title=item.title, words="", venue=False))
+    return resolve_named_places(phrases, listed)
+
+
+def test_a_must_do_met_by_several_listings_is_planned_once():
+    wollman = priced("evt:w", 1000, 660, category="outdoors", title="Wollman Rink")
+    bryant = priced("evt:b", 1000, 780, category="outdoors", title="The Rink at Bryant Park")
+    talk = priced("evt:t", 1000, 900, category="art", title="Gallery Talk")
+    ice_skating = frozenset(["evt:w", "evt:b"])
+    chosen = set(ids(best(day_options([wollman, bryant, talk], ["evt:t"], {}, 2, 10000, context(), [ice_skating]))))
+    assert "evt:t" in chosen
+    assert len(chosen & ice_skating) == 1
+    both_named = [ice_skating, frozenset(["evt:b"])]
+    chosen = set(ids(best(day_options([wollman, bryant, talk], ["evt:t"], {}, 2, 10000, context(), both_named))))
+    assert "evt:b" in chosen
+
+
+def test_the_user_knows_the_stops_they_named_and_the_stops_they_saw():
+    candidates = [priced("evt:jazz", 0, 660, title="Late Jazz Set"), priced("evt:talk", 0, 780, title="Gallery Talk")]
+    named = named_among(["late jazz"], candidates)
+    assert stops_the_user_knows(None, named, candidates) == frozenset(["evt:jazz"])
+    assert stops_the_user_knows(frozenset(["evt:talk"]), named, candidates) == frozenset(["evt:jazz", "evt:talk"])
+    assert stops_the_user_knows(None, {}, candidates) == frozenset()
+
+
+def test_a_first_plan_never_mentions_a_pick_the_user_did_not_see(store):
+    connection, store_ids = store
+    budget = {"budget_usd": 100, "budget_per_person": False}
+    result, show, model = broadway_night(connection, store_ids, budget, ticket_cents=4500)
+    chosen = []
+    for slot in result["plan"].days[0].slots:
+        chosen.append(slot.selected)
+    assert show not in chosen
+    assert "Broadway Musical" not in model.last_prompt("ReplyText")
+    assert "Broadway Musical" not in result["reply"]
+    assert "instead of" not in result["reply"]
+
+
+def test_a_reply_that_names_a_pick_the_user_did_not_see_is_rejected(store):
+    connection, store_ids = store
+    budget = {"budget_usd": 100, "budget_per_person": False}
+    invented = {"reply": "I chose Free Improv Night over Broadway Musical to stay inside the budget."}
+    result, _show, model = broadway_night(connection, store_ids, budget, ticket_cents=4500, reply=invented)
+    assert model.count("ReplyText") == 2
+    assert "Broadway Musical" not in result["reply"]
+    labels = []
+    for event in result["events"]:
+        labels.append(event.label)
+    assert "Rejected a reply that did not match the plan" in labels
+    assert "Wrote the reply from a template" in labels
 
 
 def titles_of(pairs):
@@ -542,7 +627,7 @@ def test_a_pick_moved_to_another_date_says_so_and_not_the_budget():
         if "ven:1" in chosen[iso].candidate_ids:
             continue
         candidates, picks, _alternatives = shared_museum_candidates(prefix)
-        day = DayChoice(iso, chosen[iso], picks, candidates, context(fare_cents=0, minutes=0), None)
+        day = DayChoice(iso, chosen[iso], picks, candidates, context(fare_cents=0, minutes=0), None, known_ids=frozenset(picks))
         notes = " ".join(substitution_notes(day, chosen))
         assert "instead of Free Museum, which is already planned on" in notes
         assert "budget" not in notes
@@ -550,7 +635,22 @@ def test_a_pick_moved_to_another_date_says_so_and_not_the_budget():
     assert checked == 1
 
 
-def test_a_pick_that_clashes_with_another_says_it_was_the_schedule(store):
+def test_a_known_pick_that_clashes_with_another_says_it_was_the_schedule():
+    morning = priced("evt:morning", 0, 660, title="Morning Jazz")
+    clash = priced("evt:clash", 0, 690, title="Late Jazz Set")
+    sketching = priced("evt:sketch", 0, 900, title="Open Sketching")
+    candidates = [morning, clash, sketching]
+    picks = ["evt:morning", "evt:clash"]
+    options = day_options(candidates, picks, {"evt:clash": ["evt:sketch"]}, 2, None, context())
+    chosen_option = best(options)
+    assert ids(chosen_option) == ["evt:morning", "evt:sketch"]
+    day = DayChoice("2026-12-05", chosen_option, picks, candidates, context(), None, {"evt:clash": ["evt:sketch"]}, frozenset(["evt:clash"]))
+    assert substitution_notes(day, {}) == ["I chose Open Sketching instead of Late Jazz Set, which did not fit the schedule with your other stops."]
+    unseen = DayChoice("2026-12-05", chosen_option, picks, candidates, context(), None, {"evt:clash": ["evt:sketch"]})
+    assert substitution_notes(unseen, {}) == []
+
+
+def test_a_first_plan_does_not_explain_a_draft_pick_that_clashed(store):
     connection, store_ids = store
     slots = [
         {"pick": store_ids["jazz_brunch"], "alternatives": []},
@@ -558,7 +658,21 @@ def test_a_pick_that_clashes_with_another_says_it_was_the_schedule(store):
     ]
     model = model_for(store_ids, ConstraintsPatch=patch(budget_usd=None, budget_no_limit=True), SelectionResult={"reason": "Music.", "slots": slots}, ReplyText="fail")
     reply = run_turn(connection, create_session(connection), "music on Saturday, no limit", model, no_embedding, live=None)["reply"]
-    assert "I chose Open Sketching instead of Late Jazz Set, which did not fit the schedule with your other stops." in reply
+    assert "Late Jazz Set" not in model.last_prompt("ReplyText")
+    assert "instead of" not in reply
+
+
+def placed_stops(candidate_ids):
+    return SimpleNamespace(candidate_ids=candidate_ids, timeline=[])
+
+
+def test_stops_added_to_fill_free_time_are_noted_only_against_a_plan_the_user_saw():
+    candidates = [priced("evt:pick", 0, 660, title="Picked Talk"), priced("evt:old", 0, 780, title="Old Stop"), priced("evt:new", 0, 900, title="New Stop")]
+    chosen_ids = ["evt:pick", "evt:old", "evt:new"]
+    first_plan = DayChoice("2026-12-05", placed_stops(chosen_ids), ["evt:pick"], candidates, context(), None)
+    assert substitution_notes(first_plan, {}) == []
+    follow_up = DayChoice("2026-12-05", placed_stops(chosen_ids), ["evt:pick"], candidates, context(), None, shown_ids=frozenset(["evt:pick", "evt:old"]))
+    assert substitution_notes(follow_up, {}) == ["I added New Stop to fill more of your free time on Sat, Dec 5."]
 
 
 def test_a_later_date_sees_and_skips_what_an_earlier_date_picked_in_the_same_turn(store):
@@ -611,4 +725,4 @@ def test_a_must_do_matches_whole_words_at_their_start(store):
         priced("evt:2", 0, 660, title="Start-Up Meetup"),
         priced("evt:3", 0, 660, title="Art Walk"),
     ]
-    assert must_do_ids(Constraints(must_do=["art", "the met"]), candidates) == {"evt:1", "evt:3"}
+    assert must_do_ids(named_among(["art", "the met"], candidates), candidates) == {"evt:1", "evt:3"}

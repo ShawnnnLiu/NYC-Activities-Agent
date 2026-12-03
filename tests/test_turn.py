@@ -96,7 +96,7 @@ def test_a_complete_request_builds_a_timed_day_with_three_choices_per_slot(store
     session_id = create_session(connection)
     result = run_turn(connection, session_id, "Saturday 10 to 9 from Times Square, $100", planning_model(ids), no_embedding)
     assert result["outcome"] == "valid_plan"
-    assert result["reply"] == "Here is your Saturday."
+    assert result["reply"] == "Here is your Saturday. Tap any choice in the panel to switch it."
     day = result["plan"].days[0]
     assert kept_in_order(selected_ids(day), [ids["jazz_brunch"], ids["gallery_talk"], ids["evening_comedy"]])
     assert len(day.legs) == len(day.slots) + 1
@@ -336,7 +336,7 @@ def test_a_short_follow_up_is_rewritten_before_extraction(store):
     explain_prompt = model.last_prompt("ReplyText")
     assert "What the user asked: " + rewritten in explain_prompt
     assert "What changed this turn: planned Sun, Dec 6; left Sat, Dec 5 as they were" in explain_prompt
-    assert "Do not mention switching choices in the panel again" in explain_prompt
+    assert "Do not mention switching choices in the panel. The app explains that." in explain_prompt
     assert "Do not mention the budget status or unpublished prices again" in explain_prompt
     assert result["reply"] == "Sunday's thin, nothing fits your hours."
 

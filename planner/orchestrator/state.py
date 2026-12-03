@@ -24,6 +24,9 @@ class TurnState(TypedDict, total=False):
     dates_to_plan: list[datetime.date]
     date_index: int
     instruction: str | None
+    named_places: dict[str, list]
+    must_do_asked: list[str]
+    money_by_date: dict
     previous_plan: Plan | None
     refresh_dates: list[datetime.date]
     recheck_dates: list[datetime.date]

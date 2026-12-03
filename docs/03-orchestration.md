@@ -81,6 +81,8 @@ The turn state lives in memory for one turn, and the parts marked "saved" are wr
 | `guard` | `input_check` | no | `safety`, `route`, and `reason` |
 | `missing` | `fill_constraints` | no | Required fields still missing |
 | `dates_to_plan` | `fill_constraints` | no | The dates this turn must plan or replan |
+| `named_places`, `must_do_asked` | `fill_constraints` | no | The listings each must-do place matches in the store, and the must-do places this message named, from 4.4 |
+| `money_by_date` | `allocate_budget` | no | The most each replanned date could spend, used for the reasons in 4.7 and 4.12 |
 | `candidates` | `retrieve_and_price` | yes | Priced candidates per date, kept so swaps and revisions do not retrieve again |
 | `outcome` | the exit node | yes | One of the outcomes in section 7 |
 | `reply` | the exit node | yes | The chat text |
@@ -191,6 +193,7 @@ Resolution and validation rules:
 | Eligibility | Only flags from the known list are kept. |
 | Age band | Needed only when nightlife is requested. |
 | Kinds to avoid or favour | The model maps "no museums" or "more markets" onto the fixed category list. A kind the user avoids is never also favoured, and "museums are fine again" removes it from the avoided list. Both lists stay with the session and are confirmed once in the reply. |
+| Must-do places | Kept in the user's words and casing, once each whatever the case, so a reply can repeat them. Before planning, code matches each one against every visitable venue and event title in the store, not one date's candidates, so the match never depends on what is open that day. A short name is expanded first ("the Met" is the Metropolitan Museum of Art, "MoMA" the Museum of Modern Art, "AMNH" the American Museum of Natural History). Then the strictest rule any listing meets wins: exactly the words of the title, so "the 9/11 Memorial Museum" is the museum and not the 9/11 Memorial beside it; then whole words of the title in any order, or a two-word title inside the phrase as in "ice skating at Wollman Rink"; then each word starting a title word in order, so "the Guggen" still finds the Guggenheim; then words of the listing's description with any ending, for an activity such as "ice skating", which both rinks offer. "MoMA" therefore matches MoMA and not MoMath, "the Met" the Metropolitan Museum of Art and not the Met Cloisters, and "the Brooklyn Museum" not the Brooklyn Children's Museum. A phrase that matches several listings is met by any one of them. The matches are kept for the turn as `named_places`, with the names the message itself insisted on as `must_do_asked`. |
 
 Required fields are the dates, the free window, the start location, and the budget.
 If any are missing, the node writes one clarifying question that lists all of them, and the turn ends with the `clarify` outcome.
@@ -211,7 +214,8 @@ Steps:
 
 **Built on 2026-11-26** as follows.
 
-1. Let `live_search` refresh the listings first when they are stale or missing for the date, then call `search_events` with the date, the free window, the start location, the cap from 4.11, the interests, the age band, the ids to exclude, and the kinds the user avoids.
+1. Let `live_search` refresh the listings first when they are stale or missing for the date, then call `search_events` with the date, the free window, the start location, the cap from 4.11, the interests, the age band, the ids to exclude, the kinds the user avoids, and the titles of the must-do places from 4.4.
+   The search ranks those places first, so neither its limit of 60 nor the shortlist below can cut one that passes the filters.
 2. If fewer than 12 candidates come back, let `live_search` fetch once more for that date and search again.
    Then confirm on their own pages the prices of curated venues whose evidence is older than 14 days.
 3. Call `price_items` for the candidates, for the party size, the date, and the user's flags.
@@ -219,7 +223,8 @@ Steps:
 4. Keep candidates with no usable price, with or without a limit: they count as unknown, never as $0, and make the budget `unverified`.
    This is decision 15 in [10](10-milestones-and-open-decisions.md#33-for-pricing-and-data), proposed on 2026-11-30 and awaiting team sign-off.
    Drop candidates whose committed price, the party total or the top of a range, is above the cap at every start time.
-5. Keep the top 30 by interest score, with at most 8 per category so the list stays varied.
+5. Keep the must-do places from 4.4 first, then the top 30 by interest score, with at most 8 per category so the list stays varied.
+   A must-do place takes one of its category's 8 places but is never dropped for the limit.
 6. Save the list to `candidates[date]`.
 
 Excluded ids are places the profile marks as visited or disliked, and items already picked on other dates of this plan, including the model's picks for dates planned earlier in the same turn.
@@ -262,7 +267,9 @@ The fallback means a model outage degrades the plan's quality but not its validi
 
 `schedule_and_validate` searches the feasible plans for one date:
 
-1. Weight each candidate: the model's picks highest, then their alternatives, then the rest by interest score, and a must-do activity above all.
+1. Weight each candidate: the model's picks highest, then their alternatives, then the rest by interest score.
+   A plan gains a large bonus for each must-do place from 4.4 it holds, counted once per place the user named, so "ice skating" needs one rink, not both.
+   The must-do listings are ranked first for the search below, so it always has them.
 2. Search combinations of the 14 best-weighted candidates, at most as many stops as the model picked, with at most 2 per category and no repeated activity.
    When the best of those plans leaves the day mostly free, or leaves two or more hours free in one stretch, insert more stops around it up to the stop limit, keeping every stop it has, so a thin pick list does not leave hours empty.
    That search looks first at the listings that still fit into the plan within the day's cap, then at the rest, so a tight budget does not leave it holding only stops it cannot afford.
@@ -282,11 +289,23 @@ The fallback means a model outage degrades the plan's quality but not its validi
    Every date always gets an option, so a turn never ends with fewer days than it planned; with no combination at all, each date is left empty.
    Between combinations with the same score, the more even split wins, then the cheaper one.
 2. Build each day, attach alternatives with the rules in 4.9, and recompute the whole plan with `refresh_plan`.
-3. Note each pick that was replaced or dropped, in plain words, for the reply, with its real reason: it is planned on another date, it does not fit the schedule with the other picks, the picks cost more than the money left for the date, or the day scores better without it.
+3. Note each pick that was replaced or dropped, in plain words, for the reply, with its real reason: it is planned on another date, it costs more than the money for the date by itself, it does not fit the schedule with the other picks, the picks together cost more than the money left for the date, or the day scores better without it.
+   A pick that is too expensive by itself is named with its price for the party, and with the fares there and back when only they push it over, such as "Grand Museum costs $30, and with $6 of fares there and back that comes to $36, more than your $30 budget."
+   Only a pick the user knows about gets a note: a stop they saw on that date in the previous plan, one they named as a must-do, or, on a turn that asks to change the plan, any of the model's picks for a date being replanned, since those picks are its answer to the request.
+   The model's other picks are a draft the user never sees, so on a first plan no draft pick is mentioned, and the reply never says "instead of" a place that is nowhere on screen.
    The budget is named only when there is a limit and it was the reason.
-   Stops added to fill free time are noted too, and a day that comes back with the same stops and times gets no notes.
+   Stops added to fill free time are noted only when the date had a plan before and the stop is new to it.
+   A day that comes back with the same stops and times gets no notes, unless the turn asked for a change: then a pick that did not make it is still explained, so "swap the first stop for a museum" never comes back unchanged without a reason.
    A dropped pick's replacement is one of its alternatives, then a stop of its kind; when the day also gained stops to fill free time, no other stop is called its replacement.
-4. A day that is mostly free gets a note, "Few listings fit this day", naming the kinds the user left out when they removed listings, and only suggestions that would add options inside the free window: never longer hours, and never a kind the user left out.
+   When the replacement was already on the day before, the note says it was kept rather than chosen.
+4. Each must-do place that is in no day of the final plan gets a note with the reason it is missing, when the user named it in this message or it was in the plan they saw, and no other note already explains it.
+   Code follows each of its listings on each date planned this turn as far as it got, and the one that came closest gives the reason: nothing by that name is listed; it is closed or not scheduled on those dates; it does not fit the free hours, is more than an hour from the start, needs an age, is nightlife, or is a kind the user left out; its price for the party is more than the money for the date; its price plus the fares there and back is; or it was affordable on its own but did not fit with the rest of the day.
+   Between two listings kept out for the same reason, the cheaper one came closer.
+   The money is checked twice: first against the most the date could ever spend, the shared cap for the dates being planned or the day limit when it is lower, so "more than your $70 budget" is said when no split of the budget could pay for it; then against what the other dates leave, as in "more than the $10 your budget leaves for Sun, Dec 13".
+   Both amounts are kept for every replanned date, even one that ended up empty, as `money_by_date` for the reply.
+   A free stop kept out by its fares is called free, and one with no published price is said to have none, rather than "costs $0".
+   Prices and dates appear in the note, never clock times, so the reply checks can verify every number.
+5. A day that is mostly free gets a note, "Few listings fit this day", naming the kinds the user left out when they removed listings, and only suggestions that would add options inside the free window: never longer hours, and never a kind the user left out.
    When other listings fit the free time but none fits the money left for the day, travel included, the note names the budget instead, with the amount left, and those listings count toward the "higher budget" suggestion.
 
 Because a plan with a cheaper stop scores the same as one with the expensive stop, minus travel, a cheaper suitable substitute is always tried before a stop is dropped.
@@ -396,29 +415,44 @@ The repair table in 4.10 is superseded by this search: a pick that does not fit 
 
 Purpose: write the short chat reply that goes with the plan.
 
-The itinerary view carries the details, so the reply stays short: 1 to 3 sentences and at most 90 words.
+The itinerary view carries the details, so the reply stays short: 1 to 3 sentences and at most 90 words, counting the panel tip below.
 The model call `explain_plan` on the lite tier receives the rewritten request, which dates changed this turn, its own previous reply, and the validated plan in compact form, with full detail only for the changed dates.
 
 The voice rules follow Grice's cooperative principle as Google's [conversation design guidance](https://developers.google.com/assistant/conversation-design/learn-about-conversation) applies it: answer what this turn asked, say only what is new, and keep turns short.
-With a limit, the reply gives the budget's reading on the first plan and when the reading changes, and the budget's status on the first plan, when it changes, and whenever it is not verified, such as "One stop has no published price, so I can't confirm the plan fits your budget."
-With no limit, the note that the total leaves out stops without a published price appears on the first plan only.
-The tip about switching choices appears on the first plan only.
+With a limit, the reply gives the budget's reading on the first plan and when the reading changes, and the budget's status on the first plan, when it changes, and whenever it is not verified.
+The status reaches the call as a plain sentence from code, such as "One stop has no published price, so I can't confirm the plan fits your budget.", and the plan text says it the same way, so the reply never repeats internal words such as "verified".
+With no limit, the sentence that the total leaves out the stops without a published price is passed on the first plan only, and only when the plan has such stops; the rule that such a stop is not free is given only then too.
+The tip about switching choices is not left to the call: on the first plan, code adds "Tap any choice in the panel to switch it." after the reply, in those exact words, and the call is told not to mention the panel.
 A day whose stops fill less than a third of its free window is marked mostly free, and its note and "what to relax" suggestions are passed on.
 The call also receives what the user likes, and is told to say plainly when no stop fits an interest, to say so when nothing changed, and never to claim a change that the notes and the changed dates do not show.
-Each stop in the plan text carries its kind, such as "kind museum", and code lists for each interest the stops on the changed days whose title or kind names it, or "none of them", so the reply never has to guess whether a day suits what the user likes.
+Each stop in the plan text carries its kind, such as "kind museum", and code lists for each interest the stops on the changed days whose title or kind names it, so the reply never has to guess whether a day suits what the user likes.
+When none does, a stop whose store description has every word of the interest counts, such as a rink described as a skating rink for "ice skating".
+Words match across common endings, so "skating" matches a description that says "skates".
+When still none does, code looks at the listings on those dates whose description has every word of the interest, and gives the reason the closest one is not in the plan, as for a must-do place, such as "ice skating: none of them, because The Rink at Bryant Park Winter Village costs $56.16 for 3 people, more than your $25 budget".
+A reason is given only when every such listing was kept out by its hours, distance, price, or another hard limit.
+When one of them could have fit on its own, it was simply not chosen, and when any word of the interest is in the description of a stop the plan does hold, that stop may already serve it; in both cases no reason is given.
+Then the line says only "none of them", and the call is told to give a reason only when the line gives one.
+An interest that is also a must-do place is left out of this list, since its note already covers it.
 For each replanned date that existed before, "What changed this turn" names the stops it gained, lost, moved (with the new start), and kept, so a stop that left the plan is a fact the reply can pass on rather than something it has to notice.
 
 Code check after the call:
 
-- Every dollar amount in the reply appears in the plan.
+- Every dollar amount in the reply appears in the plan, or in the notes and interest reasons code wrote for it.
 - Every clock time in the reply appears in the plan.
 - A time written right after a stop's name, as in "MoMA at 10:30 AM" or "MoMA from 10:30 AM to 1:00 PM", is that stop's start or end, not a leave time from a leg, unless the reply names the stop as where the user is heading, as in "head to MoMA at 10:20 AM".
 - Every item title in the reply appears in the plan.
+- No listing from this turn's candidates is named unless it is in the plan or in what the call was told: the request, the plan text with its notes, and what changed.
+  Titles of a single word are not checked, because they collide with ordinary words.
+- The reply says a stop was swapped or replaced, or that one was chosen over another, only when what changed or the notes show a stop that left the plan.
+- Amounts are written with a $ and digits, so every amount can be checked; "eighty dollars" and "sixty-dollar" fail.
+- Every letter or symbol outside plain ASCII appears in the plan or in what the call was told, so a word slipped in from another script, as in "Arts和Design", fails; punctuation such as curly quotes is allowed.
 - The reply does not claim a booking, a purchase, or a reservation.
 - A potential discount is not described as guaranteed.
 - No dollar amount of $0 appears unless a stop is known to be free.
+- When every stop has a published price, the reply does not say one lacks it, however it is worded: "without a listed price", "unpriced", or "lack published prices" fail.
+- With a limit, the reply does not say there is no budget limit, as in "there is no budget limit" or "you didn't set a budget".
 - The reply does not open with the same three words as the previous reply, and does not repeat a sentence from it.
-- A title may be cut short at a word boundary, but not changed.
+- A title may be cut short at a word boundary, such as before ", New York", but not changed, so "Indians" for "Indian" fails.
 
 A failing reply gets one retry with the problems listed.
 If the retry fails, code writes the reply from a template, so the turn never depends on this call.
