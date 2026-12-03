@@ -546,3 +546,41 @@ button {
     display: none;
   }
 }
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.profile-picker select,
+.profile-form input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: var(--panel);
+}
+
+.profile-form {
+  display: flex;
+  gap: 6px;
+}
+
+.profile-form[hidden] {
+  display: none;
+}
+
+.profile-summary .profile-error {
+  color: #b42318;
+}

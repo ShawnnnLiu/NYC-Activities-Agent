@@ -191,6 +191,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     plan_json TEXT,
     plan_version INTEGER NOT NULL DEFAULT 0,
     candidates_json TEXT NOT NULL DEFAULT '{}',
+    -- The profile this session reads and updates; NULL for a guest session.
+    profile_id TEXT REFERENCES profiles(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -224,4 +226,17 @@ CREATE TABLE IF NOT EXISTS swap_log (
     from_candidate TEXT NOT NULL,
     to_candidate TEXT NOT NULL,
     ts TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    flags TEXT NOT NULL DEFAULT '[]',
+    age_band TEXT NOT NULL DEFAULT 'unknown' CHECK (age_band IN ('unknown', 'under_18', '18_to_20', '21_plus')),
+    home_text TEXT,
+    home_neighborhood_id TEXT REFERENCES neighborhoods (id),
+    interests TEXT NOT NULL DEFAULT '[]',
+    visited TEXT NOT NULL DEFAULT '[]',
+    disliked TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
 );

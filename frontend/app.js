@@ -1,4 +1,13 @@
 const SESSION_KEY = "planner.session_id";
+const PROFILE_KEY = "planner.profile_id";
+const NEW_PROFILE = "__new";
+const FLAG_LABELS = {
+  student: "Student",
+  idnyc: "IDNYC",
+  library_card: "Library card",
+  nyc_resident: "NYC resident",
+  senior: "Senior",
+};
 const EXAMPLES = [
   "This Saturday 10am to 8pm, starting near Times Square, $60 budget. I like markets and history.",
   "Sunday afternoon 1pm to 9pm from Williamsburg, $40, something outdoors then a show.",
@@ -24,6 +33,9 @@ const CATEGORY_LABELS = {
 
 const view = {
   sessionId: null,
+  profileId: null,
+  profile: null,
+  profileError: null,
   plan: null,
   preferences: [],
   activeDate: null,
@@ -39,6 +51,11 @@ const budgetElement = document.getElementById("budget");
 const preferencesElement = document.getElementById("preferences");
 const tabsElement = document.getElementById("day-tabs");
 const dayElement = document.getElementById("day-view");
+const profileSelect = document.getElementById("profile-select");
+const profileForm = document.getElementById("profile-form");
+const profileName = document.getElementById("profile-name");
+const forgetButton = document.getElementById("forget-profile");
+const profileSummary = document.getElementById("profile-summary");
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -629,6 +646,135 @@ function removeIntro() {
   }
 }
 
+function storeValue(key, value) {
+  try {
+    if (value) {
+      localStorage.setItem(key, value);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch (error) {
+    console.warn("Could not remember " + key, error);
+  }
+}
+
+function storedValue(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (error) {
+    return null;
+  }
+}
+
+function profileSlug(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+async function loadProfiles() {
+  let profiles = [];
+  try {
+    profiles = (await api("GET", "/api/profiles")).profiles;
+  } catch (error) {
+    console.warn("Could not list profiles", error);
+  }
+  profileSelect.replaceChildren();
+  profileSelect.appendChild(new Option("Guest (nothing saved)", ""));
+  for (const profile of profiles) {
+    profileSelect.appendChild(new Option(profile.display_name, profile.id));
+  }
+  profileSelect.appendChild(new Option("+ New profile", NEW_PROFILE));
+  profileSelect.value = view.profileId || "";
+}
+
+async function refreshProfile() {
+  view.profile = null;
+  if (view.profileId) {
+    try {
+      view.profile = await api("GET", "/api/profiles/" + encodeURIComponent(view.profileId));
+    } catch (error) {
+      view.profileError = "Could not read your profile (" + error.message + ").";
+    }
+  }
+  renderProfile();
+}
+
+function renderProfile() {
+  profileSummary.replaceChildren();
+  forgetButton.hidden = !view.profileId;
+  const profile = view.profile;
+  if (view.profileError) {
+    profileSummary.appendChild(element("span", "profile-error", view.profileError));
+  } else if (profile) {
+    const parts = [];
+    if (profile.flags.length) {
+      parts.push(profile.flags.map(function (flag) { return FLAG_LABELS[flag] || flag; }).join(", "));
+    }
+    if (profile.interests.length) {
+      parts.push("likes " + profile.interests.join(", "));
+    }
+    if (profile.home_text) {
+      parts.push("starts from " + profile.home_text);
+    }
+    profileSummary.appendChild(element("span", "preferences-label", "Saved for " + profile.display_name + ":"));
+    profileSummary.appendChild(element("span", null, parts.length ? parts.join(" · ") : "nothing yet. Tell me about discounts you hold or what you like."));
+  }
+  profileSummary.hidden = !profileSummary.childNodes.length;
+}
+
+async function useProfile(profileId) {
+  view.profileId = profileId || null;
+  view.profileError = null;
+  storeValue(PROFILE_KEY, view.profileId);
+  profileSelect.value = view.profileId || "";
+  await newSession();
+}
+
+async function createProfile(name) {
+  const profileId = profileSlug(name);
+  if (!profileId) {
+    view.profileError = "Use letters or numbers for the profile name.";
+    renderProfile();
+    return;
+  }
+  try {
+    await api("PUT", "/api/profiles/" + encodeURIComponent(profileId), { display_name: name, updates: {} });
+  } catch (error) {
+    view.profileError = "Could not save the profile (" + error.message + ").";
+    renderProfile();
+    return;
+  }
+  profileForm.hidden = true;
+  profileSelect.hidden = false;
+  view.profileId = profileId;
+  await loadProfiles();
+  await useProfile(profileId);
+}
+
+async function forgetProfile() {
+  if (forgetButton.dataset.armed !== "1") {
+    // A second click within a few seconds confirms, so a stray click never deletes anything.
+    forgetButton.dataset.armed = "1";
+    forgetButton.textContent = "Click again to delete";
+    setTimeout(function () {
+      forgetButton.dataset.armed = "";
+      forgetButton.textContent = "Forget me";
+    }, 4000);
+    return;
+  }
+  forgetButton.dataset.armed = "";
+  forgetButton.textContent = "Forget me";
+  try {
+    await api("DELETE", "/api/profiles/" + encodeURIComponent(view.profileId));
+  } catch (error) {
+    view.profileError = "Could not delete the profile (" + error.message + ").";
+    renderProfile();
+    return;
+  }
+  view.profileId = null;
+  await loadProfiles();
+  await useProfile(null);
+}
+
 async function sendMessage(text) {
   removeIntro();
   addMessage("user", text);
@@ -646,11 +792,25 @@ async function sendMessage(text) {
     addMessage("agent", "That didn't go through (" + error.message + "). Please try again.");
   }
   setBusy(false);
+  // The turn may have saved new facts to the profile.
+  refreshProfile();
   input.focus();
 }
 
 async function newSession() {
-  const result = await api("POST", "/api/sessions");
+  let result;
+  try {
+    result = await api("POST", "/api/sessions", { profile_id: view.profileId });
+  } catch (error) {
+    if (error.status !== 404 || !view.profileId) {
+      throw error;
+    }
+    // The stored profile was deleted elsewhere: continue as a guest.
+    view.profileId = null;
+    storeValue(PROFILE_KEY, null);
+    await loadProfiles();
+    result = await api("POST", "/api/sessions", { profile_id: null });
+  }
   view.sessionId = result.session_id;
   view.plan = null;
   view.preferences = [];
@@ -664,11 +824,15 @@ async function newSession() {
   messagesElement.replaceChildren();
   renderIntro();
   renderPlan();
+  refreshProfile();
 }
 
 async function loadSession(sessionId) {
   const session = await api("GET", "/api/sessions/" + sessionId);
   view.sessionId = sessionId;
+  view.profileId = session.profile_id || null;
+  storeValue(PROFILE_KEY, view.profileId);
+  profileSelect.value = view.profileId || "";
   view.plan = session.plan;
   view.preferences = session.preferences || [];
   messagesElement.replaceChildren();
@@ -679,6 +843,7 @@ async function loadSession(sessionId) {
     addMessage(turn.role, turn.text, turn.events);
   }
   renderPlan();
+  refreshProfile();
 }
 
 function rememberedSession() {
@@ -711,6 +876,8 @@ async function showSetupProblems() {
 
 async function start() {
   showSetupProblems();
+  view.profileId = storedValue(PROFILE_KEY);
+  await loadProfiles();
   const remembered = rememberedSession();
   if (remembered) {
     try {
@@ -743,6 +910,41 @@ input.addEventListener("keydown", function (event) {
 document.getElementById("new-chat").addEventListener("click", function () {
   if (!view.busy) {
     newSession();
+  }
+});
+
+profileSelect.addEventListener("change", function () {
+  if (view.busy) {
+    profileSelect.value = view.profileId || "";
+    return;
+  }
+  if (profileSelect.value === NEW_PROFILE) {
+    profileSelect.hidden = true;
+    profileForm.hidden = false;
+    profileName.value = "";
+    profileName.focus();
+    return;
+  }
+  useProfile(profileSelect.value);
+});
+
+profileForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  const name = profileName.value.trim();
+  if (name) {
+    createProfile(name);
+  }
+});
+
+document.getElementById("profile-cancel").addEventListener("click", function () {
+  profileForm.hidden = true;
+  profileSelect.hidden = false;
+  profileSelect.value = view.profileId || "";
+});
+
+forgetButton.addEventListener("click", function () {
+  if (!view.busy) {
+    forgetProfile();
   }
 });
 

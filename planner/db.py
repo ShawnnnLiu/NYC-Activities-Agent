@@ -5,6 +5,7 @@ from planner import config
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 ADDED_COLUMNS = [
+    ("sessions", "profile_id", "TEXT REFERENCES profiles(id) ON DELETE SET NULL"),
     ("venues", "image_url", "TEXT"),
     ("events", "image_url", "TEXT"),
     ("venues", "fees_cents", "INTEGER NOT NULL DEFAULT 0"),

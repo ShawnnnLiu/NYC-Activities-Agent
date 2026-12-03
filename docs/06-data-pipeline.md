@@ -194,7 +194,7 @@ The whole load is one transaction, so a failed load leaves the store as it was.
 | Source priority | Curated, then Ticketmaster, then Parks, then permitted events, then niche snapshots |
 | Provenance | Every row keeps its source, source id, source URL, and fetch time |
 
-## 6. Travel times (Proposed)
+## 6. Travel times (Built on 2026-11-30)
 
 The proposal says travel times come from a cached table of common routes, to stay inside API limits.
 How the table is filled is still open.
@@ -207,6 +207,14 @@ How the table is filled is still open.
 
 Recommended: start with the calibrated estimate so scheduling is unblocked, record `source` as `estimate` on those rows, and replace them with routed values if time allows.
 Whichever option is used, report the error on a held-out sample of pairs, because every schedule depends on these numbers.
+
+**Built on 2026-11-30** with the calibrated estimate, in `planner/ingest/travel_table.py`:
+
+- 10 routes between neighborhood centroids were checked in Google Maps: transit, the fastest option departing Wednesday, December 2, 2026, around noon. They are in `data/curated/travel_checks.csv`.
+- The fit is `minutes = 21.9 + 0.64 x ride`, where the ride is the distance-based subway time from `get_travel`.
+- Held out one route at a time, the error is 6.1 minutes on average and 8 at most. `get_travel`'s own estimate is off by 6.2 on average and 13 at most.
+- A plain scale on the ride time, the first version, was worse than no calibration: 7.8 minutes on average and 18 at most. Short trips take longer than their distance suggests, because of the walk to and from stations, and long trips are faster, because of express trains.
+- The rows are written with `source` set to `calibrated_estimate`, and `get_travel` keeps marking them as estimates.
 
 Late-night rows must be slower than daytime rows.
 The fare is read from the official fare page, stored in the table with its date, and never written as a constant in code.
@@ -281,7 +289,7 @@ Set `PLANNER_LIVE_LOOKUP=0` to plan from the store only, for example in a demo w
 3. Decide whether "Special Event" is worth a hand filter. The other permitted-event types were settled on 2026-11-24, see 2.2.
 4. Decide how events from sources with no price field are priced: unknown, or a cited source-wide rule.
 5. Extend the venue list and the discount rules beyond the first 7 venues, with a source and a verified date on every row.
-6. Choose the travel time method and measure its error.
+6. Choose the travel time method and measure its error. Done on 2026-11-30, see section 6.
 7. Decide which niche sources, if any, are in.
 
 Status on 2026-12-01: point 1 is waiting on the key; point 2 is done, see 2.2; point 5 is done, see section 3.

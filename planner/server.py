@@ -10,7 +10,15 @@ from pydantic import BaseModel, Field
 
 from planner import config, db, diagnostics
 from planner.llm import GeminiClient
+from planner.memory.profiles import (
+    ProfileError,
+    clear_profile,
+    get_profile,
+    list_profiles,
+    save_profile,
+)
 from planner.memory.session import (
+    ProfileNotFound,
     SessionNotFound,
     create_session,
     load_events_by_turn,
@@ -34,6 +42,16 @@ locks_guard = threading.Lock()
 
 class MessageRequest(BaseModel):
     text: str = Field(min_length=1)
+
+
+class SessionRequest(BaseModel):
+    profile_id: str | None = None
+
+
+class ProfileRequest(BaseModel):
+    # A partial update, checked field by field in planner/memory/profiles.py.
+    updates: dict = Field(default_factory=dict)
+    display_name: str | None = None
 
 
 class SwapRequest(BaseModel):
@@ -93,10 +111,56 @@ def health():
 
 
 @app.post("/api/sessions")
-def start_session():
+def start_session(request: SessionRequest | None = None):
+    profile_id = None if request is None else request.profile_id
     connection = open_store()
     try:
-        return {"session_id": create_session(connection)}
+        return {"session_id": create_session(connection, profile_id), "profile_id": profile_id}
+    except ProfileNotFound as error:
+        raise HTTPException(status_code=404, detail="That profile does not exist.") from error
+    finally:
+        connection.close()
+
+
+@app.get("/api/profiles")
+def profiles():
+    connection = open_store()
+    try:
+        return {"profiles": list_profiles(connection)}
+    finally:
+        connection.close()
+
+
+@app.get("/api/profiles/{profile_id}")
+def read_profile(profile_id: str):
+    connection = open_store()
+    try:
+        profile = get_profile(connection, profile_id)
+    finally:
+        connection.close()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="That profile does not exist.")
+    return profile
+
+
+@app.put("/api/profiles/{profile_id}")
+def write_profile(profile_id: str, request: ProfileRequest):
+    connection = open_store()
+    try:
+        return save_profile(connection, profile_id, request.updates, request.display_name)
+    except ProfileError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    finally:
+        connection.close()
+
+
+@app.delete("/api/profiles/{profile_id}")
+def delete_profile(profile_id: str):
+    connection = open_store()
+    try:
+        if not clear_profile(connection, profile_id):
+            raise HTTPException(status_code=404, detail="That profile does not exist.")
+        return {"deleted": profile_id}
     finally:
         connection.close()
 
@@ -113,6 +177,7 @@ def read_session(session_id: str):
             turns.append(turn)
         return {
             "session_id": session_id,
+            "profile_id": session["profile_id"],
             "constraints": dump(session["constraints"]),
             "preferences": preference_lines(session["constraints"]),
             "plan": dump(session["plan"]),

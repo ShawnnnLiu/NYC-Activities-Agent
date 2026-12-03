@@ -43,6 +43,11 @@ VENUE_COLUMNS = [
     "verified_at", "embedding", "fees_cents", "price_basis", "price_check_text", "hours_valid_from", "hours_valid_to",
 ]
 CURATED_SOURCE = "curated"
+TRAVEL_FILE = "travel_times.csv"
+TRAVEL_COLUMNS = [
+    "origin_id", "dest_id", "period", "walk_min", "transit_min", "transit_fare_cents", "source", "computed_at",
+]
+TRAVEL_PERIODS = {"day", "late"}
 RULE_COLUMNS = [
     "venue_id", "program", "label", "requires_flag", "price_type", "value", "weekdays", "start_min", "end_min",
     "valid_from", "valid_to", "needs_advance_step", "advance_step", "source_url", "verified_at", "notes",
@@ -392,6 +397,49 @@ def write_curated_details(connection, schedule, rules):
         connection.execute(statement, values_in_order(values, RULE_COLUMNS))
 
 
+def read_travel_times(curated_dir, neighborhood_ids):
+    """Rows of travel_times.csv, written by planner.ingest.travel_table. The file is optional."""
+    path = curated_dir / TRAVEL_FILE
+    if not path.exists():
+        return []
+    with open(path, newline="", encoding="utf-8") as handle:
+        raw_rows = list(csv.DictReader(handle))
+    rows = []
+    for line_number, row in enumerate(raw_rows, start=2):
+        where = TRAVEL_FILE + " line " + str(line_number)
+        if row["origin_id"] not in neighborhood_ids or row["dest_id"] not in neighborhood_ids:
+            raise ValueError(where + ": unknown neighborhood")
+        if row["period"] not in TRAVEL_PERIODS:
+            raise ValueError(where + ": period must be day or late")
+        transit_min = optional_int(row["transit_min"])
+        fare = optional_int(row["transit_fare_cents"])
+        if transit_min is None or transit_min <= 0 or fare is None or fare < 0:
+            raise ValueError(where + " needs a positive transit_min and a fare")
+        if not optional_text(row["source"]) or not optional_text(row["computed_at"]):
+            raise ValueError(where + " needs a source and computed_at")
+        rows.append({
+            "origin_id": row["origin_id"],
+            "dest_id": row["dest_id"],
+            "period": row["period"],
+            "walk_min": optional_int(row["walk_min"]),
+            "transit_min": transit_min,
+            "transit_fare_cents": fare,
+            "source": row["source"],
+            "computed_at": row["computed_at"],
+        })
+    return rows
+
+
+def load_travel_times(connection, curated_dir, neighborhoods):
+    neighborhood_ids = set()
+    for row in neighborhoods:
+        neighborhood_ids.add(row["id"])
+    rows = read_travel_times(curated_dir, neighborhood_ids)
+    if rows:
+        replace_all(connection, "travel_times", TRAVEL_COLUMNS, rows)
+    return len(rows)
+
+
 def read_staged_source(directory):
     records = read_records(directory / "records.jsonl")
     vectors = np.load(directory / "embeddings.npy")
@@ -594,6 +642,7 @@ def load_store(connection, staging_dir=None, curated_dir=None):
                 sync_source(connection, "events", "source_event_id", EVENT_COLUMNS, source, event_rows, stats)
                 record_run(connection, stats, started_at)
             write_curated_details(connection, schedule, rules)
+            load_travel_times(connection, curated_dir, neighborhoods)
     except Exception as error:
         with connection:
             for stats in stats_by_source.values():

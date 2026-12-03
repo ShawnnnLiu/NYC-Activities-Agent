@@ -15,6 +15,8 @@ The store's tables are described in [docs/04](../docs/04-data-model.md).
 | `curated/place_aliases.csv` | Neighborhood names and landmarks that users type, each mapped to a neighborhood |
 | `curated/venues.csv` | Visitable venues checked on their own pages: price, price basis, fees, the text the live check looks for, hours, and the dates those hours hold |
 | `curated/discount_rules.csv` | Student, senior, resident, and free-hours rules for those venues, each with its conditions and source |
+| `curated/travel_checks.csv` | Transit times checked by hand for sample neighborhood pairs, read from a trip planner. `planner.ingest.travel_table` fits its estimate to them. |
+| `curated/travel_times.csv` | Built by `python -m planner.ingest.travel_table` from the checks, and loaded into `travel_times`. See "Travel times" below. |
 | `reference/community_districts.geojson` | NYC community district boundaries with water areas included, from NYC Open Data dataset `6ak9-vek3`, plus each district's land centroid from dataset `5crt-au7u`. Used to place records by coordinates and to find their borough. |
 | `planner.db` | The store, built from `staging/` and `curated/`. It is not committed, because it can be rebuilt in under a second with no API key. |
 
@@ -125,6 +127,17 @@ Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row
 - Queries must be embedded as `task: search result | query: {query}`, through `planner.embeddings.embed_queries`, or the scores are not comparable.
 - Both formats follow Google's guidance for retrieval with this model.
 - The store keeps each query vector in `embedding_cache`, so a repeated interest costs no API call.
+
+## Travel times
+
+`curated/travel_times.csv` holds a transit time for every ordered pair of the 33 neighborhoods, by day and late at night, 2,112 rows.
+
+- 10 routes between neighborhood centroids were checked in Google Maps on 2026-11-30: transit, the fastest option departing Wednesday, December 2, 2026, around noon.
+- The fit is `minutes = 21.9 + 0.64 x ride`, where the ride is `get_travel`'s distance-based subway time. Late at night adds 10 minutes, as `get_travel` does.
+- On routes left out of the fit, the error is 6.1 minutes on average and 8 at most. `get_travel`'s own estimate is off by 6.2 on average and 13 at most, so the fit mainly removes the large misses.
+- A plain scale on the ride time was tried first and was worse than no calibration, 7.8 minutes on average and 18 at most: short trips take longer than their distance suggests because of the walk to and from stations, and long trips are faster because of express trains.
+- Every row is still an estimate, and `get_travel` marks it as one.
+- To refit, add routes to `curated/travel_checks.csv` and run `python -m planner.ingest.travel_table`, then `python -m planner.ingest.load`.
 
 ## Known gaps
 

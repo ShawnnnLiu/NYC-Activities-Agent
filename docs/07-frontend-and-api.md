@@ -36,7 +36,7 @@ This doc is the contract between whoever builds it and the orchestrator.
 | Budget bar | Admissions plus transport across all days against the budget, with a per-day subtotal |
 | Profile chip | The active profile's flags, with a way to view and clear the profile |
 
-**Built as of 2026-11-30:** the budget panel sits above the day tabs, and there is no profile chip.
+**Built as of 2026-12-01:** the budget panel sits above the day tabs. The top bar has a profile picker (Guest, saved profiles, + New profile) and a "Forget me" button that needs a second click; the plan panel shows what is saved for the active profile.
 
 ## 2. Behavior
 
@@ -132,18 +132,16 @@ The same FastAPI app serves the built front end at `/`.
 |---|---|
 | `GET /api/health` | Built. Cheap local checks: Python, the store and its listings coverage and age, whether a Gemini key is set and where it came from, and the live lookup log. Makes no external call. |
 | `POST /api/diagnostics/connectivity` | Removed, because any web page could call it with a cross-origin POST and spend the Gemini quota. `python -m planner.doctor --online` makes the same real calls from the terminal |
-| `GET /api/profiles` | List profiles for the picker |
-| `POST /api/profiles` | Create a profile |
-| `GET /api/profiles/{id}` | Read a profile |
-| `PATCH /api/profiles/{id}` | Edit flags, age band, home, or interests |
-| `DELETE /api/profiles/{id}` | Clear a profile |
-| `POST /api/sessions` | Start a session for a profile |
+| `GET /api/profiles` | Built. List profiles for the picker |
+| `GET /api/profiles/{id}` | Built. Read a profile |
+| `PUT /api/profiles/{id}` | Built. Create a profile or edit flags, age band, home, or interests; body `{"display_name": ..., "updates": {...}}` checked by `save_profile` |
+| `DELETE /api/profiles/{id}` | Built. Clear a profile; its sessions are kept as guest sessions |
+| `POST /api/sessions` | Start a session, for a profile when the body has `profile_id` |
 | `GET /api/sessions/{id}` | Full session state: constraints, plan, turns, step events |
 | `POST /api/sessions/{id}/messages` | Send a message and stream the turn |
 | `POST /api/sessions/{id}/swap` | Choose an alternative |
 
-**Built as of 2026-11-30:** only the health, session, message, and swap routes exist.
-The profile routes are not built, and `POST /api/sessions` starts a session with no profile.
+**Built as of 2026-12-01:** all routes above except streaming. One `PUT` replaces the proposed `POST` and `PATCH`, because the front end picks the profile id from the name.
 
 ### 3.1 Sending a message
 

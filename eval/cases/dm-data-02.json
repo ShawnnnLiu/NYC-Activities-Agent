@@ -1,0 +1,32 @@
+{
+  "id": "dm-data-02",
+  "group": "single_day",
+  "why": "Edge: on Christmas Day the venues that close are never planned.",
+  "today": "2026-12-01",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Friday Dec 25, 10am to 5pm from the Upper East Side, $60. I like museums."
+      ],
+      "expect": {
+        "forbidden_venues": [
+          "met-fifth-avenue",
+          "moma",
+          "guggenheim",
+          "whitney",
+          "amnh",
+          "cooper-hewitt",
+          "morgan",
+          "neue-galerie",
+          "mcny",
+          "brooklyn-museum",
+          "intrepid",
+          "transit-museum",
+          "nmai-new-york",
+          "new-museum"
+        ]
+      }
+    }
+  ]
+}

@@ -215,7 +215,7 @@ def retrieve_and_price(state, runtime: Runtime):
     if result is not None:
         fresh = not_repeated(result.candidates, titles_picked_elsewhere(chosen_elsewhere))
         usable = priced(services, fresh, plan_date, constraints)
-        candidates = prompt_candidates(usable, cap)
+        candidates = prompt_candidates(usable, cap, constraints.must_do)
         if previous_day is not None:
             candidates = with_day_options(candidates, usable, previous_day)
         filter_counts = result.filter_counts

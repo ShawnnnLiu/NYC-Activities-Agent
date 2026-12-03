@@ -10,7 +10,18 @@
 <body>
   <header class="topbar">
     <h1>NYC Activities Planner</h1>
-    <button id="new-chat" class="ghost" type="button">New chat</button>
+    <div class="topbar-actions">
+      <label class="profile-picker">Profile
+        <select id="profile-select" aria-label="Profile"></select>
+      </label>
+      <form id="profile-form" class="profile-form" hidden>
+        <input id="profile-name" maxlength="40" placeholder="Your first name" aria-label="Profile name" autocomplete="off">
+        <button type="submit">Save</button>
+        <button id="profile-cancel" class="ghost" type="button">Cancel</button>
+      </form>
+      <button id="forget-profile" class="ghost" type="button" hidden>Forget me</button>
+      <button id="new-chat" class="ghost" type="button">New chat</button>
+    </div>
   </header>
   <div id="setup-banner" class="setup-banner" role="status" hidden></div>
   <main class="layout">
@@ -23,6 +34,7 @@
     </section>
     <section class="plan" aria-label="Plan">
       <div id="budget" class="budget"></div>
+      <div id="profile-summary" class="preferences profile-summary" hidden></div>
       <div id="preferences" class="preferences" hidden></div>
       <div id="day-tabs" class="day-tabs" role="tablist"></div>
       <div id="day-view" class="day-view"></div>

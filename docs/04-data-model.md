@@ -632,5 +632,5 @@ Both `hard` and `budget` block a plan.
 | Events and venue visits | Hard filters on date, hours, area, price, and age. The survivors are ranked by cosine similarity between the item embedding and the embedding of the closest of the user's interests, each embedded separately. |
 | Discounts | Exact match on venue, eligibility flag, weekday, time, and date range. Never a fuzzy match, because a fuzzy match is how an agent ends up calling something free when it is not. |
 | Travel | Exact lookup on the neighborhood pair and period |
-| Profile | Loaded at the start of every turn |
+| Profile | Built on 2026-12-01. Read once when a session starts: flags, age band, interests, and home become the starting constraints, never dates, hours, or a budget. After a turn that changes the plan or asks a question, new flags, a known age band, and new interests are written back through `save_profile`. A failed write is logged and never fails the turn. Guest sessions read and write nothing. |
 | Session state | Loaded at the start of every turn. Model calls get the state plus the last few turns, not the whole transcript. |

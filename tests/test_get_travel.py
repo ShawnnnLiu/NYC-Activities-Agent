@@ -46,6 +46,18 @@ def test_nearby_neighborhoods_walk_and_distant_ones_take_estimated_transit():
     assert late["minutes"] > far["minutes"]
 
 
+class CalibratedRowTable:
+    def execute(self, query):
+        return [{"origin_id": "mn-02", "dest_id": "mn-12", "period": "day", "walk_min": None, "transit_min": 41,
+                 "transit_fare_cents": 300, "source": "calibrated_estimate"}]
+
+
+def test_a_calibrated_table_row_is_still_marked_as_an_estimate():
+    trip = Travel(CalibratedRowTable(), NEIGHBORHOODS).trip("mn-02", "mn-12", 600)
+    assert trip["minutes"] == 41
+    assert trip["estimated"] is True
+
+
 def test_a_table_row_wins_over_the_estimate():
     trip = Travel(OneRowTable(), NEIGHBORHOODS).trip("mn-02", "mn-12", 600)
     assert trip == {"mode": "transit", "minutes": 41, "fare_cents": 300, "period": "day", "estimated": False}

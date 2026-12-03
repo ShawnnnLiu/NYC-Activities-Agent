@@ -14,6 +14,7 @@ STATION_ACCESS_AND_WAIT_MIN = 10
 LATE_NIGHT_EXTRA_WAIT_MIN = 10
 # MTA base subway and bus fare of $3.00 since January 4, 2026: https://www.mta.info/press-release/mta-board-adopts-fare-and-toll-increases-take-effect-january-2026
 BASE_FARE_CENTS = 300
+CALIBRATED_SOURCE = "calibrated_estimate"
 
 
 class Travel:
@@ -32,7 +33,7 @@ class Travel:
 
     def load_table(self):
         rows = {}
-        query = "SELECT origin_id, dest_id, period, walk_min, transit_min, transit_fare_cents FROM travel_times"
+        query = "SELECT origin_id, dest_id, period, walk_min, transit_min, transit_fare_cents, source FROM travel_times"
         for row in self.connection.execute(query):
             rows[(row["origin_id"], row["dest_id"], row["period"])] = dict(row)
         return rows
@@ -83,12 +84,14 @@ def walks(walk_min, transit_min, max_walk_min, walk_to_save_fares):
 
 
 def from_table_row(row, period, max_walk_min=MAX_WALK_MIN, walk_to_save_fares=False):
+    # A row built by planner.ingest.travel_table is a calibrated estimate, not a measured trip, so it stays marked as one.
+    estimated = row.get("source") == CALIBRATED_SOURCE
     if walks(row["walk_min"], row["transit_min"], max_walk_min, walk_to_save_fares):
-        return walk(row["walk_min"], period, False)
+        return walk(row["walk_min"], period, estimated)
     return {
         "mode": "transit",
         "minutes": row["transit_min"],
         "fare_cents": row["transit_fare_cents"],
         "period": period,
-        "estimated": False,
+        "estimated": estimated,
     }

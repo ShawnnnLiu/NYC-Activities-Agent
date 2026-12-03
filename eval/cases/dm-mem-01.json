@@ -1,0 +1,58 @@
+{
+  "id": "dm-mem-01",
+  "group": "memory",
+  "why": "Success: facts said in one chat are used in the next chat without being repeated.",
+  "today": "2026-12-01",
+  "profile": {
+    "id": "eval-kani",
+    "display_name": "Kani"
+  },
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 5, 10am to 6pm from Times Square, $40. I'm a student and I like museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "eligibility": [
+          "student"
+        ],
+        "applied_flags_within_profile": true,
+        "profile_after": {
+          "flags_include": [
+            "student"
+          ],
+          "interests_include": [
+            "museums"
+          ]
+        }
+      }
+    },
+    {
+      "turns": [
+        "Sunday Dec 6, 11am to 5pm from Chelsea, $30."
+      ],
+      "expect_start": {
+        "eligibility": [
+          "student"
+        ],
+        "interests_include": [
+          "museums"
+        ]
+      },
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "eligibility": [
+          "student"
+        ],
+        "applied_flags_within_profile": true
+      }
+    }
+  ]
+}

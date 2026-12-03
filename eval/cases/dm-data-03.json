@@ -1,0 +1,20 @@
+{
+  "id": "dm-data-03",
+  "group": "single_day",
+  "why": "Edge: a rink is never counted as free when skating there needs a rental.",
+  "today": "2026-12-01",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 10am to 4pm from Midtown, $60. I want to go ice skating."
+      ],
+      "expect": {
+        "venue_price_at_least": {
+          "bryant-park-rink": 1872,
+          "wollman-rink": 4000
+        }
+      }
+    }
+  ]
+}
