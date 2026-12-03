@@ -38,8 +38,8 @@ flowchart LR
 | Tools | `search_events`, `live_search`, `price_items`, `get_travel`, `check_plan`, `save_profile` | [05](05-tools.md) |
 | Orchestrator | Runs one turn: input check, routing, constraints, the per-date plan loop, repair, explanation, output check | [03](03-orchestration.md) |
 | Model client | One wrapper for every model call: structured output, retries, fallback model, evaluation cache | [03](03-orchestration.md#5-model-calls) |
-| HTTP API | Sessions, messages with a streamed step log, swaps, profiles | [07](07-frontend-and-api.md) |
-| Front end | Chat beside a day-by-day itinerary with alternatives, a budget bar, and a step log | [07](07-frontend-and-api.md) |
+| HTTP API | Guest sessions, messages with completed-turn events, and swaps. Streaming and profiles are deferred. | [07](07-frontend-and-api.md) |
+| Front end | React guest chat, Trip context, a day-by-day itinerary with pricing and alternatives, a budget bar, and completed-turn execution records | [07](07-frontend-and-api.md) |
 
 ## 2. Tech stack (Proposed)
 
@@ -57,8 +57,8 @@ It reuses the stack that already passed in-person grading for HW3, where a clean
 | Store | One SQLite file through the standard library `sqlite3` module | Decided. Graders run the zip from a README with no services to start. | None |
 | Data contracts | Pydantic models, shared by the tools, the orchestrator, and the API | One definition gives validation, the JSON schema for model output, and the API types | Hand-written dicts |
 | Server | FastAPI with uvicorn, which also serves the built front end | One command on one port | Separate front-end server |
-| Progress stream | Server-sent events on the message endpoint | The step log and the itinerary fill in while the agent works | Polling |
-| Front end | React with Vite and TypeScript | Matches HW3. Types can be generated from the Pydantic models. | Streamlit or Gradio, which make the alternatives dropdown and day tabs harder to polish |
+| Progress stream (deferred) | Proposed server-sent events on the message endpoint | The proposed log and itinerary would fill in as the agent works | Polling |
+| Front end (built) | React, Vite, TypeScript, Tailwind, and shadcn/ui | Matches HW3. The client types describe the FastAPI response fields it reads. | Streamlit or Gradio, which make the alternatives dropdown and day tabs harder to polish |
 | Tests | `pytest`, with a fake model client and a small seeded database | Orchestration can be tested with no API calls | None |
 
 Known-good version pins from HW3, as a starting set for `requirements.txt` and `package.json`:
@@ -136,6 +136,9 @@ NYC-Activities-Agent/
       normalize.py
       embed.py
   frontend/
+    workspace/       # React source and bundled assets
+    legacy/          # Original static frontend
+    dist/            # Generated build, ignored by Git
   data/
     planner.db
     curated/
@@ -196,7 +199,7 @@ The numeric limits live in the same file and are listed in [03](03-orchestration
 ## 5. Run flow (Built on 2026-11-26)
 
 The commands for Windows PowerShell and for macOS or Linux are in the [README](../README.md#running-the-agent-on-your-computer).
-The front end is plain HTML, CSS, and JavaScript served by FastAPI, so there is no Node build step.
+Build the React workspace before starting FastAPI to serve it at `/`. The original HTML, CSS, and JavaScript frontend is still available at `/legacy/` and serves `/` if the build is absent at startup. The [frontend README](../frontend/README.md) covers the Vite development server and hot reload.
 The store is not committed: `python -m planner.ingest.load` builds it from the committed staging files in about a second, with no key and no network.
 Refreshing the listings is a separate command pair, `python -m planner.ingest.run --source all` then `python -m planner.ingest.load`.
 `python -m planner.doctor` reports the setup, and `--online` adds real Gemini and live source calls.

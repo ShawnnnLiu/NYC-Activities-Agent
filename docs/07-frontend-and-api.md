@@ -1,10 +1,9 @@
 # 07 Front end and API
 
 The screen layout and its behavior are decided: a chat window beside a day-by-day itinerary with tabs, a dropdown of alternatives on each event, three price numbers per item, a budget bar, and a step log.
-The HTTP API, the event stream, and the component details are proposed.
+The original design and legacy behavior are retained below, with the current React behavior called out separately. Profile management and the event stream remain proposed.
 
-The front end has no owner recorded yet.
-This doc is the contract between whoever builds it and the orchestrator.
+See the [frontend README](../frontend/README.md) for the workspace structure and development commands.
 
 ## 1. Screen layout (Decided)
 
@@ -36,7 +35,9 @@ This doc is the contract between whoever builds it and the orchestrator.
 | Budget bar | Admissions plus transport across all days against the budget, with a per-day subtotal |
 | Profile chip | The active profile's flags, with a way to view and clear the profile |
 
-**Built as of 2026-12-01:** the budget panel sits above the day tabs. The top bar has a profile picker (Guest, saved profiles, + New profile) and a "Forget me" button that needs a second click; the plan panel shows what is saved for the active profile.
+**Legacy frontend (built as of 2026-12-01):** the budget panel sits above the day tabs. The top bar has a profile picker (Guest, saved profiles, + New profile) and a "Forget me" button that needs a second click; the plan panel shows what is saved for the active profile.
+
+**React workspace:** guest users can start with optional presets and a description. After the session starts, the Assistant shows the conversation and read-only Trip context, with the original submitted request available separately. The itinerary and budget appear when the backend returns a plan. Day tabs appear for multi-day plans. It has no profile picker yet.
 
 ## 2. Behavior
 
@@ -51,8 +52,10 @@ This doc is the contract between whoever builds it and the orchestrator.
 - Both cases read the `swap_safe` and `blocked_by` fields, and an alternative can become available again after another swap.
 - Anything bigger than a swap goes through chat.
 
-**Built as of 2026-11-30:** instead of a dropdown, each slot shows up to three options as cards side by side, stacked on a phone, with the pick highlighted.
+**Legacy frontend:** instead of a dropdown, each slot shows up to three options as cards side by side, stacked on a phone, with the pick highlighted.
 An option that cannot be chosen is greyed out and says why.
+
+**React workspace:** Pricing and Alternatives share a collapsible area under the selected activity. Alternatives shows a count and is hidden when there are no choices. Available choices show backend-provided cost and travel changes, and blocked choices show the reason. The itinerary and budget update after the swap succeeds.
 
 ### 2.2 Prices (Decided)
 
@@ -68,11 +71,13 @@ An option that cannot be chosen is greyed out and says why.
 
 Every price links to its source and shows the date it was fetched or verified.
 
-**Built on 2026-11-26:** each stop also shows its price basis, such as "Adult, bought at the box office", any mandatory fee, notes on the price, and "price checked" with the date of the last confirmation.
-**Changed on 2026-11-30:** notes on the counted price come first and carry no label, such as "The students price is counted for your ticket only; the others pay $30".
+**Legacy frontend:** each stop also shows its price basis, such as "Adult, bought at the box office", any mandatory fee, notes on the price, and "price checked" with the date of the last confirmation.
+Notes on the counted price come first and carry no label, such as "The students price is counted for your ticket only; the others pay $30".
 Only the conditions that are not counted, such as student or senior prices the user did not claim or pay-what-you-wish without a minimum, end in "(not counted)".
 Each alternative shows how much it changes the trip total, including fares, or why it cannot be chosen: over the limit by an amount, the schedule, or a duplicate.
 An alternative without a published price can be chosen, and its cost change reads "unknown".
+
+**React workspace:** the Pricing disclosure shows admission, fees, applied and potential discounts, group totals, pricing evidence, and source links when available. NYC Parks attribution appears next to the listing.
 
 ### 2.3 Budget bar (Decided)
 
@@ -81,7 +86,7 @@ An alternative without a published price can be chosen, and its cost change read
 - When picks have unknown prices, the bar says how many are left out of the total.
 - With no budget limit, the bar shows the running total only.
 
-**Built on 2026-11-26:** the panel shows the planned total against the limit with a status badge (Verified, Estimated, Not confirmed, or No limit, with the reason on hover), the sentence the budget was read as, rows for admissions, fares, the meal allowance, the held-back amount, the estimated part, and what is unallocated, a red line for any unknown price, and the categories the budget does not include.
+**Legacy frontend (built on 2026-11-26):** the panel shows the planned total against the limit with a status badge (Verified, Estimated, Not confirmed, or No limit, with the reason on hover), the sentence the budget was read as, rows for admissions, fares, the meal allowance, the held-back amount, the estimated part, and what is unallocated, a red line for any unknown price, and the categories the budget does not include.
 When a planned stop has no published price, the badge reads "Not confirmed", the red line says how many stops have no published price and that the plan can't be confirmed to fit the limit, and "Unallocated" becomes "Left for unpublished prices", the limit minus the published total.
 Each such stop reads "Price not published".
 A day with a per-day limit shows "Day total $X of $Y".
@@ -94,13 +99,15 @@ The message and session responses carry these lines as `preferences`.
 A mostly free day shows its note, such as "Few listings fit this day after leaving out museums." or, when the money left is what stops it, "Other listings fit the free time, but each would cost more than the $2 left in the budget for this day, travel included.", followed by any suggestions as "To get more options: ...".
 When the health check reports a missing key or an empty store, a banner at the top says how to fix it.
 
+**React workspace:** the segmented bar separates expenses such as admissions and transit. It shows remaining budget, coverage, status, and confirmed admission savings separately from potential savings.
+
 ### 2.4 Step log (Decided)
 
-The step log renders the step events from [03](03-orchestration.md#9-step-events-proposed) as they arrive.
+The proposed streamed log would render the step events from [03](03-orchestration.md#9-step-events-proposed) as they arrive.
 Each line is the event's `label`, with an icon for its `kind` and a mark for its `status`.
 It is the main evidence in the demo that tools, memory, and guardrails are running.
 
-**Built as of 2026-11-30:** the step log appears under the reply when the turn ends, collapsed as "N steps", because the message endpoint does not stream.
+**Built:** the step log appears collapsed under the reply when the turn ends. React shows event labels, categories, statuses, tool names, selected details, and recorded durations. The message endpoint does not stream.
 
 ### 2.5 States the screen must handle (Proposed)
 
@@ -118,15 +125,17 @@ It is the main evidence in the demo that tools, memory, and guardrails are runni
 
 The rubric asks that a new user can use the agent with no instructions, so the first-visit state matters as much as the plan view.
 
-**Built as of 2026-11-30:** a running turn shows "Planning…" with the send button disabled, and the plan changes when the turn ends.
+**Legacy frontend:** a running turn shows "Planning…" with the send button disabled, and the plan changes when the turn ends.
 A clarifying question has no chips, and the "what to relax" suggestions are plain text, not clickable prompts.
 An empty day centers the suggestions under its message.
 An error is a chat line asking the user to try again, with no retry button.
 
+**React workspace:** a pending indicator appears while a turn runs. Trip context is available during clarification, including before the first plan. If clarification is pending or a known inconsistency is detected, the UI labels the displayed itinerary as awaiting revision and pauses swaps. Refreshing the page restores the active guest session and its completed execution records.
+
 ## 3. API (Proposed)
 
 All routes are under `/api`.
-The same FastAPI app serves the built front end at `/`.
+FastAPI serves the React build at `/` and the original frontend at `/legacy/`. Without a build, the original frontend also serves `/`.
 
 | Method and path | Purpose |
 |---|---|
@@ -151,8 +160,8 @@ Request:
 {"text": "I'm free Saturday 10 am to 9 pm near Times Square, $150, student ID"}
 ```
 
-The response is a server-sent event stream.
-The browser's `EventSource` only supports GET, so the front end reads this stream with `fetch` and a stream reader.
+The proposed response below is a server-sent event stream. The implemented endpoint returns a single response when the turn ends.
+In the proposal, the browser would read the stream with `fetch` and a stream reader because `EventSource` only supports GET.
 
 | Event | Data | When |
 |---|---|---|
@@ -184,7 +193,7 @@ Status codes before the stream starts:
 | 409 | A turn is already running for this session |
 
 **Built as of 2026-11-30:** the endpoint does not stream.
-It answers once, when the turn ends, with `{"turn_id", "outcome", "text", "plan", "constraints", "events"}`.
+It answers once, when the turn ends, with `{"turn_id", "outcome", "text", "plan", "constraints", "preferences", "events"}`.
 
 ### 3.2 Swapping
 
@@ -219,16 +228,11 @@ Response:
 
 ### 3.3 Types
 
-The Pydantic models in `planner/models.py` are the single definition.
-FastAPI publishes them as an OpenAPI schema, and the front end generates its TypeScript types from that, so the two sides cannot drift.
-
-**Built as of 2026-11-30:** the front end is plain JavaScript with no build step, so no types are generated.
-It reads the JSON as `planner/models.py` defines it.
+The Pydantic models in `planner/models.py` define the backend shapes. FastAPI publishes OpenAPI for the HTTP routes. The React client declares the response fields it reads in `frontend/workspace/src/lib/api.ts`. The legacy frontend reads JSON directly.
 
 ## 4. What the front end must not do
 
-- It never computes a price, a total, or a time.
-  It renders what the plan object says.
+- It takes prices, plan totals, and times from the backend. It summarizes backend-provided deltas and savings without repricing activities.
 - It never decides whether a swap is allowed.
   It reads `swap_safe` and the response codes.
-- It never sends profile details anywhere except this API.
+- The guest workspace does not use profile endpoints.
