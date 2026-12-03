@@ -71,29 +71,16 @@ def within_cap(candidate, cap):
     return committed <= cap
 
 
-def named_in(must_do, title):
-    """True when a place the user insisted on names this title, in either direction:
-    "the 9/11 Memorial Museum" names "9/11 Memorial & Museum", and "ice skating at Wollman Rink" names "Wollman Rink"."""
-    title_words = activity_key(title).split()
-    if not title_words:
-        return False
-    for wanted in must_do:
-        wanted_words = activity_key(wanted).split()
-        if not wanted_words:
-            continue
-        if " " + " ".join(wanted_words) + " " in " " + " ".join(title_words) + " ":
-            return True
-        if len(title_words) >= 2 and " " + " ".join(title_words) + " " in " " + " ".join(wanted_words) + " ":
-            return True
-    return False
-
-
-def prompt_candidates(candidates, cap, must_do=()):
+def prompt_candidates(candidates, cap, named_keys=frozenset()):
     """The shortlist the model chooses from: at most PROMPT_CANDIDATES, and PROMPT_CANDIDATES_PER_CATEGORY per category.
-    A place the user named is always kept first, so the category cap can never drop it."""
-    named = [candidate for candidate in candidates if must_do and named_in(must_do, candidate.title)]
-    named_ids = {candidate.candidate_id for candidate in named}
-    rest = [candidate for candidate in candidates if candidate.candidate_id not in named_ids]
+    A place the user insisted on, given by its activity key, is always kept first, so the category cap never drops it."""
+    named = []
+    rest = []
+    for candidate in candidates:
+        if activity_key(candidate.title) in named_keys:
+            named.append(candidate)
+        else:
+            rest.append(candidate)
     kept = []
     per_category = {}
     for candidate in named:

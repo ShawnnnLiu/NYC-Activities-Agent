@@ -154,7 +154,7 @@ def test_picks_that_leave_the_day_mostly_free_are_topped_up(store):
         labels.append(event.label)
     assert "Looked for more stops because the picks left hours of Sat, Dec 5 free" in labels
     assert ids["gallery_talk"] in [slot.selected for slot in saturday.slots]
-    assert "to fill more of your free time on Sat, Dec 5." in model.last_prompt("ReplyText")
+    assert "I added" not in model.last_prompt("ReplyText")
 
 
 def test_a_mostly_free_day_never_suggests_longer_hours_and_says_what_was_left_out():
@@ -230,7 +230,7 @@ def test_the_reply_is_told_which_stops_name_each_interest(store):
     run_turn(connection, session_id, "plan Saturday, I like music and dance", model, same_vector)
     prompt = model.last_prompt("ReplyText")
     assert "What the user likes: music, dance" in prompt
-    assert "Stops on the changed days whose title or kind names each: music: Jazz Brunch" in prompt
+    assert "Stops on the changed days for each interest, or why none fits: music: Jazz Brunch" in prompt
     assert "dance: none of them" in prompt
 
 

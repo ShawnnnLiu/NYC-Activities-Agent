@@ -298,7 +298,7 @@ The resolved constraints, stored on the session.
 | `meal_allowance_cents` | Optional food money per person per date, counted inside the limit only when the user asks |
 | `reserve_cents` | Money the user wants held back, kept out of what activities may use. When the meal allowance for every date plus the reserve is more than the limit, the planner asks for a bigger budget or smaller amounts before planning. |
 | `max_walk_min` | The longest walk the user accepts between stops. A longer limit allows longer walks but never forces one over faster transit, unless the budget cannot pay the fares. |
-| `must_do` | Up to 5 activities or places the user insists on, in their words |
+| `must_do` | Up to 5 activities or places the user insists on, in their words and casing, each kept once whatever its case. Each is matched to store listings by the rules in [03](03-orchestration.md#44-fill_constraints). |
 | `eligibility` | Flags from 2.11. They are the user's own; in a group a personal discount covers one ticket. |
 | `pace` | `relaxed`, `normal`, or `packed` |
 
@@ -602,7 +602,7 @@ How the example adds up:
 | `budget.meals_cents`, `budget.reserve_cents` | The meal allowance for the party and the dates, and the held-back amount |
 | `budget.total_cents` | The planning total: known, estimated, meals, and reserve |
 | `budget.remaining_cents` | Limit minus planning total, negative when the total is over the limit. Null when there is no limit or any price is unknown, so an unconfirmed balance is never shown as spendable. |
-| `budget.status` | `verified`, `estimated`, `unverified`, `over_limit`, or `no_limit`, with `status_reason`. `over_limit` means the counted total is more than the limit, and it wins over the others. It is separate from the plan's `status`, which is about the schedule. |
+| `budget.status` | `verified`, `estimated`, `unverified`, `over_limit`, or `no_limit`, with `status_reason`. `over_limit` means the counted total is more than the limit, and it wins over the others. It is separate from the plan's `status`, which is about the schedule. The panel shows `status_reason` on hover; the prompts and the chat get a plain sentence for the status instead, such as "Every stop has a published price, and the plan fits your budget." |
 | `budget.verified_as_of` | The oldest price confirmation date among the picks, or null |
 | `budget.terms` | The `BudgetTerms` above |
 

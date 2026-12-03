@@ -228,7 +228,30 @@ def plan_summary(plan, focus_dates=None):
         lines.append("Budget read as: " + budget.terms.text + ". Not included: " + ", ".join(budget.terms.excluded) + ".")
     if budget.remaining_cents is not None and budget.remaining_cents >= 0:
         lines.append(money(budget.remaining_cents) + " unallocated")
-    lines.append("Budget status: " + budget.status + ". " + budget.status_reason)
-    if budget.unknown_price_items:
-        lines.append(str(budget.unknown_price_items) + " stops have no published price and are not counted")
+    lines.append("Budget: " + status_sentence(budget))
+    if budget.unknown_price_items and budget.status == "over_limit":
+        lines.append(unpublished_sentence(budget.unknown_price_items))
     return "\n".join(lines)
+
+
+def unpublished_sentence(count):
+    if count == 1:
+        return "One stop has no published price, so the total leaves it out."
+    return str(count) + " stops have no published price, so the total leaves them out."
+
+
+def status_sentence(budget):
+    """The budget's status in plain words, for the reply and the prompts that describe the plan."""
+    if budget.status == "no_limit":
+        if budget.unknown_price_items:
+            return "There is no budget limit. " + unpublished_sentence(budget.unknown_price_items)
+        return "There is no budget limit."
+    if budget.status == "over_limit":
+        return "The plan comes to " + money(budget.total_cents) + ", " + money(budget.total_cents - budget.limit_cents) + " over your budget."
+    if budget.status == "unverified":
+        if budget.unknown_price_items == 1:
+            return "One stop has no published price, so I can't confirm the plan fits your budget."
+        return str(budget.unknown_price_items) + " stops have no published price, so I can't confirm the plan fits your budget."
+    if budget.status == "estimated":
+        return "Some prices are estimates, counted at the higher amount, and the plan fits your budget at those amounts."
+    return "Every stop has a published price, and the plan fits your budget."

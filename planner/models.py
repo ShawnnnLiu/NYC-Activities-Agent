@@ -55,6 +55,7 @@ class SearchEventsRequest(Contract):
     include_nightlife: bool = False
     exclude_ids: list[str] = Field(default_factory=list)
     exclude_categories: list[Category] = Field(default_factory=list)
+    named_titles: list[str] = Field(default_factory=list, max_length=50)
     limit: int = Field(default=60, ge=1, le=200)
 
 

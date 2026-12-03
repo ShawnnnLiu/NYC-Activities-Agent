@@ -47,6 +47,8 @@ Returns the candidates for one date: fixed-start events, drop-in events, and ope
 | `age_band` | string | `unknown`, `under_18`, `18_to_20`, or `21_plus` |
 | `include_nightlife` | boolean | |
 | `exclude_ids` | list of candidate ids | Visited, disliked, or already picked |
+| `exclude_categories` | list of categories | Kinds the user left out |
+| `named_titles` | list of strings | Titles of the places the user insists on, matched by the orchestrator. At most 50. |
 | `limit` | integer | Default 60 |
 
 **Hard filters**
@@ -75,7 +77,9 @@ Real trips are slower than that, so the estimate drops only items that are clear
 1. Trim and lowercase the interests and drop repeats.
 2. Embed each interest separately, through the embedding cache, in one API call for the ones not cached yet.
 3. Score each survivor by its cosine similarity to its closest interest, and report that interest as `closest_interest`.
-4. Sort by score, then by candidate id so ties are stable, and return the top `limit`.
+4. Sort by score, then by candidate id so ties are stable.
+5. Move every item whose title is in `named_titles` to the front, keeping their order, and return the top `limit`.
+   A place the user insists on is never cut by the limit or by the shortlist after it, whatever its score or price rank.
 
 Each interest is embedded on its own because a combined string blurs them.
 In a check on 2026-11-24, "jazz" alone ranked Smoke, Small's, and Birdland first at about 0.74, and "modern art" alone ranked MoMA first at 0.74.
@@ -90,6 +94,7 @@ No threshold, raw or standardized, separates them, so retrieval makes no relevan
 On a date with no jazz, a Zumba class still has "jazz" as its closest interest.
 
 With no interests, every score is 0 and results are ordered round-robin across categories in alphabetical order, cheapest known price first and unknown prices last.
+Named places still come first.
 If the embedding call fails, the score falls back to the share of an interest's content words found in the title, category, and tags, taking the best interest.
 
 **Output**
@@ -101,6 +106,9 @@ If the embedding call fails, the score falls back to the share of an interest's 
   The date is the user's choice, not something to relax.
   The orchestrator turns these into "what to relax".
 - `store_as_of`: the oldest fetch date among the returned items.
+
+**Why an item is missing:** `listings_on` takes the same request and returns every item on the date with the names of the hard filters it fails, its description words, and, when it fails none, its candidate.
+The orchestrator uses it to say why a place the user asked for, or a listing for one of their interests, is not in the plan, with the same filters the search applied.
 
 ## 3. `price_items`
 

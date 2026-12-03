@@ -195,21 +195,21 @@ def explain_prompt(context, problems):
         "Facts to respect:",
         "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
         "- Never say anything is booked, reserved, or purchased.",
-        "- A stop with no published price is not free. Never call it free or $0.",
         "- Pass on the notes in your own words, but never claim more than they and \"What changed this turn\" say. Do not say you removed, added, or rearranged anything they do not mention.",
         "- If nothing in the plan changed this turn, pass on the notes, then say so in a few words instead of describing the plan again.",
-        "- Say a stop fits what the user likes only when its title or kind clearly does. If no stop fits one of their interests, say plainly that few listings matched it.",
+        "- Say a stop fits what the user likes only when the list of stops for each interest says so. If no stop fits one of their interests, say so, and give a reason only when that list gives one.",
         "- Never describe the plan as all-inclusive. Name what the budget does not cover when it matters, such as food.",
         "- If a day is empty or mostly free, say plainly why, as its note does, such as few listings fitting or the budget running out. Suggest a change only when the plan lists one under \"to get more options\", and then pass on just one, keeping its number.",
     ]
-    if context["first_plan"]:
-        sections.append("- This is the first plan in the conversation, so also say in a few words that you can tap a choice in the panel to switch it, and, if some stops have no published price and there is no budget limit, that the total leaves those stops out.")
-    else:
-        sections.append("- Do not mention switching choices in the panel again. The user already knows.")
+    if context["unpriced_stops"]:
+        sections.append("- A stop with no published price is not free. Never call it free or $0.")
+    sections.append("- Do not mention switching choices in the panel. The app explains that.")
+    if context["unpriced_fact"]:
+        sections.append("- Also say, in a few words: " + context["unpriced_fact"])
     if context["budget_reading"]:
         sections.append("- Say in a few words how you read the budget, from the \"Budget read as\" line.")
     if context["budget_status"]:
-        sections.append("- State the budget status in plain words: verified means it fits with published prices; estimated means some prices are estimates, counted at the higher amount; unverified means some stops have no published price, so you can't confirm the plan fits; over_limit means the counted costs are more than the limit, so say by how much.")
+        sections.append("- Say where the plan stands on the budget, in a few words: " + context["budget_status"])
     elif not context["first_plan"]:
         sections.append("- Do not mention the budget status or unpublished prices again. The user already knows.")
     sections.extend([
@@ -219,7 +219,7 @@ def explain_prompt(context, problems):
         "What the user likes: " + context["interests"],
     ])
     if context.get("interest_matches"):
-        sections.append("Stops on the changed days whose title or kind names each: " + context["interest_matches"])
+        sections.append("Stops on the changed days for each interest, or why none fits: " + context["interest_matches"])
     sections.extend([
         "Your previous reply: " + context["previous_reply"],
         "",

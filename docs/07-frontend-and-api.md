@@ -51,6 +51,9 @@ See the [frontend README](../frontend/README.md) for the workspace structure and
 - An alternative that stops fitting after a neighboring swap is shown as unavailable too.
 - Both cases read the `swap_safe` and `blocked_by` fields, and an alternative can become available again after another swap.
 - Anything bigger than a swap goes through chat.
+- The reply to the first plan in a conversation ends with the fixed sentence "Tap any choice in the panel to switch it.", added by code rather than written by the model, so a front end can find it by its exact words and reword or replace it.
+  No other reply mentions switching choices.
+  The React workspace replaces it with a line saying the alternatives, when there are any, are listed under each stop in the itinerary.
 
 **Legacy frontend:** instead of a dropdown, each slot shows up to three options as cards side by side, stacked on a phone, with the pick highlighted.
 An option that cannot be chosen is greyed out and says why.

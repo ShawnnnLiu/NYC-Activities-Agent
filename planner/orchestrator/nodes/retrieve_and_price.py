@@ -10,6 +10,7 @@ from planner.live.lookup import MIN_CANDIDATES
 from planner.models import SearchEventsRequest
 from planner.orchestrator.formatting import activity_key, date_label
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
+from planner.orchestrator.matching import named_keys
 from planner.orchestrator.plan_updates import chosen_on_other_dates, day_on, with_day
 from planner.orchestrator.selection import (
     day_budget,
@@ -44,6 +45,15 @@ def picks_on_other_dates(chosen):
     for candidate_id, _title in chosen:
         picks.append(candidate_id)
     return picks
+
+
+def named_titles(named_places):
+    titles = []
+    for places in named_places.values():
+        for place in places:
+            if place.title not in titles:
+                titles.append(place.title)
+    return titles
 
 
 def search(services, request):
@@ -205,6 +215,7 @@ def retrieve_and_price(state, runtime: Runtime):
         include_nightlife=constraints.include_nightlife,
         exclude_ids=picks_on_other_dates(chosen_elsewhere),
         exclude_categories=constraints.avoid_categories,
+        named_titles=named_titles(state.get("named_places") or {}),
         limit=limit,
     )
     result = search_with_live_lookup(services, request, refresh, price_check_ids)
@@ -215,7 +226,7 @@ def retrieve_and_price(state, runtime: Runtime):
     if result is not None:
         fresh = not_repeated(result.candidates, titles_picked_elsewhere(chosen_elsewhere))
         usable = priced(services, fresh, plan_date, constraints)
-        candidates = prompt_candidates(usable, cap, constraints.must_do)
+        candidates = prompt_candidates(usable, cap, named_keys(state.get("named_places") or {}))
         if previous_day is not None:
             candidates = with_day_options(candidates, usable, previous_day)
         filter_counts = result.filter_counts
