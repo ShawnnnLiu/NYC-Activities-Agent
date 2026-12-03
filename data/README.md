@@ -75,12 +75,48 @@ The 2026-11-24 build holds 259 events and 313 venues.
 | 67 | Permitted events, placed by their community board |
 | 64 | Events longer than 3 hours, loaded as drop-in events, mostly farmers markets |
 | 313 | Wikivoyage venues, all with `visitable` set to 0. 22 have no coordinates and are skipped. |
-| 7 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, date exceptions, and discount rules |
+| 71 | Visitable venues from `curated/venues.csv`, each with a sourced price, weekly hours, the dates those hours hold, and any date exceptions, with 218 discount rules. See "Curated venues" below. |
 | 13 | Events whose own listing says they are free. Every other event's price is unknown. |
 
 `search_events` returns events and the curated venues open on the date.
 With a 10:00 to 21:00 window from Midtown, most dates from Nov 24 to Dec 8 have 9 to 16 candidates, about half of them fitness classes, and Saturday Dec 5 has 29.
 After Dec 8 the Parks feed has not published yet, so those dates have almost nothing.
+
+## Curated venues
+
+Checked on 2026-11-30 on each venue's own visit or ticket page, which is the row's `source_url`.
+
+- 71 venues: museums, historic houses, gardens, zoos, parks, landmarks, ferries, and rinks in Manhattan and Brooklyn, plus 10 seasonal entries.
+- Seasonal entries use `hours_valid_from` and `hours_valid_to` so they are open only on their dates:
+  - The Rink at Bryant Park, through 2027-02-28, open to midnight through 2027-01-03 as date exceptions. Its price is the cheapest skate rental, $18.72 with fees; skating with your own skates is free and shows as a potential saving.
+  - The Bryant Park Holiday Shops, through 2027-01-03, with the dates and hours on Urbanspace's market page.
+  - The Rockefeller Center tree lighting, 2026-12-02 from 19:00 to 22:00.
+  - The Holiday Nostalgia Train, Sundays from 2026-12-06 to 2026-12-27. The schedule is from 6sqft's report of the Transit Museum's announcement, because the museum's page could not be read. Its price is the subway fare, left unknown.
+  - The Union Square Holiday Market through 2026-12-24, the Columbus Circle Holiday Market from 2026-12-01 to 12-31, and the Herald Holiday Fair from 2026-12-02 to 2027-01-02, all from Urbanspace's market page.
+  - Lightscape at Brooklyn Botanic Garden, through 2027-01-03. The ticket site sells entry windows from 4:30 to 8:15 pm, so the row's 21:30 close is an estimate of when the last visitors finish the trail. The 21+ nights (Dec 10 and 17) and the benefit night (Dec 8) are closed in the row. Peak nights are the list price; Off-Peak and Value Nights are one rule per date.
+  - Brooklyn's Largest Menorah lighting at Grand Army Plaza, each night of Chanukah from 2026-12-04 to 12-11, at the times Chabad of Park Slope lists. The Manhattan menorah is left out until its 2026 times are published.
+  - Wollman Rink, whose price depends on the day: Prime is the list price, and Peak and Off-Peak are one rule per date through January 2027, from the rink's calendar. Every price includes the $12 skate rental, and own skates are a $12 potential saving. WRAP tickets for IDNYC and New York Public Library cardholders are $16 with skates.
+- Where most visitors must rent equipment, such as skates, the price counts the cheapest rental, and bringing your own is a potential saving rather than the default, so a plan never shows a rink as free when skating there costs money.
+- Weekly hours hold from 2026-11-30 to 2027-02-28 unless the row says otherwise, such as the High Line's winter hours through March and Wollman Rink's season to 2027-03-16. The pages checked on 2026-11-30 gave no end date for these hours, so February assumes they do not change; Monday holidays (Jan 18 and Feb 15) were not rechecked. Brooklyn Botanic Garden stays valid only through Dec 31, because its January and February hours for 2027 are not published yet.
+- Monthly programs are dated through February: Whitney free Second Sunday (Feb 14), Jewish Museum free Third Thursday evening (Feb 18), MAD pay what you wish on the first Wednesday (Feb 3), New Museum Family Day (Feb 7), and Poster House third Sundays through March.
+- Wollman Rink's day types come from its 2026-27 calendar through the last Off-Peak day, March 13. Its Community Days (Jan 18, Feb 15, Mar 14 to 16) are free only for named groups that the flags do not cover, so those days keep the Prime price.
+- Not added yet, because their 2027 dates are not announced on an official page: Central Park Winter Jam, the Chinatown Lunar New Year Firecracker Ceremony and Parade (Lunar New Year is Feb 6, 2027), and Brooklyn Museum First Saturdays.
+- The 9/11 Memorial and the 9/11 Memorial Museum are separate venues: the outdoor Memorial is free and open 8 am to 8 pm every day, and the Museum is priced at its highest adult ticket, $36, since tickets run $24 to $36 by date and time. Its free Monday evenings (5:30 to 7 pm) and New York First Sundays (4 to 7 pm, for people who live, work, or study in New York) are potential savings, because both need a ticket from the museum website (`911memorial.org/visit`, `911memorial.org/faq/general`).
+- Holiday hours were rechecked on 2026-12-01 for the indoor venues most likely to close, from each venue's own pages:
+  - AMNH: closed Dec 25, open to 8 pm on Dec 5, Dec 19, and Jan 2, and 9 am to 8 pm on Dec 26 to 30 (`amnh.org/plan-your-visit/holiday-visit-tips`).
+  - The Morgan: closes at 4 pm on Dec 24, closed Dec 25 and Jan 1 (`themorgan.org/visit`).
+  - Neue Galerie: closes at 3 pm on Dec 24 and 31, closed Dec 25 and Jan 1 (`neuegalerie.org/visit/museum-holidays`).
+  - Museum of the City of New York and Brooklyn Museum: closed Dec 25 and Jan 1 (`mcny.org/visit`, `brooklynmuseum.org/visit`).
+  - Cooper Hewitt and the Intrepid: closed Dec 25 (`si.edu/museums/cooper-hewitt-smithsonian-design-museum`, `intrepidmuseum.org/plan-your-visit/visitor-information`).
+  - New York Transit Museum: closed Dec 24, 25, and 31 and Jan 1 (`nytransitmuseumstore.com/hours-locations`).
+  - 9/11 Museum: open 9 am to 7 pm every Tuesday in December, its usual closed day (`911memorial.org/special-hours`).
+- Other venues are recorded only where a page showed them, such as the NYPL Schwarzman Building on Dec 4 and 6. The rest may still close on Dec 25 and Jan 1 without a row saying so; parks, the ferry, and outdoor spaces were not rechecked.
+- `price_check_text` is filled only where the page's exact wording was seen. 27 venues have none yet, so the live price check skips them and their prices go stale after 14 days. Most are free parks, national memorials, and seasonal entries, and several seasonal prices change by date; AMNH lists the New York State resident price first, so a check text would match the wrong price, and MoMath and the Museum of Broadway write prices in forms the check cannot read.
+- A pay-what-you-wish rule has a `value` only when the venue publishes a minimum.
+- Monthly programs such as Second Sundays have one row per date, with `valid_from` and `valid_to` set to that date.
+- The `senior` flag has no age, so a venue's own age limit is kept in the rule's note. MOCA counts seniors as over 55.
+- Not modeled: discounts for students of named schools, and free or reduced entry for children, educators, military, and veterans, because the flags have no such groups. Where a venue offers it, its summary says so.
+- Left out: the Morris-Jumel Mansion while it is temporarily closed, and the Manhattan menorah until its 2026 schedule is out.
 
 ## Embeddings
 
@@ -110,4 +146,4 @@ After Dec 8 the Parks feed has not published yet, so those dates have almost not
   Any description shown to users must credit Wikivoyage and link to `source_url`.
 - The neighborhood names and aliases come from Wikipedia's lists of community boards and, for a few landmark short names, the landmark's own article, under CC BY-SA 4.0, with the exact revision in each row's `source_url`.
 - The permitted events dataset and the community district boundaries come from NYC Open Data, under the city's terms of use.
-- The terms for the NYC Parks events feed have not been read yet, which is an open point in [docs/06](../docs/06-data-pipeline.md#9-open-points-for-the-data-owner).
+- The NYC Parks events feed is published on the agency's developer data page under the NYC.gov Terms of Use, read on 2026-12-01. Each event keeps its Parks `source_url`, and NYC Parks should be credited wherever its events are shown. See [docs/06](../docs/06-data-pipeline.md#22-notes-per-source).

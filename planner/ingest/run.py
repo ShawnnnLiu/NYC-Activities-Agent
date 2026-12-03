@@ -21,7 +21,8 @@ SOURCES = {
 
 
 def relative_to_repo(path):
-    return str(Path(path).resolve().relative_to(config.REPO_ROOT))
+    # Forward slashes on every OS, so manifests written on Windows match the rest of the team's.
+    return Path(path).resolve().relative_to(config.REPO_ROOT).as_posix()
 
 
 def save_snapshot(source_name, payload, fetched_at):

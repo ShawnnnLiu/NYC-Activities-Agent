@@ -1,3 +1,4 @@
+import csv
 import datetime
 import json
 
@@ -9,6 +10,7 @@ from planner.ingest.prices import parse_exceptions, parse_weekly_hours, stated_f
 from planner.live.lookup import split_price_check
 from planner.memory.knowledge import visitable_venues_open_on
 from planner.orchestrator.constraints import load_place_names, resolve_place
+from planner.tools import price_items
 
 
 @pytest.fixture
@@ -19,6 +21,18 @@ def loaded(tmp_path):
     load.load_store(connection, staging, config.CURATED_DIR)
     yield connection
     connection.close()
+
+
+def curated_csv(name):
+    with open(config.CURATED_DIR / name, newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def exception_count():
+    total = 0
+    for row in curated_csv("venues.csv"):
+        total = total + len(parse_exceptions(row["hour_exceptions"]))
+    return total
 
 
 def open_slugs(connection, plan_date):
@@ -66,14 +80,18 @@ def test_hours_parse_every_weekday_and_reject_gaps():
 
 def test_curated_venues_load_with_sources_rules_and_no_vectors_yet(loaded):
     rows = loaded.execute("SELECT source_id, admission_cents, source_url, verified_at, price_check_text, embedding FROM venues WHERE source = 'curated'").fetchall()
-    assert len(rows) == 7
+    assert len(rows) == len(curated_csv("venues.csv"))
+    checked = 0
     for row in rows:
         assert row["source_url"].startswith("https://")
         assert row["verified_at"]
-        assert row["price_check_text"]
         assert not any(row["embedding"])
+        if row["price_check_text"]:
+            checked = checked + 1
+    # A price check text is set only where the page's exact wording was seen.
+    assert checked >= 7
     rules = loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0]
-    assert rules == 18
+    assert rules == len(curated_csv("discount_rules.csv"))
 
 
 def test_date_exceptions_and_seasonal_hours_decide_who_is_open(loaded):
@@ -93,9 +111,9 @@ def test_date_exceptions_and_seasonal_hours_decide_who_is_open(loaded):
 
 def test_reloading_keeps_one_set_of_hours_and_rules(loaded, tmp_path):
     load.load_store(loaded, tmp_path / "staging", config.CURATED_DIR)
-    assert loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0] == 18
-    assert loaded.execute("SELECT COUNT(*) FROM venue_hour_exceptions").fetchone()[0] == 17
-    assert loaded.execute("SELECT COUNT(*) FROM venues WHERE source = 'curated'").fetchone()[0] == 7
+    assert loaded.execute("SELECT COUNT(*) FROM discount_rules").fetchone()[0] == len(curated_csv("discount_rules.csv"))
+    assert loaded.execute("SELECT COUNT(*) FROM venue_hour_exceptions").fetchone()[0] == exception_count()
+    assert loaded.execute("SELECT COUNT(*) FROM venues WHERE source = 'curated'").fetchone()[0] == len(curated_csv("venues.csv"))
 
 
 def rules_on(connection, slug, plan_date):
@@ -169,16 +187,18 @@ def test_whitney_free_friday_nights_needs_a_free_ticket(loaded):
     assert free_nights["notes"] is None
 
 
-def test_every_curated_row_was_rechecked_on_2026_11_30(loaded):
+def test_every_curated_row_was_rechecked_on_or_after_2026_11_30(loaded):
     for row in loaded.execute("SELECT source_id, verified_at FROM venues WHERE source = 'curated'"):
-        assert row["verified_at"] == "2026-11-30", row["source_id"]
+        assert row["verified_at"] >= "2026-11-30", row["source_id"]
     for row in loaded.execute("SELECT program, verified_at FROM discount_rules"):
-        assert row["verified_at"] == "2026-11-30", row["program"]
+        assert row["verified_at"] >= "2026-11-30", row["program"]
 
 
 def test_each_price_check_names_its_label_and_the_recorded_price(loaded):
     rows = loaded.execute("SELECT source_id, admission_cents, price_check_text FROM venues WHERE source = 'curated'").fetchall()
     for row in rows:
+        if row["price_check_text"] is None:
+            continue
         label, cents = split_price_check(row["price_check_text"])
         assert label, row["source_id"]
         if row["admission_cents"] == 0:
@@ -201,3 +221,77 @@ def test_the_short_names_visitors_use_for_landmarks_place_a_start(loaded):
     }
     for text, neighborhood_id in expected.items():
         assert resolve_place(text, names).neighborhood_id == neighborhood_id, text
+
+
+def test_seasonal_venues_open_only_on_their_dates(loaded):
+    assert "rockefeller-tree-lighting" in open_slugs(loaded, datetime.date(2026, 12, 2))
+    assert "rockefeller-tree-lighting" not in open_slugs(loaded, datetime.date(2026, 12, 9))
+    assert open_slugs(loaded, datetime.date(2026, 12, 6))["holiday-nostalgia-train"] == (600, 1020)
+    assert "holiday-nostalgia-train" not in open_slugs(loaded, datetime.date(2027, 1, 3))
+    # The rink stays open to midnight through January 3, then closes at 10pm.
+    assert open_slugs(loaded, datetime.date(2026, 12, 12))["bryant-park-rink"] == (480, 1440)
+    assert open_slugs(loaded, datetime.date(2027, 1, 12))["bryant-park-rink"] == (480, 1320)
+    assert "bryant-park-holiday-shops" not in open_slugs(loaded, datetime.date(2027, 1, 4))
+    # Lightscape is closed on its 21+ and benefit nights, and the Union Square market ends on Christmas Eve.
+    assert "bbg-lightscape" in open_slugs(loaded, datetime.date(2026, 12, 12))
+    assert "bbg-lightscape" not in open_slugs(loaded, datetime.date(2026, 12, 10))
+    assert "union-square-holiday-market" in open_slugs(loaded, datetime.date(2026, 12, 24))
+    assert "union-square-holiday-market" not in open_slugs(loaded, datetime.date(2026, 12, 26))
+    # The Brooklyn menorah is lit at a different time on each night of Chanukah.
+    assert open_slugs(loaded, datetime.date(2026, 12, 5))["brooklyn-menorah-lighting"] == (1155, 1215)
+    assert open_slugs(loaded, datetime.date(2026, 12, 11))["brooklyn-menorah-lighting"] == (930, 990)
+    assert "brooklyn-menorah-lighting" not in open_slugs(loaded, datetime.date(2026, 12, 12))
+
+
+def test_a_day_priced_venue_gets_its_price_from_the_rule_for_that_date(loaded):
+    peak = [rule["value"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2026, 12, 2)) if rule["program"] == "peak_day"]
+    off_peak = [rule["value"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2027, 1, 12)) if rule["program"] == "off_peak_day"]
+    prime = [rule["program"] for rule in rules_on(loaded, "wollman-rink", datetime.date(2026, 12, 19)) if rule["program"].endswith("_day")]
+    # Day prices include the $12 skate rental, since most visitors rent.
+    assert peak == [4000]
+    assert off_peak == [2800]
+    assert prime == []
+
+
+def test_weekly_hours_and_day_prices_reach_february(loaded):
+    assert "met-fifth-avenue" in open_slugs(loaded, datetime.date(2027, 2, 13))
+    assert "met-fifth-avenue" not in open_slugs(loaded, datetime.date(2027, 3, 13))
+    # Wollman stays open to its season end on March 16, with a price rule for each February day.
+    assert "wollman-rink" in open_slugs(loaded, datetime.date(2027, 3, 10))
+    assert "wollman-rink" not in open_slugs(loaded, datetime.date(2027, 3, 20))
+    assert [r["value"] for r in rules_on(loaded, "wollman-rink", datetime.date(2027, 2, 6)) if r["program"] == "peak_day"] == [4000]
+    assert [r["value"] for r in rules_on(loaded, "wollman-rink", datetime.date(2027, 2, 9)) if r["program"] == "off_peak_day"] == [2800]
+    assert "free_day" in [r["program"] for r in rules_on(loaded, "whitney", datetime.date(2027, 2, 14))]
+
+
+def test_the_911_memorial_is_free_and_the_museum_is_priced_with_its_free_times(loaded):
+    tuesday = datetime.date(2026, 12, 8)
+    assert {"911-memorial", "911-museum"} <= set(open_slugs(loaded, tuesday))
+    memorial = rink_price(loaded, "911-memorial", tuesday)
+    museum = rink_price(loaded, "911-museum", tuesday)
+    assert memorial.final_cents == 0
+    assert museum.final_cents == 3600
+    assert "ny_first_sunday" in [r["program"] for r in rules_on(loaded, "911-museum", datetime.date(2026, 12, 6))]
+    assert "free_hours" in [r["program"] for r in rules_on(loaded, "911-museum", datetime.date(2026, 12, 7))]
+
+
+def rink_price(connection, slug, plan_date):
+    venue_id = connection.execute("SELECT id FROM venues WHERE source_id = ?", (slug,)).fetchone()["id"]
+    return price_items.venue_price(connection, venue_id, plan_date, [], 1, 600, datetime.date(2026, 12, 1))
+
+
+def test_a_rink_counts_the_skate_rental_and_offers_own_skates_as_a_saving(loaded):
+    bryant = rink_price(loaded, "bryant-park-rink", datetime.date(2026, 12, 12))
+    assert bryant.final_cents == 1872
+    assert bryant.potential_final_cents == 0
+    assert bryant.potential_rule.advance_step == "Bring your own skates"
+    # On a Prime day Wollman's list price is $40 admission plus $12 rental, and own skates take the rental off.
+    wollman = rink_price(loaded, "wollman-rink", datetime.date(2026, 12, 19))
+    assert wollman.final_cents == 5200
+    assert wollman.potential_final_cents == 4000
+
+
+def test_the_nypl_holiday_week_changes_are_dated_exceptions(loaded):
+    assert open_slugs(loaded, datetime.date(2026, 12, 4))["nypl-schwarzman"] == (750, 1080)
+    assert "nypl-schwarzman" not in open_slugs(loaded, datetime.date(2026, 12, 6))
+    assert open_slugs(loaded, datetime.date(2026, 12, 13))["nypl-schwarzman"] == (780, 1020)
