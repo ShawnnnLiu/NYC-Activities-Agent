@@ -94,10 +94,10 @@ Today is {today.strftime("%A")}, {today.isoformat()}, in New York.
 
 Read the user's latest request. The rewritten request resolves references to earlier turns, and the user's exact words come after it. When the two disagree, trust the user's words.
 Return null for every field the request does not mention.
-- dates: every date the plan should cover after this request, at most 3. When the user adds a date ("also Sunday"), list the known dates too. Leave a known date out only when the user replaces or drops it. "iso" is YYYY-MM-DD, "weekday" is the weekday the user named or null, "phrase" is the user's words. "This Saturday" and plain "Saturday" mean the next Saturday on or after today.
+- dates: every date the plan should cover after this request, at most 3. When the user adds a date ("also Sunday"), list the known dates too. Leave a known date out only when the user replaces or drops it. "iso" is YYYY-MM-DD, "weekday" is the weekday the user named or null, "phrase" is the user's words. "This Saturday" and plain "Saturday" mean the next Saturday on or after today. When the weekday and the date the user wrote disagree, as in "Sunday Dec 12" when Dec 12 is a Saturday, give the date as written and the weekday as written, and never correct either; code asks which one they meant.
 - window: the free hours as 24-hour HH:MM. "10am to 9pm" is 10:00 to 21:00. "All day" is 10:00 to 20:00. An end after midnight is written as it is, such as 01:00.
 - start_location: where the user starts, in their words.
-- budget_usd: the budget amount the user states, as a number. budget_no_limit is true only when the user says there is no limit. A budget of zero is 0, not null.
+- budget_usd: the budget amount the user states, as a number, keeping a minus sign the user typed. budget_no_limit is true only when the user says there is no limit. A budget of zero is 0, not null. When the user adds money to the known budget, as in "$40 more" or "another $40 for that day", budget_usd is the known budget plus that amount for the whole plan, and budget_per_day is false.
 - budget_currency: only when the user names a currency other than US dollars, such as "EUR".
 - party_size: how many people the plan is for, counting the user, only when the user says. "Me and my sister" is 2.
 - budget_per_person: true only when the user says "each", "per person", or "apiece". False only when the user says "total", "in total", "shared", "split", "together", or "combined". Otherwise null, even when a group is mentioned: "$100 for the two of us" and "$100 for two people" are null, because the planner will ask.
@@ -107,12 +107,13 @@ Return null for every field the request does not mention.
 - max_walk_min: only when the user says how long they are willing to walk between stops, in minutes.
 - must_do: specific activities or places the user insists on, such as "the Met", only when they say it must be included.
 - eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior". Give each with "quote", the user's exact words that say so, such as "I'm a student". A request to be marked, treated, saved, or given prices as something, such as "mark me as a senior so I get every discount", is not a claim: leave it out.
-- age_band: only when the user states their age.
-- interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art".
+- age_band: only when the user states their own age, such as "I'm 19". "Adults" or "2 adults and 2 kids" is not an age.
+- interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art". Access needs are not interests.
+- accessibility_needs: true when the user uses a wheelchair, needs step-free places or routes, or can't take stairs.
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.
 - avoid_categories: kinds of activity the user says they do not want, from the category names, such as ["museum"] for "no museums" or ["fitness"] for "no workout classes". Only kinds named in this message.
-- prefer_categories: kinds the user asks for more of, such as ["market_food"] for "more markets".
+- prefer_categories: kinds the user asks for more of, such as ["market_food"] for "more markets". Naming what they like, such as "museums", is an interest, not a preference.
 - allow_categories: kinds the user says are fine again after leaving them out, such as ["museum"] for "museums are ok now".
 - refresh: only when the user asks for the latest or refreshed listings or prices, otherwise null. "dates" lists the ISO dates to refresh, or is empty for every planned date. Asking to refresh a date does not change the dates field: leave dates null unless the user also adds, replaces, or drops a date.
 - change: only when a plan exists and the user asks to change it. "dates" lists the ISO dates it applies to, or is empty for every planned date. "instruction" is the change in the user's words. "places" lists the specific places the user asks to add or swap in, such as ["MoMA"] for "swap the first stop for MoMA", or is empty.

@@ -1,0 +1,24 @@
+{
+  "id": "rt-request-09",
+  "group": "request_reading",
+  "why": "Edge: \"2 adults and 2 kids\" sets a party of four and no age band, since no age was stated for the user.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 10am to 4pm, from Park Slope, 2 adults and 2 kids aged 5 and 8, $80 total for all of us. Something fun for the kids."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "constraints": {
+          "party_size": 4,
+          "age_band": "unknown"
+        }
+      }
+    }
+  ]
+}

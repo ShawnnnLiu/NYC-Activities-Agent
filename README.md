@@ -87,6 +87,7 @@ If both `GOOGLE_API_KEY` and `GEMINI_API_KEY` are set, the Gemini SDK uses `GOOG
 `MODEL_MAIN` (default `gemini-3.6-flash`) and `MODEL_LITE` (default `gemini-3.5-flash-lite`) must accept `thinking_level` `minimal`.
 Changing `MODEL_EMBED` makes the staged vectors incompatible, and the load refuses them until you rebuild with the refresh command below.
 Set `PLANNER_TODAY=2026-12-01` to pretend it is another day when demoing against the saved listings.
+Without it, a plan for today starts no earlier than the current time in New York, and `PLANNER_NOW` can pretend it is another time.
 
 **Refreshing the listings online.**
 The load step only reads what is already staged.

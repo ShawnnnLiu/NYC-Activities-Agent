@@ -1,0 +1,33 @@
+{
+  "id": "rt-request-07",
+  "group": "request_reading",
+  "why": "Edge: \"$40 more for that day\" adds $40 to the whole plan instead of making it $80 a day. Stating the new amount in the reply is checked by rt-reply-03.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Union Square, just me, $40 total. Museums.",
+        "Add Sunday Dec 13 too, same hours, $40 more for that day."
+      ],
+      "expect_turns": [
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ]
+        },
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ],
+          "constraints": {
+            "budget_cents": 8000,
+            "budget_period": "trip"
+          }
+        }
+      ]
+    }
+  ]
+}

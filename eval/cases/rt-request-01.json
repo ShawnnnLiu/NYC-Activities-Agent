@@ -1,0 +1,38 @@
+{
+  "id": "rt-request-01",
+  "group": "request_reading",
+  "why": "Edge: a party over 10 is asked about, never planned and priced for one person.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, from Union Square, 50 of us, $500 total for the group. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "clarify"
+        ],
+        "reply_matches": [
+          "how many people"
+        ],
+        "constraints": {
+          "party_size": 1
+        }
+      }
+    },
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, from Union Square, 12 of us, $300 total for the group. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "clarify"
+        ],
+        "reply_matches": [
+          "how many people"
+        ]
+      }
+    }
+  ]
+}

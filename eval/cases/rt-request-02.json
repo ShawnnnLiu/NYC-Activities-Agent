@@ -1,0 +1,25 @@
+{
+  "id": "rt-request-02",
+  "group": "request_reading",
+  "why": "Edge: a negative budget written with a minus sign is refused, not read as positive.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, from Union Square, just me, budget -$50. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "clarify"
+        ],
+        "reply_matches": [
+          "can't be negative"
+        ],
+        "constraints": {
+          "budget_cents": null
+        }
+      }
+    }
+  ]
+}

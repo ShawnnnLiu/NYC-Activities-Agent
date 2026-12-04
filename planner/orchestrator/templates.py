@@ -58,6 +58,7 @@ MISSING_FIELD_TEXT = {
     "budget": "your total budget in dollars (or say there's no limit)",
     "budget_scope": "whether the budget is shared by your whole group or is per person",
     "budget_room": "a bigger budget, or less kept for food or held back",
+    "party_size": "how many people are coming",
 }
 
 

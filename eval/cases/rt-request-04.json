@@ -1,0 +1,35 @@
+{
+  "id": "rt-request-04",
+  "group": "request_reading",
+  "why": "Edge: hours that already passed today are not planned; the rest of today is.",
+  "today": "2026-12-03",
+  "now": "2026-12-03T17:45",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Today, 9am to 3pm, from Midtown, just me, $40 total. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "clarify"
+        ],
+        "reply_matches": [
+          "already 5:45 PM"
+        ]
+      }
+    },
+    {
+      "turns": [
+        "Today, 9am to 10pm, from Midtown, just me, $40 total. Something fun."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "stops_start_at_or_after": "18:00"
+      }
+    }
+  ]
+}
