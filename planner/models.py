@@ -204,13 +204,18 @@ class PlanRefresh(Contract):
     dates: list[str] = Field(description="ISO dates the user wants refreshed, empty for every planned date")
 
 
+class EligibilityClaim(Contract):
+    flag: EligibilityFlag
+    quote: str = Field(description="The user's exact words that say they are or hold it, such as \"I'm a student\"")
+
+
 class ConstraintsPatch(Contract):
     dates: list[DateMention] | None
     window: ClockWindow | None
     start_location: str | None
     budget_usd: float | None
     budget_no_limit: bool | None
-    eligibility: list[EligibilityFlag] | None
+    eligibility: list[EligibilityClaim] | None
     age_band: AgeBand | None
     interests: list[str] | None
     include_nightlife: bool | None
