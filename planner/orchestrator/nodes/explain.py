@@ -3,10 +3,11 @@ from langgraph.runtime import Runtime
 
 from planner.models import ReplyText
 from planner.orchestrator.absences import interest_findings
-from planner.orchestrator.checks import previous_reply, reply_problems
+from planner.orchestrator.checks import mentions_amount, previous_reply, reply_problems
 from planner.orchestrator.formatting import (
     clock_label,
     date_label,
+    money,
     plan_summary,
     selected_options,
     status_sentence,
@@ -233,6 +234,17 @@ def changed_text(plan, changed_dates, previous_plan=None):
     return text
 
 
+def budget_reading_problems(reply, budget, news, first_plan):
+    """When a change gives the budget a new reading, the reply has to give its amount, so a misread budget is visible
+    in the chat and not only in the panel."""
+    if first_plan or not news["reading"] or budget.terms is None:
+        return []
+    for cents in (budget.terms.amount_cents, budget.limit_cents):
+        if cents is not None and mentions_amount(reply, cents):
+            return []
+    return ["say the budget amount, " + money(budget.limit_cents) + ", when you say how you read the budget"]
+
+
 def budget_status_fact(plan, news):
     if not news["status"]:
         return None
@@ -299,6 +311,7 @@ def explain(state, runtime: Runtime):
             continue
         reply = with_panel_tip(result.reply.strip(), first_plan)
         problems = reply_problems(reply, plan, state["constraints"], earlier_reply, other_titles, told, changes, facts)
+        problems.extend(budget_reading_problems(reply, plan.budget, news, first_plan))
         if not problems:
             return {"outcome": outcome, "reply": reply}
         services.log.add("explain", "guardrail", "retry", "Rejected a reply that did not match the plan", {"problems": problems})

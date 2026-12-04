@@ -8,6 +8,7 @@ from planner.orchestrator.constraints import (
     dates_to_plan,
     merge_patch,
     missing_fields,
+    normalized_names,
     refresh_dates,
 )
 from planner.orchestrator.formatting import date_label, plan_summary
@@ -114,10 +115,25 @@ def date_labels(dates):
     return " and ".join(labels)
 
 
-def named_places(services, constraints):
-    if not constraints.must_do:
+def change_places(patch, constraints):
+    """Places the user asks to add or swap in with this change, other than ones they already insisted on. They count
+    as asked for this turn only, so a later change can drop them again."""
+    if patch.change is None:
+        return []
+    known = set()
+    for name in constraints.must_do:
+        known.add(name.lower())
+    places = []
+    for name in normalized_names(patch.change.places):
+        if name.lower() not in known:
+            places.append(name)
+    return places
+
+
+def named_places(services, phrases):
+    if not phrases:
         return {}
-    return resolve_named_places(constraints.must_do, store_places(services.connection))
+    return resolve_named_places(phrases, store_places(services.connection))
 
 
 def must_do_asked(patch, constraints):
@@ -168,6 +184,7 @@ def fill_constraints(state, runtime: Runtime):
     instruction = None
     if patch.change is not None:
         instruction = patch.change.instruction
+    swapped_in = change_places(patch, constraints)
     return {
         "constraints": constraints,
         "missing": [],
@@ -175,8 +192,8 @@ def fill_constraints(state, runtime: Runtime):
         "dates_to_plan": replanned_dates,
         "date_index": 0,
         "instruction": instruction,
-        "named_places": named_places(services, constraints),
-        "must_do_asked": must_do_asked(patch, constraints),
+        "named_places": named_places(services, constraints.must_do + swapped_in),
+        "must_do_asked": must_do_asked(patch, constraints) + swapped_in,
         "refresh_dates": refreshed,
         "recheck_dates": rechecked,
         "previous_plan": state["plan"],

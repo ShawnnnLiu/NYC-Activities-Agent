@@ -3,6 +3,7 @@ import unicodedata
 
 from planner.orchestrator.constraints import is_abbreviation
 from planner.orchestrator.formatting import money
+from planner.orchestrator.matching import NICKNAMES
 from planner.tools.get_travel import BASE_FARE_CENTS
 
 MAX_REPLY_WORDS = 90
@@ -51,6 +52,18 @@ NUMBER_WORD = (
 )
 AMOUNT_IN_WORDS = re.compile(r"\b" + NUMBER_WORD + r"(?:[\s-]+(?:and[\s-]+)?" + NUMBER_WORD + r")*[\s-]+dollars?\b", re.IGNORECASE)
 MIN_OTHER_TITLE_WORDS = 2
+FREE_CLAIM = re.compile(
+    r"\bfree\b|\bno\s+(?:charge|cost|admission\s+(?:fee|charge))\b|\bcosts?\s+nothing\b|\$0(?:\.00)?(?![\d.])",
+    re.IGNORECASE,
+)
+FREE_BUT_NOT_A_PRICE = re.compile(
+    r"\bfeel\s+free\b|\bfree\s+(?:time|hours?|window|stretch|afternoon|morning|evening|from|until)\b"
+    r"|\b(?:you're|you\s+are|you'll\s+be|you\s+will\s+be)\s+free\b"
+    r"|\b(?:not|isn't|aren't|never|no\s+longer)\s+(?:\w+\s+){0,2}free\b",
+    re.IGNORECASE,
+)
+SENTENCE_OR_SEMICOLON = re.compile(r"(?<=[.!?;])\s+")
+SHORT_NICKNAME_CHARS = 3
 
 
 def price_amounts(price, amounts):
@@ -334,6 +347,105 @@ def stop_time_problems(text, plan, times):
     return problems
 
 
+def short_names(title):
+    """Nicknames a reply can use for a stop, such as "the Met" for The Metropolitan Museum of Art."""
+    lowered = title.lower()
+    names = []
+    for nickname, full_name in NICKNAMES.items():
+        if full_name not in lowered:
+            continue
+        if " " not in nickname and len(nickname) <= SHORT_NICKNAME_CHARS:
+            names.append("the " + nickname)
+        else:
+            names.append(nickname)
+    return names
+
+
+def price_forms(title):
+    forms = []
+    for form in title_forms(title) + short_names(title):
+        forms.append(form)
+        if form.startswith("the "):
+            forms.append(form[len("the "):])
+    return forms
+
+
+def prices_by_form(plan):
+    """For each way a reply can name a stop, the stop's title and every price it has in the plan, None when it has
+    no published price."""
+    found = {}
+    if plan is None:
+        return found
+    for day in plan.days:
+        for slot in day.slots:
+            for option in slot.options:
+                for form in price_forms(option.title):
+                    _title, prices = found.setdefault(form, (option.title, []))
+                    prices.append(option.price.final_cents)
+    return found
+
+
+def blanked(pattern, text):
+    """The text with every match of the pattern turned into spaces, so positions stay where they were."""
+    return pattern.sub(lambda match: " " * len(match.group(0)), text)
+
+
+def stop_mentions(lowered, forms):
+    mentions = []
+    for form, (title, prices) in forms.items():
+        for match in re.finditer(r"(?<!\w)" + re.escape(form) + r"(?!\w)", lowered):
+            mentions.append((match.start(), match.end(), title, prices))
+    return mentions
+
+
+def stop_called_free(mentions, position):
+    """The stop a "free" at this position is about: the nearest one named before it in the sentence, as in "MoMA,
+    where admission is free", or else the first one named after it, as in "free entry at MoMA"."""
+    before = None
+    after = None
+    for mention in mentions:
+        start, end = mention[0], mention[1]
+        if end <= position and (before is None or end > before[1]):
+            before = mention
+        if start >= position and (after is None or start < after[0]):
+            after = mention
+    if before is not None:
+        return before
+    return after
+
+
+def free_claims(text, plan):
+    """Stops a reply calls free although the plan gives them a price, or no published price. Each is (title, its
+    prices)."""
+    forms = prices_by_form(plan)
+    claims = []
+    for sentence in SENTENCE_OR_SEMICOLON.split(text):
+        lowered = blanked(FREE_BUT_NOT_A_PRICE, sentence).lower()
+        mentions = stop_mentions(lowered, forms)
+        for match in FREE_CLAIM.finditer(lowered):
+            mention = stop_called_free(mentions, match.start())
+            if mention is None:
+                continue
+            title, prices = mention[2], mention[3]
+            if 0 not in prices and (title, prices) not in claims:
+                claims.append((title, prices))
+    return claims
+
+
+def price_phrase(prices):
+    for cents in prices:
+        if cents is not None:
+            return "it costs " + money(cents) + " in the plan"
+    return "it has no published price"
+
+
+def mentions_amount(text, cents):
+    for match in DOLLARS.finditer(text):
+        if dollars_to_cents(match.group(1)) == cents:
+            return True
+    return False
+
+
 def names_phrase(text, phrase):
     return re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text) is not None
 
@@ -406,6 +518,8 @@ def reply_problems(text, plan, constraints, earlier_reply=None, other_titles=(),
         problems.append("it says there is no budget limit, but the plan has a " + money(plan.budget.limit_cents) + " limit")
     if BOOKING_CLAIM.search(text):
         problems.append("it claims something was booked or bought")
+    for title, prices in free_claims(text, plan):
+        problems.append("it calls " + title + " free, but " + price_phrase(prices))
     strange = unknown_characters(text, plan, told)
     if strange:
         problems.append("it has characters that are not in the plan: " + "".join(strange))

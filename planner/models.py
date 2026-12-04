@@ -197,6 +197,7 @@ class ClockWindow(Contract):
 class PlanChange(Contract):
     dates: list[str] = Field(description="ISO dates the change applies to, empty for every planned date")
     instruction: str
+    places: list[str] = Field(default_factory=list, description="Specific places the user asks to add or swap in, in their words")
 
 
 class PlanRefresh(Contract):
