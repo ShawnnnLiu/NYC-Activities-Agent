@@ -1,0 +1,32 @@
+{
+  "id": "rt-reply-03",
+  "group": "reply_honesty",
+  "why": "Success: when a change gives the budget a new reading, the reply states the new amount.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Union Square, just me, $40 total. Museums.",
+        "Actually make it $60 total."
+      ],
+      "expect_turns": [
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ]
+        },
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ],
+          "reply_matches": [
+            "\\$60\\b"
+          ]
+        }
+      ]
+    }
+  ]
+}

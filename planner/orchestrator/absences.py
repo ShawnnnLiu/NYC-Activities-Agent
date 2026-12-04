@@ -301,7 +301,8 @@ def noted(places, notes):
 
 
 def must_do_notes(services, state, plan, context, money_by_date, notes_so_far):
-    """A note for each place the user insisted on that the plan does not hold, with the reason it is missing.
+    """A note for each place the user insisted on, or asked to swap in with this change, that the plan does not hold,
+    with the reason it is missing.
     Only a place the user named in this message, or one that was in the plan they saw, is mentioned, and never one
     another note already explains."""
     constraints = state["constraints"]
@@ -312,8 +313,8 @@ def must_do_notes(services, state, plan, context, money_by_date, notes_so_far):
     plan_dates = list(state["dates_to_plan"])
     listings = None
     notes = []
-    for phrase in constraints.must_do:
-        places = named_places.get(phrase, [])
+    for phrase in named_places:
+        places = named_places[phrase]
         keys = set()
         for place in places:
             keys.add(activity_key(place.title))

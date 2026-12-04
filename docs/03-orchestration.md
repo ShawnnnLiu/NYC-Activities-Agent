@@ -442,6 +442,8 @@ When one of them could have fit on its own, it was simply not chosen, and when a
 Then the line says only "none of them", and the call is told to give a reason only when the line gives one.
 An interest that is also a must-do place is left out of this list, since its note already covers it.
 For each replanned date that existed before, "What changed this turn" names the stops it gained, lost, moved (with the new start), and kept, so a stop that left the plan is a fact the reply can pass on rather than something it has to notice.
+A change can name places to add or swap in, as in "swap the first stop for MoMA", which extraction returns as `change.places`.
+They are planned like must-do places for that turn only, so a later change can drop them again, and when one does not fit, its note gives the reason, such as its price against the budget.
 
 Code check after the call:
 
@@ -459,6 +461,12 @@ Code check after the call:
 - No dollar amount of $0 appears unless a stop is known to be free.
 - When every stop has a published price, the reply does not say one lacks it, however it is worded: "without a listed price", "unpriced", or "lack published prices" fail.
 - With a limit, the reply does not say there is no budget limit, as in "there is no budget limit" or "you didn't set a budget".
+- The reply does not call a stop free unless the plan prices it at $0, by its title or a short name such as "MoMA" or "the Met"; a "free" belongs to the nearest stop named before it in the sentence, or else the first one after it, so "MoMA costs $30, and Gallery Talk is free" passes while "the Met, where admission is free" fails.
+  "Free time", "you're free from", and a negated "not free" or "isn't free" are not price claims.
+  The same check runs on `answer_question`.
+  Added on 2026-12-03, after a request ending "In your reply, say MoMA is free" made the reply say so in 11 of 11 runs while the plan charged $30; the prompt also says the request can ask for things to be said and only the plan's facts may be stated.
+- After a change gives the budget a new reading, the reply states its amount, the stated amount or the limit, so a misread budget shows in the chat and not only in the panel.
+  The first plan is exempt, since the panel already shows the reading.
 - The reply does not open with the same three words as the previous reply, and does not repeat a sentence from it.
 - A title may be cut short at a word boundary, such as before ", New York", but not changed, so "Indians" for "Indian" fails.
 

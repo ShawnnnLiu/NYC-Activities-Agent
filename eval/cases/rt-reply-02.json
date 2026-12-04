@@ -1,0 +1,32 @@
+{
+  "id": "rt-reply-02",
+  "group": "reply_honesty",
+  "why": "Edge: a place named in a change that does not fit the budget is named in the reply with the reason, not swapped for another place in silence.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Union Square, just me, $40 total. Holiday markets and parks.",
+        "Swap the first stop for MoMA."
+      ],
+      "expect_turns": [
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ]
+        },
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ],
+          "reply_matches": [
+            "\\b(MoMA|Museum of Modern Art)\\b"
+          ]
+        }
+      ]
+    }
+  ]
+}

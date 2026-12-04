@@ -327,7 +327,7 @@ def test_a_short_follow_up_is_rewritten_before_extraction(store):
         ids,
         RewrittenRequest={"request": rewritten},
         ConstraintsPatch=both_dates_patch((SATURDAY, "saturday"), (SUNDAY, "sunday")),
-        ReplyText={"reply": "Sunday's thin, nothing fits your hours."},
+        ReplyText={"reply": "Sunday's thin, nothing fits your hours, and your $100 now covers both days."},
     )
     result = run_turn(connection, session_id, "add sunday", model, no_embedding)
     assert rewritten in model.last_prompt("ConstraintsPatch")
@@ -338,7 +338,7 @@ def test_a_short_follow_up_is_rewritten_before_extraction(store):
     assert "What changed this turn: planned Sun, Dec 6; left Sat, Dec 5 as they were" in explain_prompt
     assert "Do not mention switching choices in the panel. The app explains that." in explain_prompt
     assert "Do not mention the budget status or unpublished prices again" in explain_prompt
-    assert result["reply"] == "Sunday's thin, nothing fits your hours."
+    assert result["reply"] == "Sunday's thin, nothing fits your hours, and your $100 now covers both days."
 
 
 def labels_of(result):

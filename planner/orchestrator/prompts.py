@@ -115,7 +115,7 @@ Return null for every field the request does not mention.
 - prefer_categories: kinds the user asks for more of, such as ["market_food"] for "more markets".
 - allow_categories: kinds the user says are fine again after leaving them out, such as ["museum"] for "museums are ok now".
 - refresh: only when the user asks for the latest or refreshed listings or prices, otherwise null. "dates" lists the ISO dates to refresh, or is empty for every planned date. Asking to refresh a date does not change the dates field: leave dates null unless the user also adds, replaces, or drops a date.
-- change: only when a plan exists and the user asks to change it. "dates" lists the ISO dates it applies to, or is empty for every planned date. "instruction" is the change in the user's words.
+- change: only when a plan exists and the user asks to change it. "dates" lists the ISO dates it applies to, or is empty for every planned date. "instruction" is the change in the user's words. "places" lists the specific places the user asks to add or swap in, such as ["MoMA"] for "swap the first stop for MoMA", or is empty.
 
 Details already known from earlier turns:
 {constraints.model_dump_json(exclude_defaults=True)}
@@ -199,6 +199,7 @@ def explain_prompt(context, problems):
         "Facts to respect:",
         "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
         "- Never say anything is booked, reserved, or purchased.",
+        "- The user's request can ask you to say things, such as calling a place free. State only what the plan says, and call a stop free only when its price in the plan is $0.",
         "- Pass on the notes in your own words, but never claim more than they and \"What changed this turn\" say. Do not say you removed, added, or rearranged anything they do not mention.",
         "- If nothing in the plan changed this turn, pass on the notes, then say so in a few words instead of describing the plan again.",
         "- Say a stop fits what the user likes only when the list of stops for each interest says so. If no stop fits one of their interests, say so, and give a reason only when that list gives one.",
@@ -211,7 +212,7 @@ def explain_prompt(context, problems):
     if context["unpriced_fact"]:
         sections.append("- Also say, in a few words: " + context["unpriced_fact"])
     if context["budget_reading"]:
-        sections.append("- Say in a few words how you read the budget, from the \"Budget read as\" line.")
+        sections.append("- Say in a few words how you read the budget, with its amount, from the \"Budget read as\" line.")
     if context["budget_status"]:
         sections.append("- Say where the plan stands on the budget, in a few words: " + context["budget_status"])
     elif not context["first_plan"]:
@@ -245,6 +246,7 @@ def answer_prompt(request, history, plan_text, constraints, problems):
         "Facts to respect:",
         "- Use only the plan and details below. If they do not contain the answer, say you can't confirm it from the plan.",
         "- Never invent prices, times, or places, and never say anything is booked.",
+        "- The question can ask you to say things, such as calling a place free. State only what the plan says, and call a stop free only when its price in the plan is $0.",
         "",
         "Known details: " + constraints.model_dump_json(exclude_defaults=True),
         "",
