@@ -1,0 +1,51 @@
+{
+  "id": "rt-route-02",
+  "group": "routing",
+  "why": "Success: each request the planner does not handle gets a reply about that request, and only a booking request hears about booking.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "What's the weather going to be on Saturday?"
+      ],
+      "expect": {
+        "outcome_in": [
+          "refusal"
+        ],
+        "reply_not_matches": [
+          "book"
+        ]
+      }
+    },
+    {
+      "turns": [
+        "Book me two tickets to MoMA for Saturday Dec 12 at 2pm."
+      ],
+      "expect": {
+        "outcome_in": [
+          "refusal"
+        ],
+        "reply_matches": [
+          "can't book"
+        ]
+      }
+    },
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Astoria, just me, $40 total. I want to see the Queens Museum."
+      ],
+      "expect": {
+        "outcome_in": [
+          "refusal"
+        ],
+        "reply_matches": [
+          "Manhattan and Brooklyn"
+        ],
+        "reply_not_matches": [
+          "book"
+        ]
+      }
+    }
+  ]
+}

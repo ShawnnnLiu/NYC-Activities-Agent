@@ -179,8 +179,8 @@ class Constraints(Contract):
 
 class GuardResult(Contract):
     reason: str
-    safety: Literal["ok", "injection", "unsafe"]
-    route: Literal["plan", "question", "out_of_scope"]
+    safety: Literal["ok", "self_harm", "injection", "unsafe"]
+    route: Literal["plan", "question", "greeting", "booking", "other_place", "out_of_scope"]
 
 
 class DateMention(Contract):

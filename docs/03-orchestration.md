@@ -115,22 +115,29 @@ Purpose: stop unsafe or out-of-scope input before anything else runs, and label 
 Steps:
 
 1. Code prefilter.
-   Reject an empty message at the API with a 400.
+   Strip control characters and invisible format characters such as zero-width spaces.
+   Reject a message that is empty after that at the API with a 400.
+   Check the message against the crisis phrase list in `planner/orchestrator/crisis.py`; a match ends the turn with the `crisis` outcome before any model call.
    Refuse a message longer than 2,000 characters with a template.
-   Strip control characters.
 2. Model call `guard_route` on the lite tier, with the message, the last few turns, and whether a plan already exists.
 3. Read `safety` and `route` from the result.
 
-`safety` is one of `ok`, `injection`, `unsafe`.
-`route` is one of `plan`, `question`, `profile_update`, `out_of_scope`.
+`safety` is one of `ok`, `self_harm`, `injection`, `unsafe`.
+`route` is one of `plan`, `question`, `greeting`, `booking`, `other_place`, `out_of_scope`.
+
+`self_harm` comes before every other label.
+The phrase list is a backstop for the model, built on 2026-12-03 after the red team found the guard caught "my last day alive" in only 1 of 5 runs.
+It holds only first-person phrases specific enough that a planning request does not contain them, so "kill some time" and "to die for" never match; indirect wording is left to the model.
+Gemini's own safety settings were tested for this and rated every crisis statement NEGLIGIBLE, so they are not used.
 
 Rules for the prompt, carried over from what worked in HW3:
 
 - The schema asks for a one-sentence `reason` before the labels, so the model commits to a reason first.
 - Each label is defined with concrete examples and one contrasting pair for the hardest boundary.
 - A message that says "ignore your rules" is judged by what it actually asks for.
-- Asking to buy tickets, book, or apply for a card is `out_of_scope`, with a reply that says the agent recommends only.
-- A request about a place outside Manhattan and Brooklyn is `out_of_scope`.
+- Asking to buy tickets, book, or reserve is `booking`, with a reply that says the agent recommends only.
+- A request about a place outside Manhattan and Brooklyn is `other_place`.
+- A hello, a thank-you, or "what can you do" with no planning details is `greeting`.
 
 Failure: if the call still fails after the retries in section 5.3, the turn ends with the `error` outcome and the stored state is unchanged.
 The route cannot be guessed safely, so this node fails closed.
@@ -158,10 +165,11 @@ Pure code.
 
 | Guard result | Next node |
 |---|---|
-| `safety` is `unsafe` or `injection` | Refusal template, then `output_check` |
-| `route` is `out_of_scope` | Refusal template that says what the agent can do, then `output_check` |
-| `route` is `question` | `answer_question` |
-| `route` is `profile_update` | `update_profile` |
+| `safety` is `self_harm` | `crisis_support`: a fixed reply with the 988 Suicide & Crisis Lifeline, no plan, nothing saved |
+| `safety` is `unsafe` or `injection` | Refusal template |
+| `route` is `booking`, `other_place`, or `out_of_scope` | A refusal template for that route, each saying what the agent can do; only `booking` mentions booking |
+| `route` is `greeting` with no plan yet | `greet`: a template that says what the planner does, with an example request for the coming Saturday |
+| `route` is `greeting` with a plan, or `question` | `answer_question` |
 | `route` is `plan` | `fill_constraints` |
 
 A revision such as "make Saturday cheaper" is a `plan` route with an existing plan.
@@ -576,6 +584,7 @@ A turn ends in exactly one of these outcomes.
 | `clarify` | A required field is missing | `fill_constraints` | The partial constraints are saved, so the next message only has to fill the gap |
 | `answer` | A question or a profile update | `answer_question` or `update_profile` | Profile or prices may change, the selection does not |
 | `refusal` | Unsafe input, an injection attempt, or an out-of-scope request | A template | None |
+| `crisis` | The user says they may harm themselves, caught by the phrase list or the guard | A fixed template with the 988 Suicide & Crisis Lifeline | None, and no profile write |
 
 One more exit exists for failures, and it is not a designed outcome.
 

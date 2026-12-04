@@ -1,4 +1,4 @@
-import { ChevronDown, MessageCircle, Send } from "lucide-react";
+import { ChevronDown, ExternalLink, MessageCircle, MessageSquareText, Phone, Send } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { SessionState, Turn } from "@/lib/api";
 import { MAX_MESSAGE_LENGTH } from "@/lib/presets";
@@ -32,6 +32,24 @@ function Introduction({ onIdea, disabled }: { onIdea: (text: string) => void; di
   );
 }
 
+function CrisisHelp() {
+  return (
+    <div className="crisis-help" aria-label="Crisis support">
+      <Button asChild variant="outline" size="sm" className="support-link">
+        <a href="tel:988"><Phone aria-hidden="true" /> Call 988</a>
+      </Button>
+      <Button asChild variant="outline" size="sm" className="support-link">
+        <a href="sms:988"><MessageSquareText aria-hidden="true" /> Text 988</a>
+      </Button>
+      <Button asChild variant="outline" size="sm" className="support-link">
+        <a href="https://988lifeline.org/chat/" target="_blank" rel="noreferrer">
+          <ExternalLink aria-hidden="true" /> Chat at 988lifeline.org
+        </a>
+      </Button>
+    </div>
+  );
+}
+
 function TranscriptTurn({ turn, firstRequest }: { turn: Turn; firstRequest: boolean }) {
   const agent = turn.role === "agent";
   const collapsible = firstRequest && turn.text.length > 185;
@@ -52,6 +70,7 @@ function TranscriptTurn({ turn, firstRequest }: { turn: Turn; firstRequest: bool
         "Tap any choice in the panel to switch it.",
         "When available, activity alternatives are listed under each stop in the itinerary.",
       ) : turn.text}</div>}
+      {agent && turn.outcome === "crisis" && <CrisisHelp />}
       {agent && turn.events.length > 0 && <ExecutionDetails events={turn.events} />}
     </article>
   );
