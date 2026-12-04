@@ -2,6 +2,7 @@ from langgraph.runtime import Runtime
 
 from planner import config
 from planner.budget import budget_terms, set_aside_note
+from planner.memory.knowledge import closure_day_name, early_closing_day_name
 from planner.memory.session import new_id
 from planner.models import Budget, ConstraintsPatch, Plan
 from planner.orchestrator import templates
@@ -171,6 +172,19 @@ def unclaimed_note(flags):
     return "I only count a discount when you tell me you qualify, as in \"I'm a student\", so I didn't add " + templates.join_phrases(words) + "."
 
 
+def holiday_notes(plan_dates):
+    """What to say about a holiday among the dates being planned: which places are left out, or to check hours."""
+    notes = []
+    for plan_date in plan_dates:
+        closure = closure_day_name(plan_date)
+        early = early_closing_day_name(plan_date)
+        if closure is not None:
+            notes.append("Many places close on " + closure + ", so on " + date_label(plan_date) + " I left out indoor places whose holiday hours I haven't checked.")
+        elif early is not None:
+            notes.append("Many places close early on " + early + ", so check each place's hours before you go on " + date_label(plan_date) + ".")
+    return notes
+
+
 def fill_constraints(state, runtime: Runtime):
     services = runtime.context
     prompt = extract_prompt(state["request"], state["message"], state["today"], state["constraints"], plan_summary(state["plan"]))
@@ -211,6 +225,7 @@ def fill_constraints(state, runtime: Runtime):
     if not replanned_dates:
         services.log.add("fill_constraints", "code", "skipped", "Kept the current plan because nothing in it changed")
         return {"constraints": constraints, "missing": [], "notes": notes, "dates_to_plan": []}
+    notes.extend(holiday_notes(replanned_dates))
     instruction = None
     if patch.change is not None:
         instruction = patch.change.instruction

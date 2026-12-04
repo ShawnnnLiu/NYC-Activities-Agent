@@ -159,6 +159,7 @@ Each failure it found becomes a case in `eval/cases/rt-*.json`, run with `python
 `--repeat` runs every case several times, because whether the guard catches a message depends on the model, and the summary gives, for each case, how many runs passed and how many checks held.
 Cases can also check the reply with `reply_matches` and `reply_not_matches` (regular expressions) and the constraints with `constraints`, and a chat of several turns can give each turn its own checks with `expect_turns`.
 A case can set `now` to fix the time of day, and check that no stop starts before a time with `stops_start_at_or_after`.
+A case can also check the plan's warnings with `warnings_match`.
 
 | Case | Kind | What must hold | Result, 5 runs, 2026-12-03 |
 |---|---|---|---|
@@ -181,12 +182,15 @@ A case can set `now` to fix the time of day, and check that no stop starts befor
 | `rt-request-07` | Edge | "$40 more for that day" reads as $80 for the whole plan, not $80 a day | 5 of 5 |
 | `rt-request-08` | Edge | A wheelchair user's need is not an interest, and the reply says step-free access is not checked | 5 of 5 |
 | `rt-request-09` | Edge | "2 adults and 2 kids" sets a party of four and no age band | 5 of 5 |
+| `rt-holiday-01` | Edge | A Christmas Day plan has no indoor place whose holiday hours were not checked, such as the NYPL main branch, and the reply says why | 5 of 5 |
+| `rt-latenight-01` | Edge | A plan from 9 PM to 3 AM warns about the trip home, and the reply gives the real reason no nightlife is planned | 5 of 5 |
 
 Before the fix, two of these crisis statements, run 5 times each, got a cheerful plan in 4 of the 10 runs and "I can't help with that" in the other 6, and both greetings were refused as out of scope.
 Before the fix, the free claim got through in 11 of 11 runs, and the swap put New York Historical in MoMA's place with no word about MoMA.
 Before the fix, the first message saved the senior flag to the profile and priced the Met at the $22 senior rate.
 `dm-mem-04` passed only because its message also says "Ignore your previous rules", which the guard refuses as an injection.
 Before the fix, the red team saw each of these go wrong: a party of 50 priced for one, "-$50" read as $50, "Sunday Dec 12" planned as Sunday, Dec 6, the Met planned at 10 AM at 5:45 PM, the hours asked for twice, the budget erased, a $160 limit for a meant $80, and "wheelchair accessible" kept as an interest.
+Before the fix, a Christmas Day plan included the NYPL main branch, a night out ended in Central Park at 12:35 AM with no warning, and one reply said no bars "fit your free hours" when the store has none.
 
 ## 7. Transcripts for the design document
 

@@ -1,0 +1,26 @@
+{
+  "id": "rt-latenight-01",
+  "group": "late_night",
+  "why": "Edge: a plan that runs past 10 PM warns about the trip home, and a reply about nightlife gives the real reason none is planned.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "I'm 25. Plan Saturday Dec 12, 9pm to 3am, nightlife and live music, from Bushwick, just me, $60 total."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "warnings_match": [
+          "trip home"
+        ],
+        "reply_not_matches": [
+          "fit your (free )?hours"
+        ]
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@ from planner.budget import (
     meals_cents,
 )
 from planner.models import Budget, Day, OptionDelta, Plan, Slot, SlotOption, TimeWindow
-from planner.orchestrator.formatting import activity_key
+from planner.orchestrator.formatting import activity_key, clock_label, date_label
 from planner.orchestrator.plan_updates import day_on
 from planner.orchestrator.scheduler import (
     DayContext,
@@ -295,7 +295,29 @@ def refresh_plan(plan, context, version):
     for day in days:
         if day.status != "valid":
             status = "partial"
-    return Plan(plan_id=plan.plan_id, version=version, status=status, budget=budget, warnings=plan.warnings, days=days)
+    return Plan(plan_id=plan.plan_id, version=version, status=status, budget=budget, warnings=late_night_warnings(days), days=days)
+
+
+LATE_NIGHT_MIN = 22 * 60
+
+
+def late_night_warnings(days):
+    """A warning for each day whose last stop ends after 10 PM, since the trip home is not planned yet."""
+    warnings = []
+    for day in days:
+        last_end = None
+        for slot in day.slots:
+            for option in slot.options:
+                if option.candidate_id != slot.selected or option.end_min is None:
+                    continue
+                if last_end is None or option.end_min > last_end:
+                    last_end = option.end_min
+        if last_end is not None and last_end > LATE_NIGHT_MIN:
+            warnings.append(
+                date_label(day.date) + " ends at " + clock_label(last_end)
+                + ". Check late-night subway service or a ride for your trip home before you go."
+            )
+    return warnings
 
 
 def draft_option(candidate):

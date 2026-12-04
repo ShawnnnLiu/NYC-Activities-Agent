@@ -1,4 +1,28 @@
+import datetime
 import json
+
+NOVEMBER = 11
+THURSDAY = 3
+CLOSURE_DAYS = {(12, 25): "Christmas Day", (1, 1): "New Year's Day"}
+EARLY_CLOSING_DAYS = {(12, 24): "Christmas Eve", (12, 31): "New Year's Eve"}
+OPEN_AIR = "outdoors"
+
+
+def thanksgiving(year):
+    first = datetime.date(year, NOVEMBER, 1)
+    first_thursday = first + datetime.timedelta(days=(THURSDAY - first.weekday()) % 7)
+    return first_thursday + datetime.timedelta(weeks=3)
+
+
+def closure_day_name(plan_date):
+    """The name of a holiday when most museums and indoor venues close, or None."""
+    if plan_date == thanksgiving(plan_date.year):
+        return "Thanksgiving"
+    return CLOSURE_DAYS.get((plan_date.month, plan_date.day))
+
+
+def early_closing_day_name(plan_date):
+    return EARLY_CLOSING_DAYS.get((plan_date.month, plan_date.day))
 
 
 def load_neighborhoods(connection):
@@ -24,7 +48,9 @@ VENUE_FIELDS = (
 
 
 def visitable_venues_open_on(connection, plan_date):
-    """Visitable venues with their hours on one date: the weekly hours, replaced by a date exception when there is one."""
+    """Visitable venues with their hours on one date: the weekly hours, replaced by a date exception when there is one.
+    On a holiday when most indoor places close, such as Christmas Day, an indoor venue is open only when its hours
+    for that date were checked and recorded as an exception; open-air places keep their weekly hours."""
     day = plan_date.isoformat()
     venues = connection.execute(
         "SELECT " + VENUE_FIELDS + " FROM venues WHERE venues.visitable = 1 "
@@ -38,8 +64,11 @@ def visitable_venues_open_on(connection, plan_date):
     exceptions = {}
     for row in connection.execute("SELECT venue_id, open_min, close_min FROM venue_hour_exceptions WHERE date = ?", (day,)):
         exceptions[row["venue_id"]] = (row["open_min"], row["close_min"])
+    closure_day = closure_day_name(plan_date) is not None
     open_venues = []
     for venue in venues:
+        if closure_day and venue["category"] != OPEN_AIR and venue["id"] not in exceptions:
+            continue
         hours = exceptions.get(venue["id"], weekly.get(venue["id"]))
         if hours is None or hours[0] is None:
             continue

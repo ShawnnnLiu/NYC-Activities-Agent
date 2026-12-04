@@ -438,6 +438,8 @@ The call also receives what the user likes, and is told to say plainly when no s
 Each stop in the plan text carries its kind, such as "kind museum", and code lists for each interest the stops on the changed days whose title or kind names it, so the reply never has to guess whether a day suits what the user likes.
 When none does, a stop whose store description has every word of the interest counts, such as a rink described as a skating rink for "ice skating".
 Words match across common endings, so "skating" matches a description that says "skates".
+When the interest names a kind of activity, such as nightlife for "bars" or music for "live music", and no listing on those dates is of that kind, the reason is that there are no such listings, so the reply never guesses one such as the free hours.
+An interest that names no kind, such as "fun for the kids", gets no such reason.
 When still none does, code looks at the listings on those dates whose description has every word of the interest, and gives the reason the closest one is not in the plan, as for a must-do place, such as "ice skating: none of them, because The Rink at Bryant Park Winter Village costs $56.16 for 3 people, more than your $25 budget".
 A reason is given only when every such listing was kept out by its hours, distance, price, or another hard limit.
 When one of them could have fit on its own, it was simply not chosen, and when any word of the interest is in the description of a stop the plan does hold, that stop may already serve it; in both cases no reason is given.
