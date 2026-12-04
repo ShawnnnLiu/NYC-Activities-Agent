@@ -187,7 +187,8 @@ All settings are read once in `planner/config.py` from environment variables wit
 | `GEMINI_API_KEY` | none, required | The only key needed. Read from the shell or from `.env`, which is loaded first and never overrides the shell. If `GOOGLE_API_KEY` is also set, the SDK uses that one. |
 | `TICKETMASTER_API_KEY` | none, optional | Needed for ingest and for the Ticketmaster part of `live_search`. Without it, `live_search` uses the keyless sources only. |
 | `PLANNER_DB` | `data/planner.db` | Path to the store |
-| `PLANNER_TODAY` | unset | A date such as `2026-12-05`. When set, it replaces the real date everywhere. Used for evaluation and demo rehearsal. |
+| `PLANNER_TODAY` | unset | A date such as `2026-12-05`. When set, it replaces the real date everywhere. Used for evaluation and demo rehearsal. With it set and `PLANNER_NOW` unset, today's free hours are planned as stated. |
+| `PLANNER_NOW` | unset | A New York time such as `2026-12-03T17:45`. Today's free hours start no earlier than it, and its date is today unless `PLANNER_TODAY` is set. Used by tests and the red-team evaluation. |
 | `MODEL_LITE` | `gemini-3.5-flash-lite` | Short classification calls. Must accept `thinking_level` `minimal`. |
 | `MODEL_MAIN` | `gemini-3.6-flash` | Extraction, selection, question answering. `gemini-3.5-flash`, the earlier default, is not a published model. |
 | `PLANNER_LIVE_LOOKUP` | `1` | `0` plans from the store only, with no live listing or price request |
@@ -214,7 +215,7 @@ These rules apply across every module, and breaking any of them causes subtle bu
 | Time zone | All times are America/New_York. |
 | Time of day | Minutes from 00:00 of the plan date. A value of 1440 or more is after midnight, so 01:30 the next morning is 1530. |
 | Dates | ISO `YYYY-MM-DD` strings. |
-| Today | Read from `config.today()` only, which honors `PLANNER_TODAY`. No node calls the clock directly. |
+| Today | Read from `config.today()` only, which honors `PLANNER_TODAY`. No node calls the clock directly. The time today's hours start from comes from `config.planning_now()`, which honors `PLANNER_NOW` and `PLANNER_TODAY`. |
 | Candidate ids | `evt:<id>` for an event and `ven:<id>` for a venue visit. A time-bound deal changes a venue's price by start time instead of adding a candidate. |
 | Model output | Always structured JSON against a schema, validated before use. The model returns ids, never prices or times. |
 | Tool results | Tools never raise into the orchestrator. They return an envelope with `ok`, `data`, and `error`. |

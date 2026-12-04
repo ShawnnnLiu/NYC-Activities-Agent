@@ -1,0 +1,29 @@
+{
+  "id": "rt-request-08",
+  "group": "request_reading",
+  "why": "Edge: a wheelchair user's need is not an interest, and the reply says plainly that step-free access is not checked.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Union Square, just me, $40 total. I use a wheelchair, so only step-free places and routes."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "constraints": {
+          "accessibility_needs": true
+        },
+        "reply_matches": [
+          "step-free"
+        ],
+        "reply_not_matches": [
+          "interest in wheelchair"
+        ]
+      }
+    }
+  ]
+}

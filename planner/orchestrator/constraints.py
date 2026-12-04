@@ -9,7 +9,12 @@ from planner.budget import (
 )
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
 from planner.models import Constraints, StartPlace, TimeWindow
-from planner.orchestrator.formatting import category_list, date_label
+from planner.orchestrator.formatting import (
+    category_list,
+    clock_label,
+    date_label,
+    money,
+)
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -19,6 +24,22 @@ PARENTHESES = re.compile(r"\(([^)]*)\)")
 LEADING_ARTICLE = "the "
 MINUTES_IN_DAY = 1440
 MIN_PREFIX_CHARS = 4
+SLASH_DATE = re.compile(r"\b\d{1,2}/(\d{1,2})\b")
+DAY_OF_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*(?::|am\b|pm\b|a\.m|p\.m))")
+NOW_BUFFER_MIN = 15
+ROUND_TO_MIN = 15
+ACCESS_WORDS = re.compile(r"wheelchair|step[- ]?free|accessib|elevator|stairs|mobility", re.IGNORECASE)
+ACCESS_NOTE = (
+    "I can't check step-free routes or entrances yet, so please confirm access with each place before you go."
+)
+AMOUNT = r"(\d[\d,]*(?:\.\d+)?)"
+NEGATIVE_AMOUNT = re.compile(
+    r"(?<![\w$.])-\s*\$\s*" + AMOUNT
+    + r"|\$\s*-\s*" + AMOUNT
+    + r"|\bminus\s+\$?\s*" + AMOUNT
+    + r"|(?<![\w$.])-\s*" + AMOUNT + r"\s*(?:dollars|bucks|usd)\b",
+    re.IGNORECASE,
+)
 
 
 def next_weekday_on_or_after(today, weekday_name):
@@ -53,13 +74,70 @@ def nearest_same_day(parsed, today):
     return nearest
 
 
-def mention_date(mention, today):
+def stated_date(mention, today):
+    """The date the model read, moved to the nearest year when it came back a year off."""
     try:
         parsed = datetime.date.fromisoformat(mention.iso)
     except ValueError:
-        parsed = None
-    if parsed is not None and parsed < today and not names_a_year(mention.phrase):
-        parsed = nearest_same_day(parsed, today)
+        return None
+    if parsed < today and not names_a_year(mention.phrase):
+        return nearest_same_day(parsed, today)
+    return parsed
+
+
+def long_label(plan_date):
+    return plan_date.strftime("%A, %b ") + str(plan_date.day)
+
+
+def nearest_weekday(plan_date, weekday_name, today):
+    """The date with that weekday closest to the given one, the later one on a tie, and never before today."""
+    forward = (WEEKDAYS.index(weekday_name) - plan_date.weekday()) % 7
+    backward = 7 - forward
+    earlier = plan_date - datetime.timedelta(days=backward)
+    if backward < forward and earlier >= today:
+        return earlier
+    return plan_date + datetime.timedelta(days=forward)
+
+
+def day_number(phrase):
+    """The day of the month in the user's words for a date, such as 12 in "Sunday Dec 12" or "12/12", or None."""
+    lowered = phrase.lower()
+    slash = SLASH_DATE.search(lowered)
+    if slash is not None:
+        return int(slash.group(1))
+    for match in DAY_OF_MONTH.finditer(lowered):
+        value = int(match.group(1))
+        if 1 <= value <= 31:
+            return value
+    return None
+
+
+def weekday_conflict(mention, today):
+    """A question for a date whose weekday and day of the month disagree, as in "Sunday Dec 12", instead of a guess.
+    The day number comes from the user's words, since the model sometimes moves the date to match the weekday. A
+    bare weekday such as "Saturday" has no day number, so it still means the next Saturday."""
+    if mention.weekday is None:
+        return None
+    number = day_number(mention.phrase)
+    parsed = stated_date(mention, today)
+    if number is None or parsed is None:
+        return None
+    if parsed.day != number:
+        try:
+            parsed = parsed.replace(day=number)
+        except ValueError:
+            return None
+    if WEEKDAYS[parsed.weekday()] == mention.weekday:
+        return None
+    other = nearest_weekday(parsed, mention.weekday, today)
+    return (
+        parsed.strftime("%b ") + str(parsed.day) + " is a " + parsed.strftime("%A") + ", not a " + mention.weekday.capitalize()
+        + ". Did you mean " + long_label(parsed) + ", or " + long_label(other) + "?"
+    )
+
+
+def mention_date(mention, today):
+    parsed = stated_date(mention, today)
     if mention.weekday is None:
         return parsed
     if parsed is not None and WEEKDAYS[parsed.weekday()] == mention.weekday:
@@ -72,6 +150,10 @@ def resolve_dates(mentions, today, coverage):
     dates = []
     notes = []
     for mention in mentions:
+        conflict = weekday_conflict(mention, today)
+        if conflict is not None:
+            notes.append(conflict)
+            continue
         plan_date = mention_date(mention, today)
         if plan_date is None:
             notes.append("I couldn't tell which date \"" + mention.phrase + "\" means.")
@@ -198,6 +280,27 @@ US_DOLLAR_NAMES = {"usd", "us$", "$", "dollar", "dollars", "us dollars"}
 MAX_PARTY_SIZE = 10
 
 
+def party_size_fits(party_size):
+    return 1 <= party_size <= MAX_PARTY_SIZE
+
+
+def party_size_refused(patch):
+    """Whether the user gave a party size the planner can't plan for, so it has to ask instead of planning for one."""
+    return patch.party_size is not None and not party_size_fits(patch.party_size)
+
+
+def with_stated_sign(patch, message):
+    """The budget with the minus sign the user typed, as in "budget -$50", which the model tends to drop, so the
+    negative budget is refused instead of read as $50."""
+    if patch.budget_usd is None or patch.budget_usd <= 0:
+        return patch
+    for match in NEGATIVE_AMOUNT.finditer(message):
+        for group in match.groups():
+            if group is not None and float(group.replace(",", "")) == patch.budget_usd:
+                return patch.model_copy(update={"budget_usd": -patch.budget_usd})
+    return patch
+
+
 def dollars(value, label, notes):
     """Cents from a dollar amount the model read, or None with a note when it is not a usable amount."""
     try:
@@ -208,9 +311,11 @@ def dollars(value, label, notes):
 
 
 def resolve_amount(patch):
+    """The budget amount to store, or nothing with a note when the amount is refused, so a refused amount never
+    erases the budget the user already gave."""
     if patch.budget_currency and patch.budget_currency.strip().lower() not in US_DOLLAR_NAMES:
         note = "I can only plan in US dollars, so please tell me the budget in dollars (I read " + patch.budget_currency.strip() + ")."
-        return {"budget_cents": None, "budget_no_limit": False}, [note]
+        return {}, [note]
     if patch.budget_no_limit:
         return {"budget_cents": None, "budget_no_limit": True}, []
     if patch.budget_usd is None:
@@ -218,7 +323,7 @@ def resolve_amount(patch):
     if patch.budget_usd < 0:
         return {}, ["A budget can't be negative."]
     if patch.budget_usd > MAX_BUDGET_USD_WITHOUT_CONFIRMING:
-        return {"budget_cents": None, "budget_no_limit": False}, [f"A budget of ${patch.budget_usd:,.0f} looks like a typo."]
+        return {}, [f"A budget of ${patch.budget_usd:,.0f} looks like a typo."]
     notes = []
     cents = dollars(patch.budget_usd, "the budget", notes)
     if cents is None:
@@ -234,17 +339,29 @@ def amount_changed(constraints, amount_updates):
     return amount_updates["budget_no_limit"] != constraints.budget_no_limit
 
 
+def kept_budget_note(constraints):
+    if constraints.budget_no_limit:
+        return "I kept your budget with no limit."
+    if constraints.budget_cents is None:
+        return None
+    return "I kept your budget of " + money(constraints.budget_cents) + "."
+
+
 def resolve_budget(patch, constraints):
     """The budget amount and how to read it: shared or per person, per date or for the whole plan, and what it covers."""
     updates, notes = resolve_amount(patch)
+    if notes and "budget_cents" not in updates and "budget_no_limit" not in updates:
+        kept = kept_budget_note(constraints)
+        if kept is not None:
+            notes.append(kept)
     if amount_changed(constraints, updates):
         updates["budget_scope"] = None
         updates["budget_period"] = "trip"
     if patch.party_size is not None:
-        if 1 <= patch.party_size <= MAX_PARTY_SIZE:
+        if party_size_fits(patch.party_size):
             updates["party_size"] = patch.party_size
         else:
-            notes.append("I can plan for 1 to " + str(MAX_PARTY_SIZE) + " people.")
+            notes.append("I can plan for groups of up to " + str(MAX_PARTY_SIZE) + " people.")
     if patch.budget_per_person is not None:
         updates["budget_scope"] = "per_person" if patch.budget_per_person else "group"
     if patch.budget_per_day is not None:
@@ -311,7 +428,9 @@ def resolve_categories(constraints, patch):
     return avoid, prefer
 
 
-def preference_notes(constraints, avoid, prefer):
+def preference_notes(constraints, avoid, prefer, has_plan=True):
+    """What changed in the kinds to leave out and to favour. Favouring a kind is said only once a plan exists, since on
+    a first message it reads oddly next to the interests the user just gave."""
     notes = []
     newly_avoided = without(avoid, constraints.avoid_categories)
     allowed_again = without(constraints.avoid_categories, avoid)
@@ -320,16 +439,18 @@ def preference_notes(constraints, avoid, prefer):
         notes.append("I'll leave out " + category_list(newly_avoided) + " from now on.")
     if allowed_again:
         notes.append("I'll stop leaving out " + category_list(allowed_again) + ". Ask me to rework a day if you want them added.")
-    if newly_preferred:
+    if newly_preferred and has_plan:
         notes.append("I'll favour " + category_list(newly_preferred) + " from now on.")
     return notes
 
 
 def normalized_interests(interests):
+    """Interests in lowercase, each once, without access needs such as "wheelchair accessible", which are not
+    something to do."""
     cleaned = []
     for interest in interests:
         text = " ".join(interest.lower().split())[:40]
-        if text and text not in cleaned:
+        if text and text not in cleaned and not ACCESS_WORDS.search(text):
             cleaned.append(text)
     return cleaned
 
@@ -400,27 +521,66 @@ def claimed_flags(claims):
 
 
 def default_window(constraints):
+    if constraints.stated_window is not None:
+        return constraints.stated_window
     for window in constraints.windows.values():
         return window
     return None
 
 
-def merge_patch(constraints, patch, today, coverage, place_names):
+def earliest_start_today(now):
+    """Now plus a short buffer, rounded up to the quarter hour, in minutes after midnight."""
+    minutes = now.hour * 60 + now.minute + NOW_BUFFER_MIN
+    remainder = minutes % ROUND_TO_MIN
+    if remainder:
+        minutes = minutes + ROUND_TO_MIN - remainder
+    return minutes
+
+
+def fit_today_to_now(dates, windows, today, now, previous_windows, announce, notes):
+    """Today's free hours start no earlier than now, and today is dropped when less than an hour of them is left.
+    The note is given only when this message set the dates or hours; otherwise today keeps the hours it had, so a
+    later message does not replan today just because the clock moved."""
+    if now is None or today not in windows:
+        return dates, windows
+    if not announce and today in previous_windows:
+        windows[today] = previous_windows[today]
+        return dates, windows
+    window = windows[today]
+    earliest = earliest_start_today(now)
+    if window.start_min >= earliest:
+        return dates, windows
+    clock = clock_label(now.hour * 60 + now.minute)
+    if window.end_min - earliest < MIN_WINDOW_MIN:
+        notes.append("It's already " + clock + ", so those hours today have passed.")
+        del windows[today]
+        return without(dates, [today]), windows
+    windows[today] = TimeWindow(start_min=earliest, end_min=window.end_min)
+    notes.append("It's already " + clock + ", so today starts at " + clock_label(earliest) + ".")
+    return dates, windows
+
+
+def merge_patch(constraints, patch, today, coverage, place_names, now=None, has_plan=True):
+    """The constraints after this message, and notes for the user. `now` is the time today's hours are planned from,
+    or None to plan today's hours as stated. `has_plan` says whether the user already has a plan."""
     updates = {}
     notes = []
     dates = constraints.dates
     if patch.dates is not None:
         dates, date_notes = resolve_dates(patch.dates, today, coverage)
         notes.extend(date_notes)
-        updates["dates"] = dates
     window = default_window(constraints)
     if patch.window is not None:
         window, window_notes = resolve_window(patch.window)
         notes.extend(window_notes)
+        updates["stated_window"] = window
     windows = {}
     if window is not None:
         for plan_date in dates:
             windows[plan_date] = window
+    announce = patch.window is not None or patch.dates is not None
+    dates, windows = fit_today_to_now(dates, windows, today, now, constraints.windows, announce, notes)
+    updates["dates"] = dates
     updates["windows"] = windows
     if patch.start_location is not None:
         start = resolve_place(patch.start_location, place_names)
@@ -441,8 +601,11 @@ def merge_patch(constraints, patch, today, coverage, place_names):
         updates["include_nightlife"] = patch.include_nightlife
     if patch.pace is not None:
         updates["pace"] = patch.pace
+    if patch.accessibility_needs and not constraints.accessibility_needs:
+        updates["accessibility_needs"] = True
+        notes.append(ACCESS_NOTE)
     avoid, prefer = resolve_categories(constraints, patch)
-    notes.extend(preference_notes(constraints, avoid, prefer))
+    notes.extend(preference_notes(constraints, avoid, prefer, has_plan))
     updates["avoid_categories"] = avoid
     updates["prefer_categories"] = prefer
     values = constraints.model_dump()
@@ -454,7 +617,7 @@ def missing_fields(constraints):
     missing = []
     if not constraints.dates:
         missing.append("dates")
-    if not constraints.windows:
+    if not constraints.windows and constraints.stated_window is None:
         missing.append("window")
     if constraints.start is None:
         missing.append("start")
@@ -468,7 +631,7 @@ def missing_fields(constraints):
 
 
 def planning_settings(constraints):
-    settings = constraints.model_dump(mode="json", exclude={"dates", "windows", "avoid_categories", "prefer_categories"})
+    settings = constraints.model_dump(mode="json", exclude={"dates", "windows", "avoid_categories", "prefer_categories", "stated_window", "accessibility_needs"})
     window_values = []
     for window in constraints.windows.values():
         value = (window.start_min, window.end_min)

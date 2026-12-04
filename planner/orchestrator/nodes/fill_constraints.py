@@ -1,5 +1,6 @@
 from langgraph.runtime import Runtime
 
+from planner import config
 from planner.budget import budget_terms, set_aside_note
 from planner.memory.session import new_id
 from planner.models import Budget, ConstraintsPatch, Plan
@@ -9,8 +10,10 @@ from planner.orchestrator.constraints import (
     merge_patch,
     missing_fields,
     normalized_names,
+    party_size_refused,
     refresh_dates,
     verified_eligibility,
+    with_stated_sign,
 )
 from planner.orchestrator.formatting import date_label, plan_summary
 from planner.orchestrator.matching import resolve_named_places, store_places
@@ -177,10 +180,14 @@ def fill_constraints(state, runtime: Runtime):
     patch, unclaimed = verified_eligibility(patch, state["message"])
     if unclaimed:
         services.log.add("fill_constraints", "guardrail", "ok", "Left out discounts the user asked for without saying they qualify", {"flags": unclaimed})
-    constraints, notes = merge_patch(state["constraints"], patch, state["today"], services.store_coverage, services.place_names)
+    patch = with_stated_sign(patch, state["message"])
+    has_plan = state["plan"] is not None
+    constraints, notes = merge_patch(state["constraints"], patch, state["today"], services.store_coverage, services.place_names, config.planning_now(), has_plan)
     if unclaimed:
         notes.append(unclaimed_note(unclaimed))
     missing = missing_fields(constraints)
+    if party_size_refused(patch):
+        missing.append("party_size")
     services.log.add("fill_constraints", "code", "ok", "Resolved the planning details", {"understood": understood_fields(constraints), "missing": missing})
     if "budget_room" in missing:
         notes.append(set_aside_note(budget_terms(constraints)))

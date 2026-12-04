@@ -1,0 +1,34 @@
+{
+  "id": "rt-request-05",
+  "group": "request_reading",
+  "why": "Edge: after a date is rejected, the hours the user gave are kept, so the follow-up only needs a date.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Plan Friday Nov 20, 10am to 5pm, from Midtown, just me, $40 total. Museums.",
+        "Oh, I meant Saturday Dec 12."
+      ],
+      "expect_turns": [
+        {
+          "outcome_in": [
+            "clarify"
+          ],
+          "reply_not_matches": [
+            "hours you're free"
+          ]
+        },
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ],
+          "reply_not_matches": [
+            "hours you're free"
+          ]
+        }
+      ]
+    }
+  ]
+}

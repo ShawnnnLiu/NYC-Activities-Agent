@@ -60,4 +60,18 @@ def today():
     override = os.environ.get("PLANNER_TODAY")
     if override:
         return date.fromisoformat(override)
+    clock = os.environ.get("PLANNER_NOW")
+    if clock:
+        return datetime.fromisoformat(clock).date()
     return now().date()
+
+
+def planning_now():
+    """The time today's free hours are planned from: PLANNER_NOW when set, none when PLANNER_TODAY pretends it is
+    another day, so a demo on saved listings plans the whole day, and otherwise the current time in New York."""
+    clock = os.environ.get("PLANNER_NOW")
+    if clock:
+        return datetime.fromisoformat(clock)
+    if os.environ.get("PLANNER_TODAY"):
+        return None
+    return now()

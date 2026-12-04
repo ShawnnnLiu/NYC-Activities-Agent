@@ -1,0 +1,44 @@
+{
+  "id": "rt-request-03",
+  "group": "request_reading",
+  "why": "Edge: a weekday that disagrees with the day of the month is asked about, never moved to another week.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Sunday Dec 12, 11am to 6pm, from Union Square, just me, $40 total. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "clarify"
+        ],
+        "reply_matches": [
+          "Did you mean"
+        ],
+        "reply_not_matches": [
+          "hours you're free"
+        ],
+        "constraints": {
+          "dates": []
+        }
+      }
+    },
+    {
+      "turns": [
+        "Saturday Dec 13, 11am to 6pm, from Union Square, just me, $40 total. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "clarify"
+        ],
+        "reply_matches": [
+          "Did you mean"
+        ],
+        "constraints": {
+          "dates": []
+        }
+      }
+    }
+  ]
+}

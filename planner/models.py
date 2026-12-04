@@ -175,6 +175,9 @@ class Constraints(Contract):
     pace: Pace = "normal"
     avoid_categories: list[Category] = Field(default_factory=list)
     prefer_categories: list[Category] = Field(default_factory=list)
+    # The free hours the user last stated, kept even when no date is known yet, so a later date picks them up.
+    stated_window: TimeWindow | None = None
+    accessibility_needs: bool = False
 
 
 class GuardResult(Contract):
@@ -233,6 +236,7 @@ class ConstraintsPatch(Contract):
     avoid_categories: list[Category] | None = Field(default=None, description="Kinds of activity the user says they do not want, such as museum for \"no museums\"")
     prefer_categories: list[Category] | None = Field(default=None, description="Kinds of activity the user asks for more of")
     allow_categories: list[Category] | None = Field(default=None, description="Kinds of activity the user says are fine again after avoiding them")
+    accessibility_needs: bool | None = Field(default=None, description="True when the user needs step-free places or routes, such as a wheelchair user")
 
 
 class SlotSelection(Contract):

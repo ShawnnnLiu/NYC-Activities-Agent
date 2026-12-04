@@ -43,11 +43,26 @@ def mention(iso, weekday=None, phrase=None):
     return DateMention(iso=iso, weekday=weekday, phrase=phrase)
 
 
-def test_a_weekday_that_does_not_match_the_date_is_recomputed_from_today():
-    patch = empty_patch(dates=[mention("2026-12-04", "saturday")])
+def test_a_bare_weekday_the_model_misdated_is_recomputed_from_today():
+    patch = empty_patch(dates=[mention("2026-12-04", "saturday", "Saturday")])
     constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
     assert constraints.dates == [datetime.date(2026, 12, 5)]
     assert notes == []
+
+
+def test_a_weekday_that_disagrees_with_the_day_number_is_asked_about():
+    # Seen in the 2026-12-03 red team: "Sunday Dec 12" was silently planned as Sunday, Dec 6.
+    patch = empty_patch(dates=[mention("2026-12-12", "sunday", "Sunday Dec 12")], window=ClockWindow(start="11:00", end="18:00"))
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == []
+    assert notes == ["Dec 12 is a Saturday, not a Sunday. Did you mean Saturday, Dec 12, or Sunday, Dec 13?"]
+    assert missing_fields(constraints) == ["dates", "start", "budget"]
+
+
+def test_the_nearest_matching_weekday_can_be_the_day_before():
+    patch = empty_patch(dates=[mention("2026-12-13", "saturday", "Saturday Dec 13")])
+    _constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert notes == ["Dec 13 is a Sunday, not a Saturday. Did you mean Sunday, Dec 13, or Saturday, Dec 12?"]
 
 
 def test_a_stated_month_and_day_in_the_wrong_year_keeps_the_users_date():
@@ -64,7 +79,7 @@ def test_a_january_date_asked_in_late_december_is_next_january():
     patch = empty_patch(dates=[mention("2026-01-02"), mention("2026-01-03", "saturday", "Saturday Jan 3")])
     constraints, notes = merge_patch(Constraints(), patch, today, coverage, PLACE_NAMES)
     assert constraints.dates == [datetime.date(2027, 1, 2)]
-    assert notes == []
+    assert notes == ["Jan 3 is a Sunday, not a Saturday. Did you mean Sunday, Jan 3, or Saturday, Jan 2?"]
 
 
 def test_a_past_year_the_user_typed_is_kept():

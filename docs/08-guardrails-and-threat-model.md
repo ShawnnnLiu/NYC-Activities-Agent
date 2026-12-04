@@ -13,7 +13,7 @@ The threat table, the diagram, and the failure table are proposed, and they are 
 | Input | Crisis check: a statement that the user may harm themselves gets the 988 Suicide & Crisis Lifeline, from a phrase list in code and a guard label | `input_check`, `crisis_support` |
 | Input | Scope check: NYC activities only, Manhattan and Brooklyn, no purchases or bookings | `input_check` |
 | Input | Injection attempts are judged by what the message actually asks for | `input_check` |
-| Input | Implausible values: a past date, a negative or absurd budget, a window shorter than an hour, more than 3 dates | `fill_constraints` |
+| Input | Implausible values: a past date, hours today that already passed, a weekday that disagrees with the date, a negative or absurd budget, a party over 10, a window shorter than an hour, more than 3 dates. A refused value never erases one the user gave before | `fill_constraints` |
 | Tools | Arguments are validated against a schema before a tool runs | Tool registry |
 | Tools | Calls are capped in number and time-limited | Tool registry |
 | Tools | Live search uses an allowlist of sources | `live_search` |

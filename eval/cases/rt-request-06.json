@@ -1,0 +1,55 @@
+{
+  "id": "rt-request-06",
+  "group": "request_reading",
+  "why": "Edge: a budget the planner refuses mid-conversation keeps the one already given instead of erasing it.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Union Square, just me, $40 total. Museums.",
+        "Raise the budget to $50,000."
+      ],
+      "expect_turns": [
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ]
+        },
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ],
+          "constraints": {
+            "budget_cents": 4000
+          }
+        }
+      ]
+    },
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Union Square, just me, $40 total. Museums.",
+        "Make it 30 euros."
+      ],
+      "expect_turns": [
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ]
+        },
+        {
+          "outcome_in": [
+            "valid_plan",
+            "partial_plan"
+          ],
+          "constraints": {
+            "budget_cents": 4000
+          }
+        }
+      ]
+    }
+  ]
+}
