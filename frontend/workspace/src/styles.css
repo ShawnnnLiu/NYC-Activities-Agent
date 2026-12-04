@@ -215,13 +215,13 @@ button:not(:disabled) { cursor: pointer; }
 
 .introduction > p { max-width: 37ch; color: var(--muted-ink); line-height: 1.5; }
 .starting-ideas { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
-.idea-button {
+.idea-button, .support-link {
   border-color: color-mix(in srgb, var(--ivory) 28%, transparent);
   border-radius: 7px;
   background: color-mix(in srgb, var(--ivory) 3%, transparent);
   color: var(--ink);
 }
-.idea-button:hover {
+.idea-button:hover, .support-link:hover {
   border-color: var(--ivory);
   background: color-mix(in srgb, var(--ivory) 5%, transparent);
   color: var(--ivory);
@@ -345,6 +345,7 @@ button:not(:disabled) { cursor: pointer; }
 .turn-role { margin-bottom: 4px; color: var(--muted-ink); font-size: .8125rem; font-weight: 500; }
 .turn--user .turn-role { color: var(--ivory); }
 .turn-text { white-space: pre-wrap; line-height: 1.56; font-size: .96875rem; font-weight: 400; }
+.crisis-help { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
 
 .turn-request summary, .turn-steps summary { cursor: pointer; }
 .turn-request summary { display: block; }

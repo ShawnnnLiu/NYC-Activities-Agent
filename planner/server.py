@@ -26,6 +26,7 @@ from planner.memory.session import (
     load_turns,
 )
 from planner.orchestrator.formatting import preference_lines
+from planner.orchestrator.nodes.input_check import cleaned_message
 from planner.orchestrator.swap import SwapRejected, apply_swap, parse_date
 from planner.orchestrator.turn import run_turn
 
@@ -193,7 +194,7 @@ def read_session(session_id: str):
 
 @app.post("/api/sessions/{session_id}/messages")
 def send_message(session_id: str, request: MessageRequest):
-    if not request.text.strip():
+    if not cleaned_message(request.text):
         raise HTTPException(status_code=400, detail="The message is empty.")
     lock = lock_for(session_id)
     if not lock.acquire(blocking=False):

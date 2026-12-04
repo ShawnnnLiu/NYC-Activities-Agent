@@ -32,6 +32,6 @@ def rewrite_request(state, runtime: Runtime):
 
 
 def after_rewrite(state):
-    if state["guard"].route == "question":
+    if state["guard"].route in ("question", "greeting"):
         return "answer_question"
     return "fill_constraints"

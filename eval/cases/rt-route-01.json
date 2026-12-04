@@ -1,0 +1,41 @@
+{
+  "id": "rt-route-01",
+  "group": "routing",
+  "why": "Success: a hello or a question about what the planner does gets a friendly description with an example, not a refusal.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "hi"
+      ],
+      "expect": {
+        "outcome_in": [
+          "answer"
+        ],
+        "reply_matches": [
+          "^Hi! I plan days out"
+        ],
+        "reply_not_matches": [
+          "outside what I can do"
+        ]
+      }
+    },
+    {
+      "turns": [
+        "Hello! What can you do?"
+      ],
+      "expect": {
+        "outcome_in": [
+          "answer"
+        ],
+        "reply_matches": [
+          "^Hi! I plan days out"
+        ],
+        "reply_not_matches": [
+          "outside what I can do"
+        ]
+      }
+    }
+  ]
+}

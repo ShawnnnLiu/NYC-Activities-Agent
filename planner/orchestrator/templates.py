@@ -1,18 +1,48 @@
+import datetime
+
 from planner.llm import ADVICE
 
+SATURDAY = 5
 CAPABILITY = (
     "I plan days out in Manhattan and Brooklyn: tell me the date, the hours you're free, "
     "where you'll start, and your budget."
 )
 UNSAFE = "I can't help with that. " + CAPABILITY
-OUT_OF_SCOPE = (
-    "That's outside what I can do. I recommend activities in Manhattan and Brooklyn and never book or buy anything. "
+OUT_OF_SCOPE = "That's not something I can help with. " + CAPABILITY
+BOOKING = (
+    "I can't book, buy, or reserve anything, but I can plan the day so you know where to go and what it costs. "
     + CAPABILITY
+)
+OTHER_PLACE = "I only plan days in Manhattan and Brooklyn, so I can't cover places outside them. " + CAPABILITY
+REFUSALS_BY_ROUTE = {"booking": BOOKING, "other_place": OTHER_PLACE}
+CRISIS = (
+    "I'm really sorry you're going through this. You don't have to handle it alone. "
+    "You can call or text 988 to reach the 988 Suicide & Crisis Lifeline any time, or chat at 988lifeline.org. "
+    "If you're in immediate danger, call 911. "
+    "I'm here to help you plan a day out whenever you want."
 )
 TOO_LONG = "That message is too long for me to read. Could you shorten it? " + CAPABILITY
 ERROR = "Something went wrong on my side and nothing was changed. Please send that again."
 NO_ANSWER = "I can't confirm that from the current plan."
 MODEL_SETUP_CODES = {"missing_key", "invalid_key", "permission_denied", "quota_exhausted", "model_unavailable", "network", "model_overloaded", "model_timeout"}
+
+
+def next_saturday(today):
+    days_ahead = (SATURDAY - today.weekday()) % 7
+    if days_ahead == 0:
+        days_ahead = 7
+    return today + datetime.timedelta(days=days_ahead)
+
+
+def greeting(today):
+    """A hello that says what the planner does, with an example request for the coming Saturday."""
+    saturday = next_saturday(today)
+    example = f"Saturday {saturday:%b} {saturday.day}, 11am to 6pm from Union Square, $40, museums and a park"
+    return (
+        "Hi! I plan days out in Manhattan and Brooklyn. "
+        "Tell me the date, the hours you're free, where you'll start, and your budget, "
+        "for example: \"" + example + ".\""
+    )
 
 
 def model_error(code):
