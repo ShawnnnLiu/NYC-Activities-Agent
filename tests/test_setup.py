@@ -344,3 +344,15 @@ def test_connectivity_check_reports_quota_exhaustion():
     result = diagnostics.connectivity_check(FakeSdk(RejectingModels(api_error(429, "RESOURCE_EXHAUSTED", "quota"))), include_live=False)
     assert result["ok"] is False
     assert result["checks"][0]["code"] == llm.QUOTA
+
+
+def test_a_message_body_over_the_request_cap_is_rejected_before_it_is_stored(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "planner.db")
+    from planner.server import app
+
+    with TestClient(app) as client:
+        session_id = client.post("/api/sessions", json={}).json()["session_id"]
+        response = client.post(f"/api/sessions/{session_id}/messages", json={"text": "a" * (config.MAX_REQUEST_CHARS + 1)})
+        turns = client.get(f"/api/sessions/{session_id}").json()["turns"]
+    assert response.status_code == 422
+    assert turns == []

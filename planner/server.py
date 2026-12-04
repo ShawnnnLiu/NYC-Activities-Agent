@@ -44,7 +44,7 @@ locks_guard = threading.Lock()
 
 
 class MessageRequest(BaseModel):
-    text: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=config.MAX_REQUEST_CHARS)
 
 
 class SessionRequest(BaseModel):

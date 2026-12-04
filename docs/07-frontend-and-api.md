@@ -152,7 +152,7 @@ FastAPI serves the React build at `/` and the original frontend at `/legacy/`. W
 | `DELETE /api/profiles/{id}` | Built. Clear a profile; its sessions are kept as guest sessions |
 | `POST /api/sessions` | Start a session, for a profile when the body has `profile_id` |
 | `GET /api/sessions/{id}` | Full session state: constraints, plan, turns, step events |
-| `POST /api/sessions/{id}/messages` | Send a message and stream the turn |
+| `POST /api/sessions/{id}/messages` | Send a message and stream the turn. A body over 20,000 characters is a 422 and is not stored; a message over 2,000 characters is answered with a request to shorten it |
 | `POST /api/sessions/{id}/swap` | Choose an alternative |
 
 **Built as of 2026-12-01:** all routes above except streaming. One `PUT` replaces the proposed `POST` and `PATCH`, because the front end picks the profile id from the name.

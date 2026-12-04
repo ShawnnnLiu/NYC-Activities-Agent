@@ -15,6 +15,10 @@ from planner.models import AgeBand, Constraints, EligibilityFlag, StartPlace
 FLAGS = set(get_args(EligibilityFlag))
 AGE_BANDS = set(get_args(AgeBand))
 LIST_FIELDS = ["flags", "interests", "visited", "disliked"]
+LIST_UPDATES = [
+    "flags", "add_flags", "remove_flags", "interests", "add_interests", "remove_interests",
+    "visited", "disliked", "add_visited", "add_disliked",
+]
 TEXT_LIMIT = 80
 MAX_INTERESTS = 20
 MAX_ITEMS = 500
@@ -121,6 +125,9 @@ def apply_updates(connection, profile, updates):
     unknown = sorted(set(updates) - allowed)
     if unknown:
         raise ProfileError(f"unknown profile fields {unknown}")
+    for field in LIST_UPDATES:
+        if field in updates and not isinstance(updates[field], list):
+            raise ProfileError(f"{field} must be a list")
     merged = dict(profile)
     if "display_name" in updates:
         name = check_text("display_name", updates["display_name"])
@@ -149,12 +156,16 @@ def apply_updates(connection, profile, updates):
 
 
 def save_profile(connection, profile_id, updates, display_name=None):
-    """Create the profile if needed, apply the updates, and return the stored profile."""
-    if not profile_id or len(profile_id) > 64:
-        raise ProfileError("profile id must be 1 to 64 characters")
+    """Create the profile if needed, apply the updates, and return the stored profile. A display name, given here or
+    in the updates, passes the same checks as any other text, so it never holds an ID or card number."""
+    if not profile_id or len(profile_id) > 64 or not profile_id.isprintable() or not profile_id.strip():
+        raise ProfileError("profile id must be 1 to 64 printable characters")
+    if display_name is not None:
+        updates = dict(updates)
+        updates["display_name"] = display_name
     profile = get_profile(connection, profile_id)
     if profile is None:
-        profile = empty_profile(profile_id, display_name or profile_id)
+        profile = empty_profile(profile_id, profile_id)
     merged = apply_updates(connection, profile, updates)
     merged["updated_at"] = config.now().isoformat(timespec="seconds")
     values = {field: merged[field] for field in merged}

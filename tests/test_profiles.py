@@ -56,3 +56,32 @@ def test_a_profile_can_be_cleared(connection):
     assert profiles.clear_profile(connection, "p1") is True
     assert profiles.get_profile(connection, "p1") is None
     assert profiles.clear_profile(connection, "p1") is False
+
+
+@pytest.mark.parametrize("display_name, message", [
+    ("SSN 123-45-6789", "ID or card number"),
+    ("card 4111 1111 1111 1111", "ID or card number"),
+    ("B" * 3000, "longer than"),
+    ("   ", "cannot be empty"),
+])
+def test_a_display_name_is_checked_when_the_profile_is_created(connection, display_name, message):
+    with pytest.raises(profiles.ProfileError, match=message):
+        profiles.save_profile(connection, "p1", {}, display_name)
+    assert profiles.get_profile(connection, "p1") is None
+
+
+def test_a_display_name_given_later_renames_the_profile(connection):
+    profiles.save_profile(connection, "p1", {}, "Kany")
+    assert profiles.save_profile(connection, "p1", {}, "Ann")["display_name"] == "Ann"
+
+
+@pytest.mark.parametrize("updates", [{"interests": "jazz"}, {"add_flags": "student"}, {"visited": "ven:3"}])
+def test_a_list_field_given_as_text_is_rejected(connection, updates):
+    with pytest.raises(profiles.ProfileError, match="must be a list"):
+        profiles.save_profile(connection, "p1", updates)
+
+
+@pytest.mark.parametrize("profile_id", ["", " ", "\u0000", "a" * 65])
+def test_a_blank_or_unprintable_profile_id_is_rejected(connection, profile_id):
+    with pytest.raises(profiles.ProfileError, match="profile id"):
+        profiles.save_profile(connection, profile_id, {})

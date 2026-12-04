@@ -35,6 +35,8 @@ PLAN_HORIZON_DAYS = 60
 
 MAX_DATES = 3
 MAX_MESSAGE_CHARS = 2000
+# Longer request bodies are rejected at the API, so a refused message stays small enough to keep in the turn log.
+MAX_REQUEST_CHARS = 20000
 HISTORY_TURNS = 6
 SEARCH_LIMIT = 60
 PROMPT_CANDIDATES = 30
