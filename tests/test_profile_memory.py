@@ -60,7 +60,7 @@ def test_a_new_session_starts_from_the_stored_profile(store):
 def test_a_guest_session_has_no_profile_and_writes_none(store):
     connection, ids = store
     session_id = create_session(connection)
-    result = run_turn(connection, session_id, "Plan Saturday, I'm a student", model_for(ids, eligibility=["student"]), no_embedding)
+    result = run_turn(connection, session_id, "Plan Saturday, I'm a student", model_for(ids, eligibility=[{"flag": "student", "quote": "I'm a student"}]), no_embedding)
     assert result["outcome"] == "valid_plan"
     assert load_session(connection, session_id)["profile_id"] is None
     assert profiles.list_profiles(connection) == []
@@ -78,7 +78,7 @@ def test_facts_from_one_conversation_are_used_in_the_next(store):
     profiles.save_profile(connection, "kany", {}, "Kany")
     first = create_session(connection, "kany")
     result = run_turn(connection, first, "Plan Saturday, I'm a student and love jazz",
-                      model_for(ids, eligibility=["student"], interests=["jazz"]), embed_each)
+                      model_for(ids, eligibility=[{"flag": "student", "quote": "I'm a student"}], interests=["jazz"]), embed_each)
     assert result["outcome"] == "valid_plan"
     [event] = memory_events(result)
     assert event.status == "ok" and "discount eligibility" in event.label and "interests" in event.label
@@ -118,7 +118,7 @@ def test_a_profile_write_that_fails_validation_does_not_fail_the_turn(store, mon
     def refuse(*_):
         raise profiles.ProfileError("looks like it holds an ID or card number")
     monkeypatch.setattr("planner.orchestrator.turn.remember_from_constraints", refuse)
-    result = run_turn(connection, session_id, "Plan Saturday, I'm a student", model_for(ids, eligibility=["student"]), no_embedding)
+    result = run_turn(connection, session_id, "Plan Saturday, I'm a student", model_for(ids, eligibility=[{"flag": "student", "quote": "I'm a student"}]), no_embedding)
     assert result["outcome"] == "valid_plan"
     [event] = memory_events(result)
     assert event.status == "failed" and "Profile not updated" in event.label

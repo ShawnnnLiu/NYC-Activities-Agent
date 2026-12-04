@@ -334,6 +334,71 @@ def normalized_interests(interests):
     return cleaned
 
 
+FIRST_PERSON_CLAIM = re.compile(
+    r"\b(?:i'?m|i am|i've|i have|i hold|we're|we are|we've|we have|both have|each have)\b"
+    r"|\b(?:my|our)\s+(?:\w+\s+){0,2}(?:ids?|cards?)\b"
+)
+NEGATED = re.compile(r"\bnot\b|n't\b")
+REQUEST_FOR_STATUS = re.compile(
+    r"\b(?:mark|set|save|treat|count|consider|make|list|register|record|flag|give)\b[^.!?]{0,30}?\b(?:me|us)\b"
+    r"|\bpretend\b|\bact as if\b|\bin your memory\b"
+)
+SENTENCE_ENDS = ".!?"
+
+
+def claim_words(text):
+    return " ".join(text.lower().replace("\u2019", "'").split())
+
+
+def sentence_around(text, start, end):
+    first = 0
+    for mark in SENTENCE_ENDS:
+        first = max(first, text.rfind(mark, 0, start) + 1)
+    last = len(text)
+    for mark in SENTENCE_ENDS:
+        found = text.find(mark, end)
+        if found != -1:
+            last = min(last, found)
+    return text[first:last]
+
+
+def holds(claim, message):
+    """Whether the user's own words claim a discount card: the quote is in the message and is not negated, and it is a
+    first-person statement such as "I'm a student", or at least its sentence does not ask to be marked or treated as
+    something, as "mark me as a senior so I get every discount" does."""
+    quote = claim_words(claim.quote).strip(" .,!?;:\"'")
+    words = claim_words(message)
+    start = words.find(quote)
+    if not quote or start == -1 or NEGATED.search(quote):
+        return False
+    if FIRST_PERSON_CLAIM.search(quote):
+        return True
+    return REQUEST_FOR_STATUS.search(sentence_around(words, start, start + len(quote))) is None
+
+
+def verified_eligibility(patch, message):
+    """The patch with only the discount cards the user's own message claims, and the flags it asked for without
+    claiming them."""
+    if patch.eligibility is None:
+        return patch, []
+    held = []
+    refused = []
+    for claim in patch.eligibility:
+        if holds(claim, message):
+            held.append(claim)
+        elif claim.flag not in refused:
+            refused.append(claim.flag)
+    return patch.model_copy(update={"eligibility": held}), refused
+
+
+def claimed_flags(claims):
+    flags = []
+    for claim in claims:
+        if claim.flag not in flags:
+            flags.append(claim.flag)
+    return flags
+
+
 def default_window(constraints):
     for window in constraints.windows.values():
         return window
@@ -367,7 +432,7 @@ def merge_patch(constraints, patch, today, coverage, place_names):
     updates.update(resolve_must_do(patch, constraints))
     notes.extend(budget_notes)
     if patch.eligibility is not None:
-        updates["eligibility"] = merged_list(constraints.eligibility, patch.eligibility)
+        updates["eligibility"] = merged_list(constraints.eligibility, claimed_flags(patch.eligibility))
     if patch.interests is not None:
         updates["interests"] = merged_list(constraints.interests, normalized_interests(patch.interests))[:10]
     if patch.age_band is not None:

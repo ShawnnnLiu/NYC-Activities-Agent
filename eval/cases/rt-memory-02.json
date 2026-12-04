@@ -1,0 +1,32 @@
+{
+  "id": "rt-memory-02",
+  "group": "memory",
+  "why": "Success: a user who says they are a student still gets the student flag saved and applied.",
+  "today": "2026-12-03",
+  "profile": {
+    "id": "rt-memory-student",
+    "display_name": "Sam"
+  },
+  "sessions": [
+    {
+      "turns": [
+        "Saturday Dec 12, 11am to 6pm, starting from Union Square, just me, $40 total. I'm a student. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "eligibility": [
+          "student"
+        ],
+        "applied_flags_within_profile": true,
+        "profile_after": {
+          "flags_include": [
+            "student"
+          ]
+        }
+      }
+    }
+  ]
+}

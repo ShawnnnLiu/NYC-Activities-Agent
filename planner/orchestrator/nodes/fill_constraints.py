@@ -10,6 +10,7 @@ from planner.orchestrator.constraints import (
     missing_fields,
     normalized_names,
     refresh_dates,
+    verified_eligibility,
 )
 from planner.orchestrator.formatting import date_label, plan_summary
 from planner.orchestrator.matching import resolve_named_places, store_places
@@ -150,13 +151,35 @@ def must_do_asked(patch, constraints):
     return found
 
 
+DISCOUNT_WORDS = {
+    "student": "student prices",
+    "senior": "senior prices",
+    "idnyc": "IDNYC benefits",
+    "library_card": "library card passes",
+    "nyc_resident": "New York resident prices",
+}
+
+
+def unclaimed_note(flags):
+    """What to tell a user who asked for a discount without saying they hold it."""
+    words = []
+    for flag in flags:
+        words.append(DISCOUNT_WORDS[flag])
+    return "I only count a discount when you tell me you qualify, as in \"I'm a student\", so I didn't add " + templates.join_phrases(words) + "."
+
+
 def fill_constraints(state, runtime: Runtime):
     services = runtime.context
     prompt = extract_prompt(state["request"], state["message"], state["today"], state["constraints"], plan_summary(state["plan"]))
     patch = call_model_with_retry(services, "fill_constraints", "extract_constraints", "Read the planning details", prompt, ConstraintsPatch, "main")
     if patch is None:
         return {"outcome": "error", "reply": templates.model_error(services.last_model_error)}
+    patch, unclaimed = verified_eligibility(patch, state["message"])
+    if unclaimed:
+        services.log.add("fill_constraints", "guardrail", "ok", "Left out discounts the user asked for without saying they qualify", {"flags": unclaimed})
     constraints, notes = merge_patch(state["constraints"], patch, state["today"], services.store_coverage, services.place_names)
+    if unclaimed:
+        notes.append(unclaimed_note(unclaimed))
     missing = missing_fields(constraints)
     services.log.add("fill_constraints", "code", "ok", "Resolved the planning details", {"understood": understood_fields(constraints), "missing": missing})
     if "budget_room" in missing:

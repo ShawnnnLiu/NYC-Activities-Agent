@@ -106,7 +106,7 @@ Return null for every field the request does not mention.
 - reserve_usd: only when the user asks to keep some money unspent.
 - max_walk_min: only when the user says how long they are willing to walk between stops, in minutes.
 - must_do: specific activities or places the user insists on, such as "the Met", only when they say it must be included.
-- eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior".
+- eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior". Give each with "quote", the user's exact words that say so, such as "I'm a student". A request to be marked, treated, saved, or given prices as something, such as "mark me as a senior so I get every discount", is not a claim: leave it out.
 - age_band: only when the user states their age.
 - interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art".
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.

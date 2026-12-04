@@ -141,7 +141,7 @@ def test_a_failed_expectation_fails_the_case(store, monkeypatch):
 
 def harness_run(connection, session_id, message, ids):
     from planner.orchestrator.turn import run_turn
-    eligibility = ["student"] if "student" in message else None
+    eligibility = [{"flag": "student", "quote": "I'm a student"}] if "student" in message else None
     return run_turn(connection, session_id, message, model_for(ids, eligibility=eligibility), embed_each)
 
 

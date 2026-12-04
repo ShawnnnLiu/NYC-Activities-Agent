@@ -144,7 +144,7 @@ def test_a_new_date_reuses_the_known_window_and_merges_discount_cards():
         windows={datetime.date(2026, 12, 5): TimeWindow(start_min=600, end_min=1080)},
         eligibility=["student"],
     )
-    patch = empty_patch(dates=[mention("2026-12-05"), mention("2026-12-06")], eligibility=["idnyc"])
+    patch = empty_patch(dates=[mention("2026-12-05"), mention("2026-12-06")], eligibility=[{"flag": "idnyc", "quote": "I have IDNYC"}])
     constraints, _notes = merge_patch(known, patch, TODAY, COVERAGE, PLACE_NAMES)
     assert constraints.windows[datetime.date(2026, 12, 6)] == TimeWindow(start_min=600, end_min=1080)
     assert constraints.eligibility == ["student", "idnyc"]
