@@ -130,6 +130,8 @@ Paid: The Met, MoMA, the Guggenheim, the Whitney, and Brooklyn Botanic Garden.
 Free, stated by the operator: the National Museum of the American Indian in New York ("Always free, No tickets required") and the High Line.
 Venues whose admission page did not state the price or a free entry (the Morgan, the Brooklyn Museum, Top of the Rock, Central Park, Chelsea Market, the public libraries, Federal Hall's hours) were left out rather than filled from memory.
 `venues.csv` holds the weekly hours, the dates those hours are valid for, date exceptions such as holidays, the price basis, any mandatory fee, and a short `price_check_text` that the live check looks for on the page.
+On Christmas Day, New Year's Day, and Thanksgiving, an indoor venue with no exception for that date is treated as closed, because most are and an unchecked one would be planned on its weekly hours; open-air places keep their weekly hours.
+A venue that does open on those days needs its checked hours as an exception, such as `2026-12-25 12:00-17:00`.
 Student and senior prices are discount rules with a `requires_flag`, so they apply only to a user who says they hold that status.
 A free or pay-what-you-wish program that needs a reservation has `needs_advance_step` set, so it stays a potential saving.
 

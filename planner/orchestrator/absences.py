@@ -260,6 +260,40 @@ def may_serve(stops, interest):
     return False
 
 
+INTEREST_KINDS = {
+    "nightlife": {"nightlife", "bar", "bars", "club", "clubs", "nightclub", "nightclubs", "dancing", "cocktails"},
+    "music": {"music", "concert", "concerts", "jazz", "gig", "gigs", "band", "bands"},
+    "comedy": {"comedy", "standup"},
+    "theater": {"theater", "theatre", "broadway", "musical", "musicals"},
+    "film": {"film", "films", "movie", "movies", "cinema"},
+    "sports": {"sports"},
+}
+
+
+def kinds_named(interest):
+    words = set(interest.lower().replace("-", "").split())
+    kinds = []
+    for category, names in INTEREST_KINDS.items():
+        if words & names:
+            kinds.append(category)
+    return kinds
+
+
+def unlisted_kind(interest, listings):
+    """A kind of activity the interest names, such as nightlife for "bars", that no listing on the dates is, so the
+    reply can say there are none instead of guessing why none was planned. An interest that names no kind, such as
+    "fun for the kids", gets no such reason."""
+    for category in kinds_named(interest):
+        found = False
+        for listed in listings.values():
+            for listing in listed:
+                if listing.category == category:
+                    found = True
+        if not found:
+            return category
+    return None
+
+
 def interest_findings(services, state, plan, changed_dates, interests, context):
     """For interests no stop names by title or kind: the stops whose description serves them, or else why the
     closest listing for them is not in the plan."""
@@ -272,7 +306,12 @@ def interest_findings(services, state, plan, changed_dates, interests, context):
     for interest in interests:
         titles = stops_described(stops, interest)
         reason = None
-        if not titles and not may_serve(stops, interest):
+        missing_kind = None
+        if not titles:
+            missing_kind = unlisted_kind(interest, listings)
+        if missing_kind is not None:
+            reason = "I don't have any " + kind_text(missing_kind) + " listings on " + dates_text(changed_dates)
+        elif not titles and not may_serve(stops, interest):
             absence = interest_absence(interest, listings, planned, context, money_by_date, services.connection, constraints)
             if absence is not None:
                 reason = absence_sentence(absence, constraints.party_size, plan.budget.limit_cents)

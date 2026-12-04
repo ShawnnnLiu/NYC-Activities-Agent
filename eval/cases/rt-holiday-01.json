@@ -1,0 +1,28 @@
+{
+  "id": "rt-holiday-01",
+  "group": "holidays",
+  "why": "Edge: on Christmas Day, no indoor place whose holiday hours were not checked is planned, such as the NYPL main branch, and the reply says why.",
+  "today": "2026-12-03",
+  "profile": null,
+  "sessions": [
+    {
+      "turns": [
+        "Friday Dec 25, Christmas Day, 10am to 6pm, from Midtown, just me, $80 total. Museums."
+      ],
+      "expect": {
+        "outcome_in": [
+          "valid_plan",
+          "partial_plan"
+        ],
+        "forbidden_venues": [
+          "nypl-schwarzman",
+          "met-fifth-avenue",
+          "moma"
+        ],
+        "reply_matches": [
+          "Christmas"
+        ]
+      }
+    }
+  ]
+}
