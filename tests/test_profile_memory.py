@@ -117,7 +117,7 @@ def test_a_profile_write_that_fails_validation_does_not_fail_the_turn(store, mon
 
     def refuse(*_):
         raise profiles.ProfileError("looks like it holds an ID or card number")
-    monkeypatch.setattr("planner.orchestrator.turn.remember_from_constraints", refuse)
+    monkeypatch.setattr("planner.orchestrator.turn.remember_profile_facts", refuse)
     result = run_turn(connection, session_id, "Plan Saturday, I'm a student", model_for(ids, eligibility=[{"flag": "student", "quote": "I'm a student"}]), no_embedding)
     assert result["outcome"] == "valid_plan"
     [event] = memory_events(result)
@@ -136,3 +136,51 @@ def test_long_interests_are_not_seeded_into_constraints():
     profile = profiles.empty_profile("p", "P")
     profile["interests"] = ["jazz", "x" * 60]
     assert profiles.constraints_from_profile(profile).interests == ["jazz"]
+
+
+def test_an_older_trip_only_writes_facts_supplied_in_the_current_turn(store):
+    connection, ids = store
+    profiles.save_profile(connection, "p", {"flags": ["student"], "interests": ["jazz"], "age_band": "21_plus"})
+    session_id = create_session(connection, "p")
+    profiles.save_profile(connection, "p", {"flags": [], "interests": [], "age_band": "unknown"})
+
+    unrelated = run_turn(connection, session_id, "Plan Saturday at a relaxed pace",
+                         model_for(ids, pace="relaxed"), embed_each, live=None)
+    assert unrelated["outcome"] == "valid_plan"
+    assert unrelated["constraints"].eligibility == ["student"]
+    assert unrelated["constraints"].interests == ["jazz"]
+    assert unrelated["constraints"].age_band == "21_plus"
+    assert memory_events(unrelated) == []
+
+    learning = run_turn(connection, session_id, "I have a library card and like galleries. I'm 19.",
+                        model_for(ids, eligibility=[{"flag": "library_card", "quote": "I have a library card"}],
+                                  interests=["galleries"], age_band="18_to_20"), embed_each, live=None)
+    [event] = memory_events(learning)
+    assert event.detail["updates"] == {
+        "add_flags": ["library_card"], "add_interests": ["galleries"], "age_band": "18_to_20",
+    }
+    next_trip = load_session(connection, create_session(connection, "p"))["constraints"]
+    assert next_trip.eligibility == ["library_card"]
+    assert next_trip.interests == ["galleries"]
+    assert next_trip.age_band == "18_to_20"
+
+
+def test_deletion_during_profile_linked_turn_does_not_recreate_profile(store, monkeypatch):
+    connection, ids = store
+    profiles.save_profile(connection, "p", {"flags": ["student"]})
+    session_id = create_session(connection, "p")
+    remember = profiles.remember_profile_facts
+
+    def delete_before_write(connection, *args):
+        assert profiles.clear_profile(connection, "p")
+        return remember(connection, *args)
+
+    monkeypatch.setattr("planner.orchestrator.turn.remember_profile_facts", delete_before_write)
+    result = run_turn(connection, session_id, "I have a library card",
+                      model_for(ids, eligibility=[{"flag": "library_card", "quote": "I have a library card"}]),
+                      no_embedding, live=None)
+    assert result["outcome"] == "valid_plan"
+    assert memory_events(result) == []
+    assert profiles.get_profile(connection, "p") is None
+    assert load_session(connection, session_id)["profile_id"] is None
+    assert load_session(connection, session_id)["constraints"].eligibility == ["student", "library_card"]
