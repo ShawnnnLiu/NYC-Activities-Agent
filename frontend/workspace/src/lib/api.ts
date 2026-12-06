@@ -7,6 +7,13 @@ export const eligibilityLabels = {
 } as const;
 
 export type Eligibility = keyof typeof eligibilityLabels;
+export const ageBandLabels = {
+  unknown: "Not specified",
+  under_18: "Under 18",
+  "18_to_20": "18–20",
+  "21_plus": "21 or older",
+} as const;
+export type AgeBand = keyof typeof ageBandLabels;
 export type BudgetScope = "group" | "per_person";
 export type BudgetPeriod = "trip" | "per_day";
 
@@ -31,7 +38,7 @@ export interface Constraints {
   max_walk_min: number;
   must_do: string[];
   eligibility: Eligibility[];
-  age_band: "unknown" | "under_18" | "18_to_20" | "21_plus";
+  age_band: AgeBand;
   interests: string[];
   include_nightlife: boolean;
   pace: "normal" | "relaxed" | "packed";
@@ -169,6 +176,7 @@ export interface SessionState {
 
 export interface Session extends SessionState {
   session_id: string;
+  profile_id: string | null;
   turns: Turn[];
 }
 
@@ -180,7 +188,7 @@ export interface MessageResponse extends SessionState {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly detail?: unknown) {
     super(message);
   }
 }
@@ -190,14 +198,56 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body: { detail?: unknown } = await response.json().catch(() => ({}));
     const detail = typeof body.detail === "string" ? body.detail : null;
-    throw new ApiError(detail ?? `The request failed (HTTP ${response.status}).`, response.status);
+    throw new ApiError(detail ?? `The request failed (HTTP ${response.status}).`, response.status, body.detail);
   }
   return response.json() as Promise<T>;
 }
 
 const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
-export const createSession = () => request<{ session_id: string }>("/api/sessions", { method: "POST" });
+export interface ProfileSummary {
+  id: string;
+  display_name: string;
+  updated_at: string;
+}
+
+export interface Profile extends ProfileSummary {
+  flags: Eligibility[];
+  age_band: AgeBand;
+  home_text: string | null;
+  home_neighborhood_id: string | null;
+  interests: string[];
+  visited: string[];
+  disliked: string[];
+}
+
+export type ProfileUpdates = Partial<Pick<Profile, "flags" | "age_band" | "home_text" | "home_neighborhood_id" | "interests">> & {
+  add_flags?: Eligibility[];
+  remove_flags?: Eligibility[];
+  add_interests?: string[];
+  remove_interests?: string[];
+};
+
+const profilePath = (id: string) => `/api/profiles/${encodeURIComponent(id)}`;
+export const listProfiles = (signal?: AbortSignal) =>
+  request<{ profiles: ProfileSummary[] }>("/api/profiles", { signal });
+export const getProfile = (id: string, signal?: AbortSignal) =>
+  request<Profile>(profilePath(id), { signal });
+export const putProfile = (id: string, body: { display_name?: string; updates?: ProfileUpdates }) =>
+  request<Profile>(profilePath(id), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+export const deleteProfile = (id: string) =>
+  request<{ deleted: string }>(profilePath(id), { method: "DELETE" });
+
+export const createSession = (profileId: string | null = null) =>
+  request<Pick<Session, "session_id" | "profile_id">>("/api/sessions", profileId ? {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profile_id: profileId }),
+  } : { method: "POST" });
 export const getSession = (id: string, signal?: AbortSignal) =>
   request<Session>(sessionPath(id), { signal });
 export const postMessage = (id: string, text: string) =>
