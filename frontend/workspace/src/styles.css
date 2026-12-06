@@ -104,6 +104,7 @@ button:not(:disabled) { cursor: pointer; }
   min-height: 38px;
   border-radius: 9px;
   padding-inline: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
