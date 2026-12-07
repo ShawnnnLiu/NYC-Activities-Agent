@@ -1,4 +1,5 @@
 import pytest
+from fastapi.testclient import TestClient
 
 from planner import config, db
 from planner.ingest import load
@@ -75,9 +76,14 @@ def test_a_display_name_given_later_renames_the_profile(connection):
     assert profiles.save_profile(connection, "p1", {}, "Ann")["display_name"] == "Ann"
 
 
-@pytest.mark.parametrize("updates", [{"interests": "jazz"}, {"add_flags": "student"}, {"visited": "ven:3"}])
-def test_a_list_field_given_as_text_is_rejected(connection, updates):
-    with pytest.raises(profiles.ProfileError, match="must be a list"):
+@pytest.mark.parametrize("updates, message", [
+    ({"interests": "jazz"}, "must be a list"), ({"visited": "ven:3"}, "must be a list"),
+    ({"flags": [{"bad": True}]}, "must contain only strings"),
+    ({"remove_flags": [None]}, "must contain only strings"),
+    ({"home_neighborhood_id": []}, "must be text"), ({"age_band": {}}, "must be text"),
+])
+def test_malformed_update_values_are_rejected(connection, updates, message):
+    with pytest.raises(profiles.ProfileError, match=message):
         profiles.save_profile(connection, "p1", updates)
 
 
@@ -85,3 +91,18 @@ def test_a_list_field_given_as_text_is_rejected(connection, updates):
 def test_a_blank_or_unprintable_profile_id_is_rejected(connection, profile_id):
     with pytest.raises(profiles.ProfileError, match="profile id"):
         profiles.save_profile(connection, profile_id, {})
+
+
+def test_malformed_profile_requests_return_validation_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "planner.db")
+    from planner.server import app
+
+    with TestClient(app) as client:
+        invalid_item = client.put("/api/profiles/p1", json={"updates": {"flags": [{"bad": True}]}})
+        invalid_body = client.put("/api/profiles/p1", json={"updates": []})
+        profile = client.get("/api/profiles/p1")
+    assert invalid_item.status_code == 400
+    assert invalid_item.json()["detail"] == "flags must contain only strings"
+    assert invalid_body.status_code == 422
+    assert invalid_body.json()["detail"][0]["loc"] == ["body", "updates"]
+    assert profile.status_code == 404

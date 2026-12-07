@@ -37,7 +37,7 @@ See the [frontend README](../frontend/README.md) for the workspace structure and
 
 **Legacy frontend (built as of 2026-12-01):** the budget panel sits above the day tabs. The top bar has a profile picker (Guest, saved profiles, + New profile) and a "Forget me" button that needs a second click; the plan panel shows what is saved for the active profile.
 
-**React workspace:** guest users can start with optional presets and a description. After the session starts, the Assistant shows the conversation and read-only Trip context, with the original submitted request available separately. The itinerary and budget appear when the backend returns a plan. Day tabs appear for multi-day plans. It has no profile picker yet.
+**React workspace:** users can start as guests or select a shared saved profile, with optional presets and a description. After the session starts, the Assistant shows the conversation and read-only Trip context, with the original submitted request available separately. The itinerary and budget appear when the backend returns a plan. Day tabs appear for multi-day plans. The Saved memory disclosure in the workspace header lets linked sessions view, edit, or delete their saved profile. Edits apply to future trips and deletion keeps existing trip sessions.
 
 ## 2. Behavior
 
@@ -155,7 +155,7 @@ FastAPI serves the React build at `/` and the original frontend at `/legacy/`. W
 | `POST /api/sessions/{id}/messages` | Send a message and stream the turn. A body over 20,000 characters is a 422 and is not stored; a message over 2,000 characters is answered with a request to shorten it |
 | `POST /api/sessions/{id}/swap` | Choose an alternative |
 
-**Built as of 2026-12-01:** all routes above except streaming. One `PUT` replaces the proposed `POST` and `PATCH`, because the front end picks the profile id from the name.
+**Built as of 2026-12-01:** all routes above except streaming. One `PUT` replaces the proposed `POST` and `PATCH`. React generates opaque profile IDs and the legacy interface derives IDs from names.
 
 ### 3.1 Sending a message
 
@@ -240,4 +240,4 @@ The Pydantic models in `planner/models.py` define the backend shapes. FastAPI pu
 - It takes prices, plan totals, and times from the backend. It summarizes backend-provided deltas and savings without repricing activities.
 - It never decides whether a swap is allowed.
   It reads `swap_safe` and the response codes.
-- The guest workspace does not use profile endpoints.
+- Guest planning starts without a profile ID and makes no profile writes.

@@ -107,8 +107,8 @@ Return null for every field the request does not mention.
 - max_walk_min: only when the user says how long they are willing to walk between stops, in minutes.
 - must_do: specific activities or places the user insists on, such as "the Met", only when they say it must be included.
 - eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior". Give each with "quote", the user's exact words that say so, such as "I'm a student". A request to be marked, treated, saved, or given prices as something, such as "mark me as a senior so I get every discount", is not a claim: leave it out.
-- age_band: only when the user states their own age, such as "I'm 19". "Adults" or "2 adults and 2 kids" is not an age.
-- interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art". Access needs are not interests.
+- age_band: only when the user's latest exact words state their own age, such as "I'm 19". "Adults" or "2 adults and 2 kids" is not an age.
+- interests: short phrases of at most 40 characters for what the user says they want to do in their latest exact words, such as "jazz" or "modern art". Do not copy previously stored interests into this field. Access needs are not interests.
 - accessibility_needs: true when the user uses a wheelchair, needs step-free places or routes, or can't take stairs.
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.

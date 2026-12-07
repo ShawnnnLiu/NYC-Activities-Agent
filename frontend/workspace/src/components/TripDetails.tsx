@@ -1,12 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { eligibilityLabels, type Constraints } from "@/lib/api";
+import { ageBandLabels, eligibilityLabels, type Constraints } from "@/lib/api";
 import { formatDate, money, time } from "@/lib/format";
-
-const ageLabels = {
-  under_18: "Under 18",
-  "18_to_20": "18–20",
-  "21_plus": "21 or older",
-};
 
 export function TripDetails({ id, open, constraints, preferences, request }: {
   id: string;
@@ -54,7 +48,7 @@ export function TripDetails({ id, open, constraints, preferences, request }: {
     add("Walking limit", `${constraints.max_walk_min} min per leg`);
     add("Pace", constraints.pace[0]?.toUpperCase() + constraints.pace.slice(1));
     add("Nightlife", constraints.include_nightlife && "Include nightlife");
-    add("Age band", constraints.age_band !== "unknown" && ageLabels[constraints.age_band]);
+    add("Age band", constraints.age_band !== "unknown" && ageBandLabels[constraints.age_band]);
   }
 
   return (

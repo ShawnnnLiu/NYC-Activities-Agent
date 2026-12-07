@@ -126,8 +126,14 @@ def apply_updates(connection, profile, updates):
     if unknown:
         raise ProfileError(f"unknown profile fields {unknown}")
     for field in LIST_UPDATES:
-        if field in updates and not isinstance(updates[field], list):
-            raise ProfileError(f"{field} must be a list")
+        if field in updates:
+            if not isinstance(updates[field], list):
+                raise ProfileError(f"{field} must be a list")
+            if any(not isinstance(item, str) for item in updates[field]):
+                raise ProfileError(f"{field} must contain only strings")
+    for field in ("display_name", "age_band", "home_text", "home_neighborhood_id"):
+        if field in updates and updates[field] is not None and not isinstance(updates[field], str):
+            raise ProfileError(f"{field} must be text")
     merged = dict(profile)
     if "display_name" in updates:
         name = check_text("display_name", updates["display_name"])
@@ -163,22 +169,27 @@ def save_profile(connection, profile_id, updates, display_name=None):
     if display_name is not None:
         updates = dict(updates)
         updates["display_name"] = display_name
-    profile = get_profile(connection, profile_id)
-    if profile is None:
-        profile = empty_profile(profile_id, profile_id)
-    merged = apply_updates(connection, profile, updates)
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        profile = get_profile(connection, profile_id)
+        if profile is None:
+            profile = empty_profile(profile_id, profile_id)
+        merged = apply_updates(connection, profile, updates)
+        write_profile(connection, merged)
+    return get_profile(connection, profile_id)
+
+
+def write_profile(connection, merged):
     merged["updated_at"] = config.now().isoformat(timespec="seconds")
     values = {field: merged[field] for field in merged}
     for field in LIST_FIELDS:
         values[field] = json.dumps(merged[field], ensure_ascii=False)
     columns = list(values)
-    with connection:
-        connection.execute(
-            f"INSERT INTO profiles ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))}) "
-            f"ON CONFLICT (id) DO UPDATE SET {', '.join(c + ' = excluded.' + c for c in columns[1:])}",
-            [values[column] for column in columns],
-        )
-    return get_profile(connection, profile_id)
+    connection.execute(
+        f"INSERT INTO profiles ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))}) "
+        f"ON CONFLICT (id) DO UPDATE SET {', '.join(c + ' = excluded.' + c for c in columns[1:])}",
+        [values[column] for column in columns],
+    )
 
 
 def clear_profile(connection, profile_id):
@@ -207,27 +218,26 @@ def constraints_from_profile(profile):
     )
 
 
-def updates_from_constraints(profile, constraints):
-    """The standing facts a turn added: new eligibility flags, a known age band, and new interests."""
-    updates = {}
-    new_flags = sorted(set(constraints.eligibility) - set(profile["flags"]))
-    if new_flags:
-        updates["add_flags"] = new_flags
-    if constraints.age_band != "unknown" and constraints.age_band != profile["age_band"]:
-        updates["age_band"] = constraints.age_band
-    known = {item.lower() for item in profile["interests"]}
-    new_interests = [item for item in constraints.interests if item.lower() not in known]
-    if new_interests:
-        updates["add_interests"] = new_interests
-    return updates
-
-
-def remember_from_constraints(connection, profile_id, constraints):
-    """Save what a turn learned about the user. Returns the fields that changed, empty when nothing did."""
-    profile = get_profile(connection, profile_id)
-    if profile is None:
+def remember_profile_facts(connection, profile_id, flags, interests, age_band):
+    """Apply facts extracted this turn to the current saved profile, if it still exists."""
+    if not flags and not interests and age_band in (None, "unknown"):
         return {}
-    updates = updates_from_constraints(profile, constraints)
-    if updates:
-        save_profile(connection, profile_id, updates)
-    return updates
+    with connection:
+        # Keep profile deletion and edits from interleaving between the read and write.
+        connection.execute("BEGIN IMMEDIATE")
+        profile = get_profile(connection, profile_id)
+        if profile is None:
+            return {}
+        updates = {}
+        new_flags = sorted(set(flags) - set(profile["flags"]))
+        if new_flags:
+            updates["add_flags"] = new_flags
+        if age_band not in (None, "unknown", profile["age_band"]):
+            updates["age_band"] = age_band
+        known = {item.lower() for item in profile["interests"]}
+        new_interests = [item for item in interests if item.lower() not in known]
+        if new_interests:
+            updates["add_interests"] = new_interests
+        if updates:
+            write_profile(connection, apply_updates(connection, profile, updates))
+        return updates
