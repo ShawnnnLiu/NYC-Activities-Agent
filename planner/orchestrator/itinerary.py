@@ -53,6 +53,7 @@ class PlanContext:
             start_neighborhood_id=self.constraints.start.neighborhood_id,
             travel=travel,
             party_size=self.constraints.party_size,
+            require_price=self.constraints.budget_cents == 0 or self.constraints.strict_budget,
         )
 
     def candidate(self, plan_date, candidate_id):
@@ -112,6 +113,7 @@ def option_from(candidate, start_min, end_min, swap_safe, blocked_by, over_budge
         kind=candidate.kind,
         category=candidate.category,
         neighborhood=candidate.neighborhood,
+        address=candidate.address,
         start_min=start_min,
         end_min=end_min,
         price=candidate.price,
@@ -191,9 +193,11 @@ def plan_budget(timelines, legs_by_day, terms):
     savings = 0
     unknown = 0
     estimate_items = 0
+    has_cafe = False
     for timeline in timelines:
         for placed in timeline:
             price = placed.candidate.price
+            has_cafe |= price is not None and price.ticket_type == "cafe purchase"
             savings = savings + potential_savings_cents(placed.candidate)
             if is_unresolved(price):
                 unknown = unknown + 1
@@ -202,6 +206,12 @@ def plan_budget(timelines, legs_by_day, terms):
                 estimate_items = estimate_items + 1
             else:
                 known = known + admission_cents(placed.candidate)
+    if has_cafe:
+        terms = terms.model_copy(update={
+            "included": [*terms.included, "listed café purchases"],
+            "excluded": ["other food and drink" if item == "food and drink" else item for item in terms.excluded],
+            "text": terms.text.replace("covering admissions", "covering admissions and listed café purchases"),
+        })
     for legs in legs_by_day:
         for leg in legs:
             transport = transport + leg.fare_cents

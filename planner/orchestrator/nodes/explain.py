@@ -1,6 +1,7 @@
 
 from langgraph.runtime import Runtime
 
+from planner.ingest.load import ORGANIZER_EVENT_SOURCES
 from planner.models import ReplyText
 from planner.orchestrator.absences import interest_findings
 from planner.orchestrator.checks import mentions_amount, previous_reply, reply_problems
@@ -9,6 +10,7 @@ from planner.orchestrator.formatting import (
     date_label,
     money,
     plan_summary,
+    price_text,
     selected_options,
     status_sentence,
     unpublished_sentence,
@@ -75,11 +77,27 @@ def template_reply(plan, previous_plan, changed_dates, notes, first_plan):
     news = budget_news(plan, previous_plan)
     if news["reading"]:
         sentences.append("I read your budget as " + budget.terms.text + ".")
-    if news["status"]:
+    if news["status"] and any(day.slots for day in plan.days):
         sentences.append(status_sentence(budget))
     elif first_plan and budget.unknown_price_items:
         sentences.append(unpublished_sentence(budget.unknown_price_items))
     return with_panel_tip(" ".join(sentences), first_plan)
+
+
+def event_sentences(days, candidates):
+    for day in days:
+        published_ids = {candidate.candidate_id for candidate in candidates.get(day.date.isoformat(), [])
+                         if candidate.candidate_id.startswith("evt:") and candidate.source in ORGANIZER_EVENT_SOURCES}
+        for option in selected_options(day):
+            if option.candidate_id not in published_ids:
+                continue
+            when = "starts at " if option.kind == "fixed" else "is planned for "
+            place = option.address or option.neighborhood
+            yield f"{option.title} {when}{clock_label(option.start_min)} on {date_label(day.date)} at {place}."
+            price = price_text(option.price)
+            yield f"Admission is {price}." if price != "price not published" else "I couldn't confirm the admission price."
+            if option.price.note:
+                yield option.price.note.rstrip(".") + "."
 
 
 def with_panel_tip(reply, first_plan):
@@ -280,6 +298,10 @@ def explain(state, runtime: Runtime):
     notes = state.get("notes", [])
     first_plan = not state["had_plan"]
     previous_plan = state.get("previous_plan")
+    events = list(event_sentences(changed_days(plan, changed_dates), state.get("candidates") or {}))
+    if events:
+        services.log.add("explain", "code", "ok", "Wrote the reply from the selected event facts")
+        return {"outcome": outcome, "reply": template_reply(plan, previous_plan, changed_dates, [*notes, *events], first_plan)}
     news = budget_news(plan, previous_plan)
     earlier_reply = previous_reply(state["history"])
     plan_text = plan_summary(plan, focus_dates=set(changed_dates))

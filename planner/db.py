@@ -16,6 +16,7 @@ ADDED_COLUMNS = [
     ("venues", "price_checked_at", "TEXT"),
     ("venues", "price_check_status", "TEXT"),
     ("events", "price_basis", "TEXT"),
+    ("events", "sold_out", "INTEGER NOT NULL DEFAULT 0 CHECK (sold_out IN (0, 1))"),
 ]
 
 

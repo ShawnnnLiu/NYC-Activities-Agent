@@ -225,17 +225,21 @@ def discount_options(connection, venue_id, list_cents, plan_date, eligibility, s
 
 def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_min, today):
     row = connection.execute(
-        "SELECT admission_cents, fees_cents, source_url, verified_at, price_checked_at, price_check_status, price_basis "
+        "SELECT source_id, admission_cents, fees_cents, source_url, verified_at, price_checked_at, price_check_status, price_basis "
         "FROM venues WHERE id = ?",
         (venue_id,),
     ).fetchone()
     state, verified_at = venue_price_evidence(row, today)
+    cafe = row["source_id"].startswith("cafe-")
     as_of = datetime.date.fromisoformat(verified_at[:10])
     note = None
     if state in EVIDENCE_NOTES:
         note = EVIDENCE_NOTES[state].format(days=config.PRICE_FRESH_DAYS)
     if row["admission_cents"] is None:
-        return unknown_price(row["source_url"], as_of, note, quantity=quantity)
+        price = unknown_price(row["source_url"], as_of, note, quantity=quantity)
+        if cafe:
+            return price.model_copy(update={"basis": row["price_basis"], "ticket_type": "cafe purchase"})
+        return price
     list_cents = row["admission_cents"]
     fees = row["fees_cents"] or 0
     applied, potential, conditions = discount_options(connection, venue_id, list_cents, plan_date, eligibility, start_min)
@@ -275,14 +279,14 @@ def venue_price(connection, venue_id, plan_date, eligibility, quantity, start_mi
         note=note,
         source_url=row["source_url"],
         as_of=as_of,
-        status="verified" if state == "verified" else "estimated",
+        status="verified" if state == "verified" and not cafe else "estimated",
         quantity=quantity,
         fees_cents=fees,
         total_cents=total,
         planning_cents=total,
         basis=row["price_basis"],
-        ticket_type=applied_rule.label if applied_rule else "general admission",
-        verified_at=verified_at,
+        ticket_type="cafe purchase" if cafe else applied_rule.label if applied_rule else "general admission",
+        verified_at=None if cafe else verified_at,
         counted_notes=counted_notes,
         conditions=conditions,
     )

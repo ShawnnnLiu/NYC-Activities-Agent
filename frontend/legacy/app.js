@@ -316,7 +316,7 @@ function renderBudget(plan) {
     budgetElement.appendChild(element("div", "budget-terms", "Read as " + budget.terms.text + "."));
   }
   const rows = element("div", "budget-rows");
-  budgetRow(rows, "Admissions", money(budget.admissions_cents));
+  budgetRow(rows, "Activities", money(budget.admissions_cents));
   budgetRow(rows, "Transit fares", money(budget.transport_cents));
   if (budget.meals_cents > 0) {
     budgetRow(rows, "Meal allowance", money(budget.meals_cents));
@@ -516,6 +516,16 @@ function slotElement(day, slot) {
   }
   const source = element("div", "slot-source", "Source: ");
   source.appendChild(sourceLink(chosen.source_url));
+  if (chosen.address) {
+    source.appendChild(document.createTextNode(" · " + chosen.address + " · "));
+    const map = new URL("https://www.google.com/maps/search/");
+    map.searchParams.set("api", "1");
+    const location = chosen.candidate_id.startsWith("evt:") ? chosen.address : chosen.title + ", " + chosen.address;
+    map.searchParams.set("query", location + ", New York City");
+    const mapLink = sourceLink(map.href);
+    mapLink.textContent = "Open map";
+    source.appendChild(mapLink);
+  }
   if (chosen.price.verified_at) {
     source.appendChild(document.createTextNode(" · price checked " + dateLabel(chosen.price.verified_at.slice(0, 10))));
   } else if (chosen.price.as_of) {

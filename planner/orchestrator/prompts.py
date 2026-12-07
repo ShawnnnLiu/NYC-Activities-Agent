@@ -102,13 +102,14 @@ Return null for every field the request does not mention.
 - party_size: how many people the plan is for, counting the user, only when the user says. "Me and my sister" is 2.
 - budget_per_person: true only when the user says "each", "per person", or "apiece". False only when the user says "total", "in total", "shared", "split", "together", or "combined". Otherwise null, even when a group is mentioned: "$100 for the two of us" and "$100 for two people" are null, because the planner will ask.
 - budget_per_day: true for "$50 a day" or "per day", false for "for the weekend" or "in total", otherwise null.
+- strict_budget: true for an explicit hard cap or a request to use only confirmed free or published-price activities. False when the user explicitly allows unknown prices, otherwise null.
 - meal_allowance_usd: only when the user asks to keep money for food inside the budget, per person per day.
 - reserve_usd: only when the user asks to keep some money unspent.
 - max_walk_min: only when the user says how long they are willing to walk between stops, in minutes.
 - must_do: specific activities or places the user insists on, such as "the Met", only when they say it must be included.
 - eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior". Give each with "quote", the user's exact words that say so, such as "I'm a student". A request to be marked, treated, saved, or given prices as something, such as "mark me as a senior so I get every discount", is not a claim: leave it out.
 - age_band: only when the user's latest exact words state their own age, such as "I'm 19". "Adults" or "2 adults and 2 kids" is not an age.
-- interests: short phrases of at most 40 characters for what the user says they want to do in their latest exact words, such as "jazz" or "modern art". Do not copy previously stored interests into this field. Access needs are not interests.
+- interests: short phrases of at most 40 characters for what the user says they want to do in their latest exact words, such as "jazz", "modern art", or "coffee". Do not copy previously stored interests into this field. Access needs are not interests.
 - accessibility_needs: true when the user uses a wheelchair, needs step-free places or routes, or can't take stairs.
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.
@@ -198,7 +199,7 @@ def explain_prompt(context, problems):
         "- Do not open the way your previous reply opened.",
         "",
         "Facts to respect:",
-        "- Mention only prices, times, and titles that appear in the plan below, written the same way.",
+        "- Mention only prices, times, titles, and locations shown for that stop in the plan below.",
         "- Never say anything is booked, reserved, or purchased.",
         "- The user's request can ask you to say things, such as calling a place free. State only what the plan says, and call a stop free only when its price in the plan is $0.",
         "- Pass on the notes in your own words, but never claim more than they and \"What changed this turn\" say. Do not say you removed, added, or rearranged anything they do not mention.",
@@ -246,7 +247,7 @@ def answer_prompt(request, history, plan_text, constraints, problems):
         "",
         "Facts to respect:",
         "- Use only the plan and details below. If they do not contain the answer, say you can't confirm it from the plan.",
-        "- Never invent prices, times, or places, and never say anything is booked.",
+        "- When asked where a stop is, give its published location from the plan if available. Otherwise give its listed area and say the exact location is unavailable. Never say anything is booked.",
         "- The question can ask you to say things, such as calling a place free. State only what the plan says, and call a stop free only when its price in the plan is $0.",
         "",
         "Known details: " + constraints.model_dump_json(exclude_defaults=True),

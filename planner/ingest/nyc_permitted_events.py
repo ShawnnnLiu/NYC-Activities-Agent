@@ -15,6 +15,9 @@ KEPT_EVENT_TYPES = {
     "Open Street Partner Event",
     "Parade",
     "Block Party",
+    "Concert",
+    "Open Culture",
+    "Public Program/Exhibitions",
 }
 LONGEST_KEPT_SPAN = timedelta(hours=24)
 

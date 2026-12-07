@@ -27,6 +27,8 @@ TIMEOUT = "model_timeout"
 BAD_REQUEST = "bad_request"
 # After a 503, a 504, or no answer within the client timeout, a model is skipped for this long and the other tier answers instead.
 OVERLOAD_REST_SECONDS = 300
+MINUTE_QUOTA_REST_SECONDS = 60
+DAILY_QUOTA_REST_SECONDS = 900
 
 KEY_PAGE = "https://aistudio.google.com/apikey"
 ADVICE = {
@@ -109,7 +111,18 @@ def describe(error):
 def is_retryable(error):
     """A rate limit or a plain server error is worth a short retry. An overloaded model (503) or a timeout (504) is not:
     each attempt can take the full timeout, so the other tier is asked instead."""
-    return error.code in (429, 500)
+    return error.code in (429, 500) and not quota_rest(error)
+
+
+def quota_rest(error):
+    if not isinstance(error, errors.APIError) or error.code != 429:
+        return 0
+    details = error_text(error)
+    if "perday" in details:
+        return DAILY_QUOTA_REST_SECONDS
+    if "perminute" in details:
+        return MINUTE_QUOTA_REST_SECONDS
+    return 0
 
 
 def generation_config(schema):
@@ -140,6 +153,7 @@ class GeminiClient:
         self._client = client
         self.clock = clock
         self.resting_until = {}
+        self.rest_error = {}
 
     def resting(self, model):
         return self.clock() < self.resting_until.get(model, 0)
@@ -168,24 +182,25 @@ class GeminiClient:
         return ""
 
     def text_with_fallback(self, prompt, schema, tier):
-        model = self.models[tier]
-        if self.resting(model):
-            tier = self.other_tier(tier)
-            model = self.models[tier]
-        try:
-            return self.request_text(model, prompt, schema)
-        except TRANSPORT_ERRORS as error:
-            code = classify(error)
-            if code in (INVALID_KEY, PERMISSION_DENIED, NETWORK):
-                # The other tier uses the same key and network, so trying it only doubles the wait.
-                raise ModelCallFailed(describe(error), code) from error
-            if code in (OVERLOADED, TIMEOUT):
-                self.resting_until[model] = self.clock() + OVERLOAD_REST_SECONDS
-            logger.warning("%s failed with %s, trying the %s tier", model, describe(error), self.other_tier(tier))
-        try:
-            return self.request_text(self.models[self.other_tier(tier)], prompt, schema)
-        except TRANSPORT_ERRORS as error:
-            raise ModelCallFailed(describe(error), classify(error)) from error
+        order = dict.fromkeys((self.models[tier], self.models[self.other_tier(tier)]))
+        last_failure = None
+        for model in order:
+            if self.resting(model):
+                last_failure = last_failure or self.rest_error[model]
+                continue
+            try:
+                return self.request_text(model, prompt, schema)
+            except TRANSPORT_ERRORS as error:
+                code = classify(error)
+                last_failure = ModelCallFailed(describe(error), code)
+                if code in (INVALID_KEY, PERMISSION_DENIED, NETWORK):
+                    raise last_failure from error
+                rest = OVERLOAD_REST_SECONDS if code in (OVERLOADED, TIMEOUT) else quota_rest(error)
+                if rest:
+                    self.rest_error[model] = last_failure
+                    self.resting_until[model] = self.clock() + rest
+                logger.warning("%s failed with %s", model, describe(error))
+        raise last_failure
 
     def generate(self, prompt, schema, tier):
         text = self.text_with_fallback(prompt, schema, tier)

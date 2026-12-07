@@ -59,6 +59,25 @@ def test_a_weekday_that_disagrees_with_the_day_number_is_asked_about():
     assert missing_fields(constraints) == ["dates", "start", "budget"]
 
 
+def test_a_bare_iso_date_keeps_the_written_day_even_with_an_inferred_weekday():
+    patch = empty_patch(dates=[mention("2026-12-12", "monday", "2026-12-07")])
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == [datetime.date(2026, 12, 7)]
+    assert notes == []
+
+
+def test_an_explicit_weekday_can_conflict_with_an_iso_date():
+    patch = empty_patch(dates=[mention("2026-12-12", "monday", "Monday 2026-12-07")])
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == [datetime.date(2026, 12, 7)]
+    assert notes == []
+
+    patch = empty_patch(dates=[mention("2026-12-07", "monday", "Monday 2026-12-08")])
+    constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
+    assert constraints.dates == []
+    assert notes == ["Dec 8 is a Tuesday, not a Monday. Did you mean Tuesday, Dec 8, or Monday, Dec 7?"]
+
+
 def test_the_nearest_matching_weekday_can_be_the_day_before():
     patch = empty_patch(dates=[mention("2026-12-13", "saturday", "Saturday Dec 13")])
     _constraints, notes = merge_patch(Constraints(), patch, TODAY, COVERAGE, PLACE_NAMES)
@@ -168,6 +187,7 @@ def test_a_new_date_reuses_the_known_window_and_merges_discount_cards():
 class PlannedDay:
     def __init__(self, plan_date):
         self.date = plan_date
+        self.subtotal_cents = 0
 
 
 class PlannedPlan:
@@ -205,3 +225,15 @@ def test_a_change_to_one_date_replans_only_that_date():
     plan = PlannedPlan([datetime.date(2026, 12, 5), datetime.date(2026, 12, 6)])
     change = PlanChange(dates=["2026-12-06"], instruction="make Sunday cheaper")
     assert dates_to_plan(two_day_constraints(5000), two_day_constraints(5000), plan, change) == [datetime.date(2026, 12, 6)]
+
+
+def test_other_dates_are_replanned_when_they_already_exceed_a_reduced_budget():
+    before = two_day_constraints(5000)
+    after = two_day_constraints(3000)
+    plan = PlannedPlan(before.dates)
+    plan.days[0].subtotal_cents = 3500
+    change = PlanChange(dates=["2026-12-06"], instruction="Change only Sunday if possible")
+    assert dates_to_plan(before, after, plan, change) == before.dates
+
+    plan.days[0].subtotal_cents = 3000
+    assert dates_to_plan(before, after, plan, change) == [before.dates[1]]

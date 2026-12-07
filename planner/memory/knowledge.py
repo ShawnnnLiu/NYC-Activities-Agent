@@ -35,7 +35,7 @@ def load_neighborhoods(connection):
 def events_on(connection, plan_date):
     return connection.execute(
         "SELECT id, title, category, tags, neighborhood_id, start_min, end_min, drop_in, visit_min, "
-        "list_price_cents, min_age, image_url, source, source_url, fetched_at, embedding "
+        "list_price_cents, min_age, image_url, source, source_url, fetched_at, embedding, location_text, sold_out "
         "FROM events WHERE date = ?",
         (plan_date.isoformat(),),
     ).fetchall()
@@ -43,7 +43,8 @@ def events_on(connection, plan_date):
 
 VENUE_FIELDS = (
     "venues.id, venues.name, venues.category, venues.neighborhood_id, venues.visit_min, venues.admission_cents, "
-    "venues.min_age, venues.image_url, venues.source, venues.source_url, venues.verified_at, venues.embedding, venues.summary"
+    "venues.min_age, venues.image_url, venues.source, venues.source_id, venues.source_url, venues.url, "
+    "venues.verified_at, venues.embedding, venues.summary, venues.address"
 )
 
 

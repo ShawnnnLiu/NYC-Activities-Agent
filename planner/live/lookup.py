@@ -13,12 +13,14 @@ import re
 from urllib.parse import urlsplit
 
 from planner import config
-from planner.ingest import load, nyc_parks, nyc_permitted_events
+from planner.ingest import dumbo_events, load, nyc_parks, nyc_permitted_events, petes_events
 from planner.live.fetcher import FetchFailed, FetchRefused, SafeFetcher
 from planner.tools.price_items import venue_price_evidence
 
 # How long one kind of evidence stays fresh. Explained in docs/06, section "Live lookup".
-LISTINGS_FRESH_HOURS = {nyc_parks.SOURCE: 12, nyc_permitted_events.SOURCE: 24}
+LISTINGS_FRESH_HOURS = {
+    nyc_parks.SOURCE: 12, nyc_permitted_events.SOURCE: 24, dumbo_events.SOURCE: 12, petes_events.SOURCE: 12,
+}
 # A source is not asked again this soon after a failed attempt.
 RETRY_AFTER_FAILURE_MINUTES = 30
 PRICE_FRESH_DAYS = config.PRICE_FRESH_DAYS
@@ -110,7 +112,7 @@ def live_enabled():
 
 
 def allowed_hosts(connection):
-    hosts = {host_of(nyc_parks.FEED_URL), host_of(nyc_permitted_events.DATASET_URL)}
+    hosts = {host_of(url) for url in SOURCE_URLS.values()}
     for row in connection.execute("SELECT source_url FROM venues WHERE source = ? AND price_check_text IS NOT NULL", (load.CURATED_SOURCE,)):
         hosts.add(host_of(row["source_url"]))
     return hosts
@@ -197,6 +199,45 @@ class LiveLookup:
                 answered.append(source)
         return answered
 
+    def prepare_neighborhood(self, plan_date, neighborhood_id, refresh=False):
+        """Check the neighborhood's organizer calendar, including cached empty results."""
+        source = NEIGHBORHOOD_SOURCES.get(neighborhood_id)
+        if source is None:
+            return
+        key = (source, plan_date)
+        if key in self.fetched_sources:
+            return
+        self.fetched_sources.add(key)
+        latest = last_fetch(self.connection, source, "listings", plan_date.isoformat())
+        now = config.now()
+        if recently_failed(latest, now):
+            return
+        if latest is not None and latest["status"] == "ok" and not refresh:
+            if now - parse_time(latest["finished_at"]) < datetime.timedelta(hours=LISTINGS_FRESH_HOURS[source]):
+                return
+        url = SOURCE_URLS[source]
+        label = SOURCE_LABELS[source]
+        started = now.isoformat(timespec="seconds")
+        try:
+            if source == dumbo_events.SOURCE:
+                response = self.fetcher.get(url, dumbo_events.parameters(plan_date))
+                records = dumbo_events.extract(json.loads(response.body), response.fetched_at, plan_date)
+            else:
+                response = self.fetcher.get(url)
+                records = petes_events.extract(response.text(), response.fetched_at, plan_date)
+            stored = self.store_events(source, records, plan_date)
+        except (FetchFailed, FetchRefused, ValueError, TypeError, KeyError) as error:
+            record_fetch(self.connection, source, "listings", url, plan_date.isoformat(), started, "failed",
+                         getattr(error, "http_status", None), error=str(error)[:300])
+            self.log.add("retrieve_and_price", "tool", "failed", "Could not update the " + label + " calendar",
+                         {"source": source, "url": url, "error": str(error)[:200]}, tool="live_search")
+            return
+        record_fetch(self.connection, source, "listings", url, plan_date.isoformat(), started, "ok",
+                     response.http_status, stored, len(response.body))
+        self.log.add("retrieve_and_price", "tool", "ok", "Fetched the " + label + " calendar",
+                     {"source": source, "url": url, "records": stored, "retrieved_at": response.fetched_at},
+                     tool="live_search")
+
     def request_for(self, source, plan_date):
         if source == nyc_parks.SOURCE:
             return nyc_parks.FEED_URL, None
@@ -253,7 +294,7 @@ class LiveLookup:
         fetched_dates = set()
         for row in kept:
             fetched_dates.add(row["date"])
-        if source == nyc_permitted_events.SOURCE:
+        if source in {nyc_permitted_events.SOURCE, dumbo_events.SOURCE, petes_events.SOURCE}:
             fetched_dates.add(plan_date.isoformat())
         columns = [column for column in load.EVENT_COLUMNS if column != "embedding"]
         update = "UPDATE events SET " + ", ".join(column + " = ?" for column in columns) + " WHERE id = ?"
@@ -338,16 +379,26 @@ class LiveLookup:
 
 
 SOURCE_MODULES = {nyc_parks.SOURCE: nyc_parks, nyc_permitted_events.SOURCE: nyc_permitted_events}
-SOURCE_LABELS = {nyc_parks.SOURCE: "NYC Parks", nyc_permitted_events.SOURCE: "NYC permitted event"}
+SOURCE_LABELS = {
+    nyc_parks.SOURCE: "NYC Parks", nyc_permitted_events.SOURCE: "NYC permitted event",
+    dumbo_events.SOURCE: "DUMBO Improvement District", petes_events.SOURCE: "Pete's Candy Store",
+}
+NEIGHBORHOOD_SOURCES = {"bk-02": dumbo_events.SOURCE, "bk-01": petes_events.SOURCE}
+SOURCE_URLS = {
+    nyc_parks.SOURCE: nyc_parks.FEED_URL,
+    nyc_permitted_events.SOURCE: nyc_permitted_events.DATASET_URL,
+    dumbo_events.SOURCE: dumbo_events.FEED_URL,
+    petes_events.SOURCE: petes_events.FEED_URL,
+}
 
 
 def status_summary(connection):
     """Cheap description of the live lookup for the health check. Makes no request."""
     summary = {"enabled": live_enabled(), "search_provider": None, "sources": {}}
-    for source in (nyc_parks.SOURCE, nyc_permitted_events.SOURCE):
+    for source, url in SOURCE_URLS.items():
         latest = last_fetch(connection, source, "listings")
         summary["sources"][source] = {
-            "url": SOURCE_MODULES[source].FEED_URL if source == nyc_parks.SOURCE else nyc_permitted_events.DATASET_URL,
+            "url": url,
             "fresh_for_hours": LISTINGS_FRESH_HOURS[source],
             "newest_listing": newest_listing(connection, source),
             "last_live_fetch": None if latest is None else {"at": latest["finished_at"], "status": latest["status"], "error": latest["error"]},

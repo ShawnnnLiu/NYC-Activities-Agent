@@ -162,9 +162,12 @@ def day_detail_lines(day):
     options = selected_options(day)
     for index, option in enumerate(options):
         lines.append("  " + leg_text(day.legs[index]))
+        location = option.neighborhood
+        if option.address:
+            location += " (published location: " + option.address + ")"
         lines.append(
             "  " + clock_label(option.start_min) + " to " + clock_label(option.end_min) + ": "
-            + option.title + ", " + option.neighborhood + ", kind " + kind_text(option.category) + ", " + price_text(option.price)
+            + option.title + ", " + location + ", kind " + kind_text(option.category) + ", " + price_text(option.price)
         )
     if day.legs:
         lines.append("  " + leg_text(day.legs[-1]))

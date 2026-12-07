@@ -45,10 +45,17 @@ export function ActivityPricing({ option }: { option: SlotOption }) {
   const { price, title } = option;
   const activityUrl = sourceUrl(option.source_url);
   const priceUrl = sourceUrl(price.source_url);
+  const map = option.address ? new URL("https://www.google.com/maps/search/") : null;
+  if (map && option.address) {
+    map.searchParams.set("api", "1");
+    const location = option.candidate_id.startsWith("evt:") ? option.address : `${title}, ${option.address}`;
+    map.searchParams.set("query", `${location}, New York City`);
+  }
   const sameSource = Boolean(activityUrl && priceUrl && activityUrl.href === priceUrl.href);
   const isParks = Boolean(parksSource(option));
   const savings = confirmedSavings(price);
   const ticketDiscount = price.applied_discount_cents;
+  const cafe = price.ticket_type === "cafe purchase";
   const isRange = price.status === "range";
   const fees = price.fees_cents > 0;
   const range = price.list_cents === null ? null : price.max_cents === null
@@ -63,13 +70,13 @@ export function ActivityPricing({ option }: { option: SlotOption }) {
       </div>
       <dl className="pricing-amounts">
         {price.list_cents !== null && !isRange &&
-          <div><dt>Standard admission per ticket</dt><dd>{money(price.list_cents)}</dd></div>}
+          <div><dt>{cafe ? "Listed drink price" : "Standard admission per ticket"}</dt><dd>{money(price.list_cents)}</dd></div>}
         {isRange && range && <div><dt>Listed admission</dt><dd>{range}</dd></div>}
         {price.applied_rule && <div><dt>Applied discount</dt><dd>{price.applied_rule.label}</dd></div>}
         {price.final_cents !== null &&
-          <div><dt>{price.applied_rule ? "Your discounted ticket" : "Per person"}{fees ? " with fee" : ""}</dt>
+          <div><dt>{price.applied_rule ? "Your discounted ticket" : "Per person"}{fees ? (cafe ? " with tax" : " with fee") : ""}</dt>
             <dd>{money(price.final_cents)}</dd></div>}
-        {fees && <div><dt>Required fee per ticket</dt><dd>{money(price.fees_cents)}</dd></div>}
+        {fees && <div><dt>{cafe ? "Estimated sales tax" : "Required fee per ticket"}</dt><dd>{money(price.fees_cents)}</dd></div>}
         {price.quantity > 1 && price.total_cents !== null &&
           <div><dt>Total for {price.quantity} people</dt><dd>{money(price.total_cents)}</dd></div>}
         {isRange && price.planning_cents !== null &&
@@ -97,7 +104,9 @@ export function ActivityPricing({ option }: { option: SlotOption }) {
       )}
       {price.basis && <p>{price.basis}</p>}
       {price.note && <p>{price.note}</p>}
+      {option.address && <p>{option.address}</p>}
       <div className="pricing-sources">
+        {map && <SourceLink url={map} label="Open map" title={title} />}
         {activityUrl && !isParks &&
           <SourceLink url={activityUrl} label={sameSource ? "Activity and pricing source" : "Activity source"} title={title} />}
         {priceUrl && !sameSource && <SourceLink url={priceUrl} label="Pricing source" title={title} />}

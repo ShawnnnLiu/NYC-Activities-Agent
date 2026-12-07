@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS events (
     start_min INTEGER NOT NULL,
     end_min INTEGER NOT NULL,
     end_estimated INTEGER NOT NULL DEFAULT 0 CHECK (end_estimated IN (0, 1)),
+    sold_out INTEGER NOT NULL DEFAULT 0 CHECK (sold_out IN (0, 1)),
     drop_in INTEGER NOT NULL DEFAULT 0 CHECK (drop_in IN (0, 1)),
     visit_min INTEGER CHECK (visit_min > 0),
     list_price_cents INTEGER CHECK (list_price_cents >= 0),

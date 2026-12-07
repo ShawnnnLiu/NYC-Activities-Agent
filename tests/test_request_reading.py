@@ -17,6 +17,7 @@ from planner.orchestrator.constraints import (
     ACCESS_NOTE,
     merge_patch,
     missing_fields,
+    with_stated_per_person_amount,
     with_stated_sign,
 )
 from planner.orchestrator.turn import run_turn
@@ -60,6 +61,26 @@ def at(hour, minute):
 ])
 def test_a_minus_sign_the_user_typed_is_put_back(message, budget, read_as):
     assert with_stated_sign(empty_patch(budget_usd=budget), message).budget_usd == read_as
+
+
+@pytest.mark.parametrize("message, budget, party, known, read_as", [
+    ("Me and a friend, $120 each for the whole day", 240, 2, Constraints(), 120),
+    ("Me and a friend, $120 each for the whole day", 120, 2, Constraints(), 120),
+    ("Three of us, $50 per person", 150, 3, Constraints(), 50),
+    ("$120 each", 240, None, Constraints(party_size=2), 120),
+    ("Me and a friend, $240 each", 240, 2, Constraints(), 240),
+    ("Me and a friend, $120 each, keep each stop under $15", 240, 2, Constraints(), 120),
+    ("Just me, $120", 240, 1, Constraints(), 240),
+    ("Add $40 more each", 80, None, Constraints(party_size=2, budget_cents=4000), 80),
+])
+def test_a_per_person_amount_the_model_multiplied_by_the_party_is_put_back(message, budget, party, known, read_as):
+    read = empty_patch(budget_usd=budget, budget_per_person=True, party_size=party)
+    assert with_stated_per_person_amount(read, message, known).budget_usd == read_as
+
+
+def test_a_shared_amount_is_left_alone():
+    read = empty_patch(budget_usd=240, budget_per_person=False, party_size=2)
+    assert with_stated_per_person_amount(read, "Me and a friend, $120 each", Constraints()).budget_usd == 240
 
 
 def test_hours_that_already_passed_today_drop_the_date_and_say_so():
@@ -194,6 +215,21 @@ def test_a_negative_budget_the_model_read_as_positive_is_refused(store):
     assert result["outcome"] == "clarify"
     assert result["reply"].startswith("A budget can't be negative.")
     assert load_session(connection, session_id)["constraints"].budget_cents is None
+
+
+def test_a_per_person_budget_the_model_doubled_plans_with_the_amount_the_user_wrote(store):
+    connection, ids = store
+    session_id = create_session(connection)
+    model = model_for(ids, budget_usd=240, budget_per_person=True, party_size=2)
+    result = run_turn(connection, session_id, "Saturday near Times Square for me and a friend, $120 each", model, no_embedding)
+    constraints = load_session(connection, session_id)["constraints"]
+    assert constraints.budget_cents == 12000
+    assert constraints.budget_scope == "per_person"
+    assert result["plan"].budget.limit_cents == 24000
+    labels = []
+    for event in result["events"]:
+        labels.append(event.label)
+    assert "Read the budget as the $120 per person the user wrote" in labels
 
 
 def test_a_weekday_that_disagrees_with_the_date_asks_and_keeps_the_hours(store):

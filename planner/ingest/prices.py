@@ -13,7 +13,8 @@ FREE_STATEMENTS = [
 ]
 # Text that makes a free statement conditional or contradicts it.
 CONDITIONS = re.compile(
-    r"\$\s?\d|\bfee\b|\bfees\b|\bdonation|\bsuggested\b|\bmembers? only\b|\bwith (?:paid )?admission\b|\bticket purchase\b|\bcost(?:s)? \$",
+    r"\$\s?\d|\bfee\b|\bfees\b|\bdonation|\bsuggested\b|\bmembers? only\b|\bwith (?:paid )?admission\b|\bticket purchase\b|\bcost(?:s)? \$"
+    r"|\b(?:no|not) free\b|\bfree (?:admission |entry )?(?:only |exclusively )?(?:for|to) (?!the public\b|everyone\b|all(?: visitors)?\b)",
     re.IGNORECASE,
 )
 SNIPPET_CHARS = 100

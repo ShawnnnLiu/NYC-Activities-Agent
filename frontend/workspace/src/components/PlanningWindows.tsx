@@ -22,7 +22,7 @@ function BudgetDetails({ budget, savings }: { budget: Budget; savings: number })
   const remainingLabel = remaining === null ? null : remaining < 0 ? "Over budget"
     : budget.unknown_price_items > 0 ? "Left before unpublished prices" : "Remaining";
   const categories = [
-    { id: "admissions", label: "Admissions", cents: budget.admissions_cents },
+    { id: "admissions", label: "Activities", cents: budget.admissions_cents },
     { id: "transit", label: "Transit", cents: budget.transport_cents },
     { id: "meals", label: "Meals", cents: budget.meals_cents },
     { id: "reserve", label: "Held back", cents: budget.reserve_cents },
