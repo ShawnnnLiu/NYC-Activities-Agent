@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from planner.memory.knowledge import listed_places
 from planner.orchestrator.formatting import activity_key, kind_text
 
-FILLER_WORDS = {"a", "an", "and", "at", "for", "in", "of", "on", "the", "to", "with"}
+FILLER_WORDS = {"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
 NICKNAMES = {
     "met": "metropolitan museum of art",
     "met museum": "metropolitan museum of art",

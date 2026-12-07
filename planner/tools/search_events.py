@@ -20,8 +20,9 @@ from planner.travel import lower_bound_transit_minutes, table_transit_minutes
 
 MAX_TRANSIT_MIN_FROM_START = 60
 YOUNGEST_AGE_IN_BAND = {"under_18": 0, "18_to_20": 18, "21_plus": 21}
-FILTER_NAMES = ["hours", "area", "price", "age", "nightlife", "category", "excluded"]
+FILTER_NAMES = ["sold_out", "hours", "area", "price", "age", "nightlife", "category", "excluded"]
 WORD = re.compile(r"[a-z0-9]+")
+CAFE_INTEREST = re.compile(r"\b(?:coffee|caf[eé]s?|espresso|latte|matcha|pastr(?:y|ies)|brunch)\b", re.IGNORECASE)
 STOP_WORDS = {"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
 WHITESPACE = re.compile(r"\s+")
 EMBEDDING_ERRORS = (errors.APIError, httpx.HTTPError, RuntimeError, ValueError)
@@ -47,6 +48,9 @@ class Item:
     vector: np.ndarray
     summary: str | None = None
     lowest_price_cents: int | None = None
+    address: str | None = None
+    cafe: bool = False
+    sold_out: bool = False
 
 
 def event_item(row):
@@ -73,16 +77,19 @@ def event_item(row):
         source_url=row["source_url"],
         as_of=row["fetched_at"][:10],
         vector=blob_to_vector(row["embedding"]),
+        address=row["location_text"],
+        sold_out=bool(row["sold_out"]),
     )
 
 
 def venue_item(row):
+    cafe = row["source_id"].startswith("cafe-") and row["source"] == "curated"
     return Item(
         candidate_id="ven:" + str(row["id"]),
         kind="open",
         title=row["name"],
         category=row["category"],
-        keywords=row["name"] + " " + row["category"],
+        keywords=row["name"] + (" coffee cafe espresso" if cafe else " " + row["category"]),
         neighborhood_id=row["neighborhood_id"],
         open_min=row["open_min"],
         close_min=row["close_min"],
@@ -91,10 +98,12 @@ def venue_item(row):
         min_age=row["min_age"],
         image_url=row["image_url"],
         source=row["source"],
-        source_url=row["source_url"],
+        source_url=(row["url"] if cafe else None) or row["source_url"],
         as_of=row["verified_at"][:10],
         vector=blob_to_vector(row["embedding"]),
         summary=row["summary"],
+        address=row["address"],
+        cafe=cafe,
     )
 
 
@@ -149,7 +158,9 @@ def allowed_nightlife(item, request, context):
 
 
 def wanted_category(item, request, context):
-    return item.category not in request.exclude_categories
+    if item.category in request.exclude_categories:
+        return False
+    return not item.cafe or context["wants_cafe"] or title_key(item.title) in context["named"]
 
 
 def not_excluded(item, request, context):
@@ -157,6 +168,7 @@ def not_excluded(item, request, context):
 
 
 FILTERS = {
+    "sold_out": lambda item, _request, _context: not item.sold_out,
     "hours": fits_hours,
     "area": within_area,
     "price": within_price,
@@ -340,6 +352,7 @@ def to_candidate(item, score, closest_interest, request, neighborhoods):
         category=item.category,
         neighborhood_id=item.neighborhood_id,
         neighborhood=neighborhoods[item.neighborhood_id]["name"],
+        address=item.address,
         available=TimeWindow(start_min=start_min, end_min=end_min),
         duration_min=item.duration_min,
         min_age=item.min_age,
@@ -377,6 +390,8 @@ def filter_context(connection, request, neighborhoods):
     return {
         "transit_min": transit_minutes_from_start(connection, request.start_neighborhood_id, neighborhoods),
         "excluded": set(request.exclude_ids),
+        "named": {title_key(title) for title in request.named_titles},
+        "wants_cafe": any(CAFE_INTEREST.search(interest) for interest in request.interests),
     }
 
 
@@ -423,6 +438,10 @@ def search_events(connection, request, embed_queries=embeddings.embed_queries, e
     else:
         entries = rank_round_robin(survivors)
         ranking = "category_round_robin"
+    if context["wants_cafe"]:
+        nearby = [entry for entry in entries if entry[0].cafe and entry[0].neighborhood_id == request.start_neighborhood_id]
+        other = [entry for entry in entries if not (entry[0].cafe and entry[0].neighborhood_id == request.start_neighborhood_id)]
+        entries = nearby[:5] + other + nearby[5:]
     entries = named_first(entries, request.named_titles)
     candidates = []
     for item, score, closest_interest in entries[:request.limit]:

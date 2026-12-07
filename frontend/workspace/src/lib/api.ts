@@ -59,6 +59,7 @@ export interface Price {
   as_of: string | null;
   basis: string | null;
   note: string | null;
+  ticket_type?: string | null;
   status: "verified" | "estimated" | "range" | "unknown";
   quantity: number;
 }
@@ -68,6 +69,7 @@ export interface SlotOption {
   title: string;
   category: Category;
   neighborhood: string;
+  address?: string | null;
   start_min: number | null;
   end_min: number | null;
   price: Price;

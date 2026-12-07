@@ -26,8 +26,10 @@ AgeBand = Literal["unknown", "under_18", "18_to_20", "21_plus"]
 EligibilityFlag = Literal["student", "idnyc", "library_card", "nyc_resident", "senior"]
 
 MINUTES_IN_TWO_DAYS = 2880
+NAMED_STOP_MAX_LENGTH = 100
 
 Interest = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+NamedStop = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAMED_STOP_MAX_LENGTH)]
 
 
 class Contract(BaseModel):
@@ -116,6 +118,7 @@ class Candidate(Contract):
     category: Category
     neighborhood_id: str
     neighborhood: str
+    address: str | None = None
     available: TimeWindow
     duration_min: int = Field(gt=0)
     min_age: int | None
@@ -158,6 +161,7 @@ class Constraints(Contract):
     # The amount the user stated, in cents, read with the scope and period below.
     budget_cents: int | None = Field(default=None, ge=0)
     budget_no_limit: bool = False
+    strict_budget: bool = False
     currency: Literal["USD"] = "USD"
     party_size: int = Field(default=1, ge=1, le=10)
     # None until the user says whether the amount is shared, which matters only for a party of two or more.
@@ -167,7 +171,7 @@ class Constraints(Contract):
     meal_allowance_cents: int | None = Field(default=None, ge=0)
     reserve_cents: int = Field(default=0, ge=0)
     max_walk_min: int = Field(default=20, ge=5, le=60)
-    must_do: list[Interest] = Field(default_factory=list, max_length=5)
+    must_do: list[NamedStop] = Field(default_factory=list, max_length=5)
     eligibility: list[EligibilityFlag] = Field(default_factory=list)
     age_band: AgeBand = "unknown"
     interests: list[Interest] = Field(default_factory=list, max_length=10)
@@ -228,6 +232,7 @@ class ConstraintsPatch(Contract):
     budget_per_person: bool | None = Field(default=None, description="True when the budget is per person, false when it is shared by the group, null when not said")
     budget_per_day: bool | None = Field(default=None, description="True when the budget is per day, false when it is for all dates together, null when not said")
     budget_currency: str | None = Field(default=None, description="ISO currency code when the user names a currency other than US dollars")
+    strict_budget: bool | None = Field(default=None, description="True for a hard spending cap or a request for confirmed prices only, false if the user explicitly allows unknown prices")
     meal_allowance_usd: float | None = Field(default=None, description="Food money per person per day the user wants kept inside the budget")
     reserve_usd: float | None = Field(default=None, description="Money the user wants held back unspent")
     max_walk_min: int | None = Field(default=None, description="The longest walk in minutes the user is willing to make between stops")
@@ -280,6 +285,7 @@ class SlotOption(Contract):
     kind: Literal["fixed", "open"]
     category: Category
     neighborhood: str
+    address: str | None = None
     start_min: int | None
     end_min: int | None
     price: Price

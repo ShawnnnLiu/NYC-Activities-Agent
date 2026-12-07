@@ -83,6 +83,13 @@ def test_a_fixed_event_needs_travel_plus_the_arrival_buffer():
     assert fit_between(just_in_time, None, None, day_context(minutes=20)) is not None
 
 
+def test_the_last_stop_leaves_time_for_the_return_leg():
+    after_deadline = candidate("evt:1", "fixed", 1160, 1241)
+    exact_deadline = candidate("evt:2", "fixed", 1160, 1240)
+    assert fit_between(after_deadline, None, None, day_context(minutes=20)) is None
+    assert fit_between(exact_deadline, None, None, day_context(minutes=20)) is not None
+
+
 def test_open_items_fill_the_gaps_around_fixed_events():
     show = candidate("evt:1", "fixed", 840, 900)
     museum = candidate("ven:1", "open", 600, 1080, duration_min=120)

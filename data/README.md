@@ -14,6 +14,7 @@ The store's tables are described in [docs/04](../docs/04-data-model.md).
 | `curated/neighborhoods.csv` | The 33 community districts in Manhattan and Brooklyn that serve as neighborhoods, with display names |
 | `curated/place_aliases.csv` | Neighborhood names and landmarks that users type, each mapped to a neighborhood |
 | `curated/venues.csv` | Visitable venues checked on their own pages: price, price basis, fees, the text the live check looks for, hours, and the dates those hours hold |
+| `curated/events.csv` | Dated organizer listings with a local start and end time, price evidence, and the organizer URL |
 | `curated/discount_rules.csv` | Student, senior, resident, and free-hours rules for those venues, each with its conditions and source |
 | `curated/travel_checks.csv` | Transit times checked by hand for sample neighborhood pairs, read from a trip planner. `planner.ingest.travel_table` fits its estimate to them. |
 | `curated/travel_times.csv` | Built by `python -m planner.ingest.travel_table` from the checks, and loaded into `travel_times`. See "Travel times" below. |
@@ -21,6 +22,12 @@ The store's tables are described in [docs/04](../docs/04-data-model.md).
 | `planner.db` | The store, built from `staging/` and `curated/`. It is not committed, because it can be rebuilt in under a second with no API key. |
 
 ## Sources in the current build
+
+The December 6 catalog adds cafés and other stops across the three requested areas. Café addresses were resolved using [NYC Planning GeoSearch](https://nycplanning.github.io/geosearch/). Café hours come from the business pages. A limited set of published drink prices comes from [Matto's menu](https://www.matto.com/menu) and [Café Landwer's Williamsburg menu](https://landwercafe.com/wp-content/uploads/2026/04/williamsburgmenu.pdf#page=2). The café cost includes estimated [NYC sales tax](https://portal.311.nyc.gov/article/?kanumber=KA-01675). Maps links open a search for the specific stop.
+
+The live DUMBO adapter reads one requested date from the [DUMBO Improvement District calendar](https://dumbo.nyc/events/). It uses free admission only when the calendar explicitly says free. Paid amounts without fee and availability evidence remain unresolved. DICE and TikTok ingestion require an authorized feed. [DICE US Terms of Use](https://dicefm.zendesk.com/hc/en-gb/articles/4412973085841-United-States-Terms-of-Use) · [TikTok Display API](https://developers.tiktok.com/docs/en/display-api-overview)
+
+The Williamsburg adapter reads show cards from [Pete's Candy Store's public calendar](https://www.petescandystore.com/calendar). It uses the venue's 21+ policy, includes the suggested donation in the price note, and leaves ticketed exceptions unpriced. The adapter estimates show duration from the next published start, up to 45 minutes.
 
 Fetched on 2026-11-24, New York time.
 

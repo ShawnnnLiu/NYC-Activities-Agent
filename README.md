@@ -10,6 +10,9 @@ While planning, the agent fetches current NYC Parks and permitted-event listings
 The React front end shows guest chat beside a day-by-day itinerary and a budget panel. It includes optional initial trip presets, a read-only Trip context, and execution records after each reply. Available alternatives switch without a model call.
 [data/README.md](data/README.md) describes the data and how thin it still is: only 13 events say they are free and 7 venues have sourced prices, so most event prices are unknown.
 
+The expanded catalog covers cafés, bookstores, and the carousel across Manhattan, DUMBO, and Williamsburg. The planner uses published weekly hours and recorded date exceptions. Each stop with a published address has a map link in its pricing details.
+For starts in DUMBO and Williamsburg, the planner checks the [DUMBO Improvement District calendar](https://dumbo.nyc/events/) or [Pete's Candy Store's showtimes](https://www.petescandystore.com/calendar) for the requested date. The dated catalog also includes organizer listings for the Whitney, Domino Park, and St. Ann's Warehouse. Check the event link for ticket availability.
+
 Not built yet: `check_plan` as a separate tool, profiles, the model-based repair attempt, the streamed step log, and accessibility needs such as step-free routes.
 Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
 
@@ -18,12 +21,13 @@ Until the travel table exists, every leg is an estimate from the distance betwee
 - The budget is read as an amount in US dollars, shared or per person, for the whole plan or per date, covering admissions and transit fares, with an optional meal allowance and an amount to hold back. The plan shows that reading in one sentence and lists what it does not cover, such as food.
 - When it matters and the request does not say, such as "$100 for two people", the agent asks one short question.
 - Every price has a status: verified (sourced and recently confirmed, or the listing says it is free), estimated (sourced but stale), a range (counted at its top price), or unknown (never counted as free).
-- An activity without a published price can still go into the plan, and it is never counted as free.
+- For an explicit hard cap or a $0 budget, the scheduler excludes stops whose price has no usable amount or upper bound. A more flexible plan can include an unpublished price, which is never counted as free.
   With a limit, such a stop makes the budget "not confirmed", because the plan can't be shown to fit.
   The budget status, verified, estimated, or not confirmed, is kept separate from whether the schedule works.
 - Discounts apply only on their dates and only when the user said they qualify. A deal that needs a reservation, or a pay-what-you-wish with no minimum, is shown but not counted.
 - The agent compares complete feasible day plans, including the fares their routes need, tries a cheaper suitable stop before dropping one, and compares the dates together so the first date does not use up the money. It never rewards spending.
 - Every swap, budget change, and party-size change recalculates the whole plan. A change that would break the limit is refused; the limit is never relaxed by the agent.
+- A dated menu estimate covers the specified café drink, including estimated sales tax where shown. Other food and drink stay outside the plan unless you set a meal allowance.
 
 ## Running the agent on your computer
 

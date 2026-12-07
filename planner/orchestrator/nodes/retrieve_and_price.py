@@ -6,14 +6,15 @@ from langgraph.runtime import Runtime
 
 from planner.budget import party_text
 from planner.config import SEARCH_LIMIT
-from planner.live.lookup import MIN_CANDIDATES
+from planner.live.lookup import MIN_CANDIDATES, LiveLookup
 from planner.models import SearchEventsRequest
 from planner.orchestrator.formatting import activity_key, date_label
 from planner.orchestrator.itinerary import PlanContext, draft_day, refresh_plan
-from planner.orchestrator.matching import named_keys
+from planner.orchestrator.matching import named_keys, resolve_named_places, store_places
 from planner.orchestrator.plan_updates import chosen_on_other_dates, day_on, with_day
 from planner.orchestrator.selection import (
     day_budget,
+    lowest_committed_cents,
     prompt_candidates,
     relax_suggestions,
 )
@@ -195,6 +196,11 @@ def retrieve_and_price(state, runtime: Runtime):
     constraints = state["constraints"]
     plan_date = state["dates_to_plan"][state["date_index"]]
     refresh = plan_date in state.get("refresh_dates", [])
+    named = state.get("named_places") or {}
+    if isinstance(services.live, LiveLookup):
+        services.live.prepare_neighborhood(plan_date, constraints.start.neighborhood_id, refresh=refresh)
+        if named:
+            named = resolve_named_places(named, store_places(services.connection))
     previous_day = None
     if plan_date in state.get("recheck_dates", []):
         previous_day = day_on(state["previous_plan"], plan_date)
@@ -215,7 +221,7 @@ def retrieve_and_price(state, runtime: Runtime):
         include_nightlife=constraints.include_nightlife,
         exclude_ids=picks_on_other_dates(chosen_elsewhere),
         exclude_categories=constraints.avoid_categories,
-        named_titles=named_titles(state.get("named_places") or {}),
+        named_titles=named_titles(named),
         limit=limit,
     )
     result = search_with_live_lookup(services, request, refresh, price_check_ids)
@@ -226,7 +232,9 @@ def retrieve_and_price(state, runtime: Runtime):
     if result is not None:
         fresh = not_repeated(result.candidates, titles_picked_elsewhere(chosen_elsewhere))
         usable = priced(services, fresh, plan_date, constraints)
-        candidates = prompt_candidates(usable, cap, named_keys(state.get("named_places") or {}))
+        if constraints.strict_budget or constraints.budget_cents == 0:
+            usable = [candidate for candidate in usable if lowest_committed_cents(candidate) is not None]
+        candidates = prompt_candidates(usable, cap, named_keys(named))
         if previous_day is not None:
             candidates = with_day_options(candidates, usable, previous_day)
         filter_counts = result.filter_counts
@@ -239,6 +247,7 @@ def retrieve_and_price(state, runtime: Runtime):
         "day_cap": cap,
         "day_target": target,
         "retrieved_count": len(candidates),
+        "named_places": named,
     }
     if not candidates:
         update["plan"] = empty_day_plan(state, services, plan_date, all_candidates, filter_counts)

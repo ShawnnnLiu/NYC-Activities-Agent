@@ -16,8 +16,8 @@ from planner.orchestrator.selection import lowest_committed_cents
 from planner.tools.price_items import price_items, prices_by_start
 from planner.tools.search_events import listings_on
 
-REASON_ORDER = ["closed", "excluded", "category", "nightlife", "age", "area", "hours", "price", "fares", "rest_of_day"]
-FILTER_REASONS = ["hours", "area", "age", "nightlife", "category", "excluded"]
+REASON_ORDER = ["closed", "sold_out", "excluded", "category", "nightlife", "age", "area", "hours", "unpriced", "price", "fares", "rest_of_day"]
+FILTER_REASONS = ["sold_out", "hours", "area", "age", "nightlife", "category", "excluded"]
 
 
 @dataclass
@@ -71,6 +71,9 @@ def cost_absence(candidate, plan_date, day_context, money):
     The whole cap is tried before what the other dates leave, so a stop that no budget split could pay for says so."""
     absence = Absence("price", candidate.title, [plan_date], candidate.candidate_id.startswith("ven:"), candidate.category)
     absence.price_cents = lowest_committed_cents(candidate)
+    if day_context.require_price and absence.price_cents is None:
+        absence.reason = "unpriced"
+        return absence
     if over(absence.price_cents, money.most_cents):
         absence.money_cents = money.most_cents
         return absence
@@ -154,6 +157,8 @@ def absence_sentence(absence, party_size, limit_cents):
         return title + " is closed on " + dates_text(absence.plan_dates) + "."
     if absence.reason == "closed":
         return title + " isn't scheduled on " + dates_text(absence.plan_dates) + "."
+    if absence.reason == "sold_out":
+        return "The organizer lists " + title + " as sold out for " + dates_text(absence.plan_dates) + "."
     if absence.reason == "hours":
         return title + " doesn't fit your free hours on " + dates_text(absence.plan_dates) + "."
     if absence.reason == "area":
@@ -164,6 +169,8 @@ def absence_sentence(absence, party_size, limit_cents):
         return title + " is nightlife, which you haven't asked for."
     if absence.reason == "category":
         return title + " is a " + kind_text(absence.category) + " stop, and you asked me to leave those out."
+    if absence.reason == "unpriced":
+        return "I couldn't confirm the price for " + title + ", so I left it out to keep your hard cap."
     if absence.reason == "price":
         return cost_text(absence, party_size) + ", more than " + limit_text(absence, limit_cents) + "."
     if absence.reason == "fares" and absence.price_cents is None:

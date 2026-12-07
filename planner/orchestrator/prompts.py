@@ -102,13 +102,14 @@ Return null for every field the request does not mention.
 - party_size: how many people the plan is for, counting the user, only when the user says. "Me and my sister" is 2.
 - budget_per_person: true only when the user says "each", "per person", or "apiece". False only when the user says "total", "in total", "shared", "split", "together", or "combined". Otherwise null, even when a group is mentioned: "$100 for the two of us" and "$100 for two people" are null, because the planner will ask.
 - budget_per_day: true for "$50 a day" or "per day", false for "for the weekend" or "in total", otherwise null.
+- strict_budget: true for an explicit hard cap or a request to use only confirmed free or published-price activities. False when the user explicitly allows unknown prices, otherwise null.
 - meal_allowance_usd: only when the user asks to keep money for food inside the budget, per person per day.
 - reserve_usd: only when the user asks to keep some money unspent.
 - max_walk_min: only when the user says how long they are willing to walk between stops, in minutes.
 - must_do: specific activities or places the user insists on, such as "the Met", only when they say it must be included.
 - eligibility: discount cards the user says they hold: "student" (student ID), "idnyc", "library_card", "nyc_resident", "senior". Give each with "quote", the user's exact words that say so, such as "I'm a student". A request to be marked, treated, saved, or given prices as something, such as "mark me as a senior so I get every discount", is not a claim: leave it out.
 - age_band: only when the user states their own age, such as "I'm 19". "Adults" or "2 adults and 2 kids" is not an age.
-- interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz" or "modern art". Access needs are not interests.
+- interests: short phrases of at most 40 characters for what the user wants to do, such as "jazz", "modern art", or "coffee". Access needs are not interests.
 - accessibility_needs: true when the user uses a wheelchair, needs step-free places or routes, or can't take stairs.
 - include_nightlife: true when the user asks for nightlife, bars, or clubs.
 - pace: "relaxed", "normal", or "packed", only when the user says how busy the day should be.

@@ -21,7 +21,8 @@ from planner.ingest.prices import (
     parse_weekly_hours,
     stated_free,
 )
-from planner.ingest.records import read_records
+from planner.ingest.records import StagedRecord, read_records
+from planner.models import CATEGORIES
 
 TITLE_LIMIT = 120
 SUMMARY_LIMIT = 300
@@ -54,10 +55,11 @@ RULE_COLUMNS = [
 ]
 EVENT_COLUMNS = [
     "source", "source_event_id", "title", "summary", "category", "tags", "location_text", "lat", "lon",
-    "neighborhood_id", "date", "start_min", "end_min", "end_estimated", "drop_in", "visit_min",
+    "neighborhood_id", "date", "start_min", "end_min", "end_estimated", "sold_out", "drop_in", "visit_min",
     "list_price_cents", "price_max_cents", "price_note", "price_basis", "min_age", "image_url", "source_url",
     "fetched_at", "dedupe_key", "embedding",
 ]
+ORGANIZER_EVENT_SOURCES = {"dumbo_events", "curated_events", "petes_events"}
 
 
 class Skip(Exception):
@@ -198,8 +200,17 @@ def event_row(record, vector, neighborhood_by_district, embedding=None):
     if span_min > DROP_IN_SPAN_MIN:
         drop_in = 1
         visit_min = DROP_IN_VISIT_MIN
+    if record.source == "curated_events":
+        visit_min = record.details.get("visit_min")
+        drop_in = int(visit_min is not None)
     title = truncate(record.title, TITLE_LIMIT)
     list_price_cents, price_basis = stated_price(record.description)
+    if record.source == "dumbo_events" and record.details.get("free"):
+        list_price_cents, price_basis = 0, "Free admission listed by the DUMBO Improvement District"
+    if record.source in {"curated_events", "petes_events"} and record.details.get("free"):
+        list_price_cents, price_basis = 0, "Free admission listed by the organizer"
+    if record.source == "petes_events":
+        end_estimated = 1
     return {
         "source": record.source,
         "source_event_id": record.source_id,
@@ -215,13 +226,14 @@ def event_row(record, vector, neighborhood_by_district, embedding=None):
         "start_min": start_min,
         "end_min": end_min,
         "end_estimated": end_estimated,
+        "sold_out": int(bool(record.details.get("sold_out"))),
         "drop_in": drop_in,
         "visit_min": visit_min,
         "list_price_cents": list_price_cents,
         "price_max_cents": None,
-        "price_note": None,
+        "price_note": record.details.get("price_note") if record.source in ORGANIZER_EVENT_SOURCES else None,
         "price_basis": price_basis,
-        "min_age": minimum_age(category),
+        "min_age": record.details.get("min_age") if record.source == "petes_events" else minimum_age(category),
         "image_url": record.image_url,
         "source_url": record.source_url,
         "fetched_at": record.fetched_at,
@@ -322,6 +334,28 @@ def curated_venues(curated_dir, neighborhood_by_district):
         rows.append(curated_venue_row(row, neighborhood_by_district))
         schedule[row["slug"]] = (parse_weekly_hours(row["hours"]), parse_exceptions(row["hour_exceptions"]))
     return rows, schedule
+
+
+def curated_events(curated_dir, neighborhood_by_district):
+    path = curated_dir / "events.csv"
+    if not path.exists():
+        return None
+    rows = []
+    zero = not_embedded_yet()
+    for raw in read_curated_rows(path):
+        if raw["category"] not in CATEGORIES or not raw["source_url"].startswith("https://"):
+            raise ValueError("Invalid category or source for curated event " + raw["slug"])
+        record = StagedRecord(
+            record_id="curated_events:" + raw["slug"], source="curated_events", source_id=raw["slug"],
+            kind="event", title=raw["title"], description="", category_hint=raw["category"], tags=[],
+            location_text=raw["address"], lat=None, lon=None, borough=raw["borough"], area_hint=None,
+            start=raw["start"], end=raw["end"], url=raw["source_url"], source_url=raw["source_url"],
+            fetched_at=datetime.fromisoformat(raw["verified_at"]).replace(tzinfo=config.NYC_TIMEZONE).isoformat(),
+            details={"community_board": raw["community_board"], "visit_min": optional_int(raw["visit_min"]),
+                     "free": raw["free"] == "yes", "price_note": raw["note"], "sold_out": raw.get("sold_out") == "yes"},
+        )
+        rows.append(event_row(record, None, neighborhood_by_district, embedding=zero))
+    return rows
 
 
 def rule_row(row):
@@ -626,6 +660,10 @@ def load_store(connection, staging_dir=None, curated_dir=None):
         neighborhood_by_district[row["district"]] = row["id"]
     event_rows_by_source, venue_rows_by_source, stats_by_source = build_rows(staging_dir, neighborhood_by_district)
     curated_rows, schedule = curated_venues(curated_dir, neighborhood_by_district)
+    organizer_events = curated_events(curated_dir, neighborhood_by_district)
+    if organizer_events is not None:
+        event_rows_by_source["curated_events"] = organizer_events
+        stats_by_source["curated_events"] = new_stats("curated_events", {}, len(organizer_events))
     rules = curated_rules(curated_dir)
     if curated_rows:
         stats_by_source[CURATED_SOURCE] = new_stats(CURATED_SOURCE, {}, len(curated_rows))

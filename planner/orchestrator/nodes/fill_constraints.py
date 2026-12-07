@@ -14,6 +14,7 @@ from planner.orchestrator.constraints import (
     party_size_refused,
     refresh_dates,
     verified_eligibility,
+    with_explicit_budget_words,
     with_stated_sign,
 )
 from planner.orchestrator.formatting import date_label, plan_summary
@@ -194,7 +195,7 @@ def fill_constraints(state, runtime: Runtime):
     patch, unclaimed = verified_eligibility(patch, state["message"])
     if unclaimed:
         services.log.add("fill_constraints", "guardrail", "ok", "Left out discounts the user asked for without saying they qualify", {"flags": unclaimed})
-    patch = with_stated_sign(patch, state["message"])
+    patch = with_explicit_budget_words(with_stated_sign(patch, state["message"]), state["message"])
     has_plan = state["plan"] is not None
     constraints, notes = merge_patch(state["constraints"], patch, state["today"], services.store_coverage, services.place_names, config.planning_now(), has_plan)
     if unclaimed:
@@ -213,6 +214,8 @@ def fill_constraints(state, runtime: Runtime):
             "outcome": "clarify",
             "reply": templates.clarify(missing, notes),
         }
+    if constraints.strict_budget or constraints.budget_cents == 0:
+        notes.append("I used stops with a published price or confirmed free entry for your hard cap.")
     changed_dates = dates_to_plan(state["constraints"], constraints, state["plan"], patch.change)
     refreshed = []
     if patch.refresh is not None:

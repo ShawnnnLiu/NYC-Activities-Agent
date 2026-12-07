@@ -21,6 +21,7 @@ class DayContext:
     travel: object
     # Everyone in the party pays a fare on every transit leg.
     party_size: int = 1
+    require_price: bool = False
 
 
 def party_leg(values, day):
@@ -63,7 +64,8 @@ def visit_times(candidate, arrive_min):
 
 def reaches_next(candidate, end_min, following, day):
     if following is None:
-        return end_min <= day.window.end_min
+        travel_min = trip_minutes(day, candidate.neighborhood_id, day.start_neighborhood_id, end_min)
+        return end_min + travel_min <= day.window.end_min
     travel_min = trip_minutes(day, candidate.neighborhood_id, following.candidate.neighborhood_id, end_min)
     ready_min = end_min + travel_min + buffer_before(following.candidate)
     return ready_min <= following.start_min
@@ -118,6 +120,8 @@ def fit_between(candidate, previous, following, day):
         if not reaches_next(candidate, end_min, following, day):
             continue
         placed = placed_at(candidate, start_min, end_min)
+        if day.require_price and is_unresolved(placed.candidate.price):
+            continue
         if best is None or placement_cost(placed) < placement_cost(best):
             best = placed
     return best
@@ -174,6 +178,8 @@ def schedule(picks, day):
 
 def still_fits_at_its_time(placed, previous, day):
     candidate = placed.candidate
+    if day.require_price and is_unresolved(candidate.price):
+        return False
     if placed.start_min < arrival_after(previous, candidate, day) + buffer_before(candidate):
         return False
     if candidate.kind == "fixed":
@@ -188,7 +194,7 @@ def timeline_still_fits(timeline, day):
         if not still_fits_at_its_time(placed, previous, day):
             return False
         previous = placed
-    return previous is None or previous.end_min <= day.window.end_min
+    return previous is None or reaches_next(previous.candidate, previous.end_min, None, day)
 
 
 def stop_id(placed):

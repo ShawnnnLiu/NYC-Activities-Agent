@@ -4,11 +4,12 @@ import re
 from planner.budget import (
     NotAnAmount,
     budget_terms,
+    caps_for,
     set_aside_exceeds_limit,
     usd_to_cents,
 )
 from planner.config import MAX_BUDGET_USD_WITHOUT_CONFIRMING, MAX_DATES, MIN_WINDOW_MIN
-from planner.models import Constraints, StartPlace, TimeWindow
+from planner.models import NAMED_STOP_MAX_LENGTH, Constraints, StartPlace, TimeWindow
 from planner.orchestrator.formatting import (
     category_list,
     clock_label,
@@ -19,6 +20,7 @@ from planner.orchestrator.formatting import (
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
 YEAR_IN_TEXT = re.compile(r"\b(?:19|20)\d{2}\b")
+ISO_DATE_IN_TEXT = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 NOT_A_PLACE_CHARACTER = re.compile(r"[^a-z0-9'\- ]+")
 PARENTHESES = re.compile(r"\(([^)]*)\)")
 LEADING_ARTICLE = "the "
@@ -38,6 +40,12 @@ NEGATIVE_AMOUNT = re.compile(
     + r"|\$\s*-\s*" + AMOUNT
     + r"|\bminus\s+\$?\s*" + AMOUNT
     + r"|(?<![\w$.])-\s*" + AMOUNT + r"\s*(?:dollars|bucks|usd)\b",
+    re.IGNORECASE,
+)
+SHARED_BUDGET = re.compile(r"\bshared\s+(?:budget|cap|limit)\b|\bshare\s+\$", re.IGNORECASE)
+STRICT_BUDGET = re.compile(
+    r"(?<!no )(?<!not a )\b(?:absolute|hard|strict)\s+(?:(?:total|all[- ]in|spending|trip)\s+)*(?:cap|limit|budget|\$)"
+    r"|\bconfirmed free\b",
     re.IGNORECASE,
 )
 
@@ -76,8 +84,10 @@ def nearest_same_day(parsed, today):
 
 def stated_date(mention, today):
     """The date the model read, moved to the nearest year when it came back a year off."""
+    explicit = ISO_DATE_IN_TEXT.search(mention.phrase)
+    text = explicit.group() if explicit else mention.iso
     try:
-        parsed = datetime.date.fromisoformat(mention.iso)
+        parsed = datetime.date.fromisoformat(text)
     except ValueError:
         return None
     if parsed < today and not names_a_year(mention.phrase):
@@ -102,6 +112,9 @@ def nearest_weekday(plan_date, weekday_name, today):
 def day_number(phrase):
     """The day of the month in the user's words for a date, such as 12 in "Sunday Dec 12" or "12/12", or None."""
     lowered = phrase.lower()
+    explicit = ISO_DATE_IN_TEXT.search(lowered)
+    if explicit is not None:
+        return int(explicit.group()[-2:])
     slash = SLASH_DATE.search(lowered)
     if slash is not None:
         return int(slash.group(1))
@@ -117,6 +130,8 @@ def weekday_conflict(mention, today):
     The day number comes from the user's words, since the model sometimes moves the date to match the weekday. A
     bare weekday such as "Saturday" has no day number, so it still means the next Saturday."""
     if mention.weekday is None:
+        return None
+    if ISO_DATE_IN_TEXT.search(mention.phrase) and not names_weekday(mention.phrase, mention.weekday):
         return None
     number = day_number(mention.phrase)
     parsed = stated_date(mention, today)
@@ -136,9 +151,13 @@ def weekday_conflict(mention, today):
     )
 
 
+def names_weekday(phrase, weekday):
+    return re.search(r"\b" + weekday[:3] + r"(?:" + weekday[3:] + r")?\b", phrase, re.IGNORECASE) is not None
+
+
 def mention_date(mention, today):
     parsed = stated_date(mention, today)
-    if mention.weekday is None:
+    if mention.weekday is None or ISO_DATE_IN_TEXT.search(mention.phrase):
         return parsed
     if parsed is not None and WEEKDAYS[parsed.weekday()] == mention.weekday:
         return parsed
@@ -301,6 +320,15 @@ def with_stated_sign(patch, message):
     return patch
 
 
+def with_explicit_budget_words(patch, message):
+    updates = {}
+    if patch.budget_usd is not None and patch.budget_per_person is None and SHARED_BUDGET.search(message):
+        updates["budget_per_person"] = False
+    if STRICT_BUDGET.search(message):
+        updates["strict_budget"] = True
+    return patch.model_copy(update=updates) if updates else patch
+
+
 def dollars(value, label, notes):
     """Cents from a dollar amount the model read, or None with a note when it is not a usable amount."""
     try:
@@ -376,6 +404,8 @@ def resolve_budget(patch, constraints):
             updates["reserve_cents"] = cents
     if patch.max_walk_min is not None:
         updates["max_walk_min"] = min(60, max(5, patch.max_walk_min))
+    if patch.strict_budget is not None:
+        updates["strict_budget"] = patch.strict_budget
     return updates, notes
 
 
@@ -384,7 +414,7 @@ def normalized_names(names):
     cleaned = []
     seen = set()
     for name in names:
-        text = " ".join(name.split())[:40]
+        text = " ".join(name.split())[:NAMED_STOP_MAX_LENGTH]
         if text and text.lower() not in seen:
             cleaned.append(text)
             seen.add(text.lower())
@@ -673,6 +703,19 @@ def dates_to_plan(previous_constraints, constraints, plan, change):
     for plan_date in constraints.dates:
         if plan_date in requested or holds_category(plan, plan_date, newly_avoided):
             chosen.append(plan_date)
+    if (
+        previous_constraints.party_size != constraints.party_size
+        or previous_constraints.eligibility != constraints.eligibility
+        or previous_constraints.strict_budget != constraints.strict_budget
+        or (previous_constraints.budget_cents != 0 and constraints.budget_cents == 0)
+    ):
+        return list(constraints.dates)
+    trip_cap, day_cap = caps_for(constraints, len(constraints.dates))
+    kept = [day.subtotal_cents for day in plan.days if day.date in constraints.dates and day.date not in chosen]
+    if (trip_cap is not None and sum(kept) > trip_cap) or (
+        day_cap is not None and any(cost > day_cap for cost in kept)
+    ):
+        return list(constraints.dates)
     return chosen
 
 

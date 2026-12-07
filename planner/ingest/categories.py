@@ -47,6 +47,9 @@ NYC_PERMITTED_EVENTS_CATEGORIES = {
     "Open Street Partner Event": "festival",
     "Parade": "festival",
     "Block Party": "festival",
+    "Concert": "music",
+    "Open Culture": "art",
+    "Public Program/Exhibitions": "tour_talk",
 }
 
 WIKIVOYAGE_CATEGORIES = {
@@ -95,6 +98,8 @@ def source_labels(record):
 
 
 def map_category(record):
+    if record.source in {"dumbo_events", "curated_events", "petes_events"}:
+        return record.category_hint
     table = CATEGORIES_BY_SOURCE[record.source]
     for label in source_labels(record):
         category = table.get(label)

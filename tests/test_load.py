@@ -195,14 +195,14 @@ def test_load_store_upserts_by_source_id_and_deletes_what_left_staging(tmp_path)
     write_staging(staging_dir / "nyc_parks", "nyc_parks", [make_record("1", title="Winter Tree ID (renamed)")])
     third = load.load_store(connection, staging_dir, config.CURATED_DIR)
     assert (third[0]["inserted"], third[0]["updated"], third[0]["deleted"]) == (0, 1, 1)
-    remaining = connection.execute("SELECT id, title FROM events").fetchall()
+    remaining = connection.execute("SELECT id, title FROM events WHERE source = 'nyc_parks'").fetchall()
     assert len(remaining) == 1
     assert remaining[0]["id"] == first_ids["1"]
     assert remaining[0]["title"] == "Winter Tree ID (renamed)"
 
     runs = connection.execute("SELECT COUNT(*) AS count FROM ingest_runs").fetchone()
-    # Three loads of three sources each: nyc_parks, wikivoyage, and the curated venues.
-    assert runs["count"] == 9
+    # Each load records the parks, Wikivoyage, curated venues, and curated events.
+    assert runs["count"] == 12
     neighborhoods = connection.execute("SELECT COUNT(*) AS count FROM neighborhoods").fetchone()
     assert neighborhoods["count"] == 33
     connection.close()
