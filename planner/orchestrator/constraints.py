@@ -42,6 +42,7 @@ NEGATIVE_AMOUNT = re.compile(
     + r"|(?<![\w$.])-\s*" + AMOUNT + r"\s*(?:dollars|bucks|usd)\b",
     re.IGNORECASE,
 )
+STATED_AMOUNT = re.compile(r"\$\s*" + AMOUNT + r"|(?<![\w$.])" + AMOUNT + r"\s*(?:dollars|bucks|usd)\b", re.IGNORECASE)
 SHARED_BUDGET = re.compile(r"\bshared\s+(?:budget|cap|limit)\b|\bshare\s+\$", re.IGNORECASE)
 STRICT_BUDGET = re.compile(
     r"(?<!no )(?<!not a )\b(?:absolute|hard|strict)\s+(?:(?:total|all[- ]in|spending|trip)\s+)*(?:cap|limit|budget|\$)"
@@ -318,6 +319,38 @@ def with_stated_sign(patch, message):
             if group is not None and float(group.replace(",", "")) == patch.budget_usd:
                 return patch.model_copy(update={"budget_usd": -patch.budget_usd})
     return patch
+
+
+def stated_cents(message):
+    """Every dollar amount the user typed, in cents."""
+    amounts = set()
+    for match in STATED_AMOUNT.finditer(message):
+        for group in match.groups():
+            if group is not None:
+                amounts.add(round(float(group.replace(",", "")) * 100))
+    return amounts
+
+
+def with_stated_per_person_amount(patch, message, constraints):
+    """The per-person amount the user typed, as in "$120 each" for two people, which the model sometimes multiplies by
+    the party and still reads as per person, so the plan would get the money twice. An amount the user wrote is kept,
+    and so is the known budget plus an amount the user wrote, as in "$40 more each"."""
+    if patch.budget_usd is None or patch.budget_usd <= 0 or patch.budget_per_person is not True:
+        return patch
+    party_size = constraints.party_size
+    if patch.party_size is not None:
+        party_size = patch.party_size
+    if party_size < 2:
+        return patch
+    amounts = stated_cents(message)
+    read_cents = round(patch.budget_usd * 100)
+    if read_cents in amounts:
+        return patch
+    if constraints.budget_cents is not None and read_cents - constraints.budget_cents in amounts:
+        return patch
+    if read_cents % party_size != 0 or read_cents // party_size not in amounts:
+        return patch
+    return patch.model_copy(update={"budget_usd": read_cents // party_size / 100})
 
 
 def with_explicit_budget_words(patch, message):
