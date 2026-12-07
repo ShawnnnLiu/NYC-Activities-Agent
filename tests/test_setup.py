@@ -152,6 +152,17 @@ def test_a_missing_model_falls_back_to_the_other_tier_and_keeps_its_code():
     assert models.models_tried == [config.MODEL_MAIN, config.MODEL_LITE]
 
 
+def test_known_quota_windows_skip_immediate_retries_and_rest_both_models():
+    error = api_error(429, "RESOURCE_EXHAUSTED", "Quota exhausted.", "GenerateRequestsPerDayPerProjectPerModel")
+    models = RejectingModels(error)
+    client = llm.GeminiClient(client=FakeSdk(models), clock=lambda: 1000.0)
+    for _ in range(2):
+        with pytest.raises(llm.ModelCallFailed) as raised:
+            client.generate("hi", diagnostics.Ping, "main")
+        assert raised.value.code == llm.QUOTA
+    assert models.models_tried == [config.MODEL_MAIN, config.MODEL_LITE]
+
+
 class OverloadedMain:
     def __init__(self):
         self.models_tried = []
