@@ -216,6 +216,7 @@ def fill_constraints(state, runtime: Runtime):
     if missing:
         return {
             "constraints": constraints,
+            "extracted_patch": patch,
             "missing": missing,
             "notes": notes,
             "outcome": "clarify",
@@ -234,7 +235,7 @@ def fill_constraints(state, runtime: Runtime):
         services.log.add("fill_constraints", "code", "ok", "Refreshing the listings and prices for " + date_labels(refreshed), detail)
     if not replanned_dates:
         services.log.add("fill_constraints", "code", "skipped", "Kept the current plan because nothing in it changed")
-        return {"constraints": constraints, "missing": [], "notes": notes, "dates_to_plan": []}
+        return {"constraints": constraints, "extracted_patch": patch, "missing": [], "notes": notes, "dates_to_plan": []}
     notes.extend(holiday_notes(replanned_dates))
     instruction = None
     if patch.change is not None:
@@ -242,6 +243,7 @@ def fill_constraints(state, runtime: Runtime):
     swapped_in = change_places(patch, constraints)
     return {
         "constraints": constraints,
+        "extracted_patch": patch,
         "missing": [],
         "notes": notes,
         "dates_to_plan": replanned_dates,

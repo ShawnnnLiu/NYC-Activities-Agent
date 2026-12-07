@@ -1,11 +1,11 @@
 # NYC Activities Planner frontend
 
-The guest workspace uses React, TypeScript, Vite, Tailwind CSS, and locally customized shadcn/ui components built on Radix. React reads authoritative plans and trip context from FastAPI. The browser stores the active guest session ID so it can restore the conversation from SQLite.
+The workspace uses React, TypeScript, Vite, Tailwind CSS, and locally customized shadcn/ui components built on Radix. React reads authoritative plans, trip context, and saved profiles from FastAPI. The browser stores the active session ID so it can restore the conversation and its profile association from SQLite.
 
 | Path | Purpose |
 | --- | --- |
 | `workspace/src/App.tsx` | Workspace state, session restoration, message submission, and swap requests |
-| `workspace/src/components/` | Trip setup, chat, Trip context, execution records, budget, itinerary, pricing, and alternatives |
+| `workspace/src/components/` | Trip setup, chat, Trip context, profiles and Saved memory, execution records, budget, itinerary, pricing, and alternatives |
 | `workspace/src/components/ui/` | Shared buttons, inputs, checkboxes, and tabs |
 | `workspace/src/lib/` | Typed API client, initial message composition, formatting, and swap consistency checks |
 | `workspace/src/styles.css` | Tailwind entry point, design tokens, responsive layout, and motion |
@@ -13,6 +13,8 @@ The guest workspace uses React, TypeScript, Vite, Tailwind CSS, and locally cust
 | `legacy/` | Original static frontend |
 | `vite.config.ts` | Development proxy and production build configuration |
 | `dist/` | Generated production build, ignored by Git |
+
+Trip setup defaults to Guest. Choose or create a shared planner profile before starting a trip to reuse saved information. Saved eligibility is included automatically. The trip checkboxes add eligibility, and a saved starting point applies unless you provide another one. Use **Saved memory** in Trip Setup or the workspace header to review or edit the profile, and **New itinerary** to switch profiles. Saved edits apply to future trips. **Trip context** shows what the current session uses. Deleting a profile removes its saved memory and keeps existing trips and transcripts.
 
 ## Develop with hot reload
 

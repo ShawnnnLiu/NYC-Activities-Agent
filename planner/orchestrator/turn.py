@@ -5,10 +5,10 @@ from planner import config, embeddings
 from planner.config import HISTORY_TURNS
 from planner.live.lookup import LiveLookup
 from planner.memory.knowledge import load_neighborhoods
-from planner.memory.profiles import ProfileError, remember_from_constraints
+from planner.memory.profiles import ProfileError, remember_profile_facts
 from planner.memory.session import load_session, load_turns, new_id, save_turn
 from planner.orchestrator import templates
-from planner.orchestrator.constraints import load_place_names
+from planner.orchestrator.constraints import claimed_flags, load_place_names, normalized_interests
 from planner.orchestrator.graph import TURN_GRAPH
 from planner.orchestrator.state import EventLog, Services
 from planner.tools.get_travel import Travel
@@ -61,10 +61,12 @@ def default_live(connection, log):
     return LiveLookup(connection, log)
 
 
-def remember_profile(connection, profile_id, constraints, log):
-    """Write what the turn learned to the user's profile. A failure here never fails the turn."""
+def remember_profile(connection, profile_id, patch, constraints, log):
+    """Write facts supplied on this turn, including an explicit restatement of a seeded fact."""
+    flags = claimed_flags(patch.eligibility or [])
+    interests = [interest for interest in normalized_interests(patch.interests or []) if interest in constraints.interests]
     try:
-        changed = remember_from_constraints(connection, profile_id, constraints)
+        changed = remember_profile_facts(connection, profile_id, flags, interests, patch.age_band)
     except ProfileError as error:
         log.add("memory", "memory", "failed", "Profile not updated: " + str(error))
         return
@@ -107,8 +109,9 @@ def run_turn(connection, session_id, message, llm, embed_queries=embeddings.embe
         "events": log.events,
         "state_changed": final_state["outcome"] in STATE_CHANGING_OUTCOMES,
     }
-    if result["state_changed"] and session["profile_id"] is not None:
-        remember_profile(connection, session["profile_id"], result["constraints"], log)
+    patch = final_state.get("extracted_patch")
+    if result["state_changed"] and session["profile_id"] is not None and patch is not None:
+        remember_profile(connection, session["profile_id"], patch, result["constraints"], log)
     save_turn(connection, session_id, result)
     if not result["state_changed"]:
         result["constraints"] = session["constraints"]

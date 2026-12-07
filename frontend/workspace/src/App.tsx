@@ -1,11 +1,12 @@
 import { MapPin, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Assistant } from "./components/Assistant";
 import { BudgetWindow, ItineraryWindow } from "./components/PlanningWindows";
+import { SavedMemory } from "./components/Profiles";
 import { TripSetup } from "./components/TripSetup";
 import { Button } from "./components/ui/button";
 import { ApiError, createSession, getSession, postMessage, postSwap, type SessionState, type SwapRequest, type Turn } from "./lib/api";
-import { MAX_MESSAGE_LENGTH, composeInitialMessage, initialPresets, validatePresets } from "./lib/presets";
+import { MAX_MESSAGE_LENGTH, composeInitialMessage, initialPresets, validatePresets, type Presets } from "./lib/presets";
 import { swapBlockReason } from "./lib/swaps";
 
 const SESSION_KEY = "planner.session_id";
@@ -36,6 +37,11 @@ export function App() {
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [restoring, setRestoring] = useState(Boolean(restoreId));
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [linkedProfileId, setLinkedProfileId] = useState<string | null>(null);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileDeleted, setProfileDeleted] = useState(false);
+  const newItineraryButton = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<SessionState | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [presets, setPresets] = useState(initialPresets);
@@ -55,6 +61,7 @@ export function App() {
     getSession(restoreId, controller.signal).then((session) => {
       if (controller.signal.aborted) return;
       setSessionId(session.session_id);
+      setLinkedProfileId(session.profile_id);
       setState(session);
       setTurns(session.turns);
       setError(null);
@@ -73,6 +80,10 @@ export function App() {
     });
     return () => controller.abort();
   }, [restoreId, restoreAttempt]);
+
+  useEffect(() => {
+    if (profileDeleted && !profileBusy) newItineraryButton.current?.focus();
+  }, [profileDeleted, profileBusy]);
 
   function retryRestore() {
     setRestoring(true);
@@ -101,6 +112,7 @@ export function App() {
         const lastTurn = restored?.turns.at(-1);
         if (restored && restored.turns.length > turns.length && previousUser?.role === "user" &&
           previousUser.text === text && lastTurn?.role === "agent") {
+          setLinkedProfileId(restored.profile_id);
           setState(restored);
           setTurns(restored.turns);
           if (lastTurn.outcome === "error") setComposer((draft) => draft || text);
@@ -117,12 +129,13 @@ export function App() {
 
   async function swapActivity(swap: SwapRequest) {
     const displayedPlan = state?.plan;
-    if (!sessionId || !displayedPlan || starting || pending || restoring || swapping) return;
+    if (!sessionId || !displayedPlan || starting || pending || restoring || swapping || profileBusy) return;
     setSwapping(true);
     setSwapFeedback(null);
 
     async function refresh(id: string) {
       const session = await getSession(id);
+      setLinkedProfileId(session.profile_id);
       setState(session);
       setTurns(session.turns);
       return session;
@@ -166,7 +179,7 @@ export function App() {
     }
   }
 
-  async function startPlanning() {
+  async function startPlanning(presets: Presets) {
     if (starting) return;
     const validation = validatePresets(presets);
     if (validation) {
@@ -181,13 +194,16 @@ export function App() {
     setStarting(true);
     setError(null);
     try {
-      const session = await createSession();
+      const session = await createSession(selectedProfileId);
       rememberSession(session.session_id);
       setEnteredFromSetup(true);
       setSessionId(session.session_id);
+      setLinkedProfileId(session.profile_id);
       await send(session.session_id, text);
     } catch (reason) {
-      setError(failureMessage(reason));
+      setError(selectedProfileId && reason instanceof ApiError && [404, 422].includes(reason.status)
+        ? "This profile could not be linked. Choose another saved profile or select Guest."
+        : failureMessage(reason));
     } finally {
       setStarting(false);
     }
@@ -197,6 +213,9 @@ export function App() {
     rememberSession(null);
     setRestoreId(null);
     setSessionId(null);
+    setSelectedProfileId(null);
+    setLinkedProfileId(null);
+    setProfileDeleted(false);
     setEnteredFromSetup(false);
     setState(null);
     setTurns([]);
@@ -210,36 +229,50 @@ export function App() {
   const plan = state?.plan ?? null;
   const workspaceMode = !started ? "setup" : plan ? "planning" : "conversation";
   const swapHold = plan && state ? swapBlockReason(plan, state.constraints, turns) : null;
+  const tripBusy = starting || pending || restoring || swapping;
+  const memoryRevision = [...turns].reverse().find((turn) => turn.events.some((event) =>
+    event.kind === "memory" && event.status === "ok"))?.id;
 
   return (
     <div className="app">
-      <header className="app-bar">
+      <header className={`app-bar${linkedProfileId ? " app-bar--linked" : ""}`}>
         <div className="brand">
           <span className="brand-icon"><MapPin size={22} strokeWidth={2.4} aria-hidden="true" /></span>
           <span>NYC Activities Planner</span>
         </div>
         {started && (
-          <Button size="sm" className="toolbar-action" onClick={newItinerary} disabled={starting || pending || restoring || swapping}>
-            <Plus /> New itinerary
-          </Button>
+          <div className="toolbar-actions">
+            {linkedProfileId && (
+              <SavedMemory key={linkedProfileId} id={linkedProfileId} revision={memoryRevision} tripBusy={tripBusy}
+                onBusy={setProfileBusy} onDelete={() => {
+                  setLinkedProfileId(null);
+                  setProfileDeleted(true);
+                }} />
+            )}
+            <Button ref={newItineraryButton} size="sm" className="toolbar-action" onClick={newItinerary} disabled={tripBusy || profileBusy}>
+              <Plus /> New itinerary
+            </Button>
+          </div>
         )}
       </header>
+      <div className="sr-only" role="status">{profileDeleted && "Profile deleted. This trip and its transcript were kept."}</div>
       <main className={`workspace workspace--${workspaceMode}${enteredFromSetup ? " workspace--from-setup" : ""}`}>
-        <Assistant started={started} starting={starting} pending={starting || pending} restoring={restoring} swapping={swapping} turns={turns} trip={state}
+        <Assistant started={started} starting={starting} pending={starting || pending} restoring={restoring} swapping={swapping || profileBusy} turns={turns} trip={state}
           description={description} composer={composer} setDescription={setDescription} setComposer={setComposer}
           error={started ? error : null} onRestore={restoreId && error ? retryRestore : undefined}
           onSend={() => {
-            if (sessionId && composer.trim() && !pending && !starting && !swapping) void send(sessionId, composer.trim());
+            if (sessionId && composer.trim() && !tripBusy && !profileBusy) void send(sessionId, composer.trim());
           }} />
         {plan && (
           <div className="plan-stack">
             <BudgetWindow plan={plan} />
             <ItineraryWindow plan={plan} constraints={state?.constraints ?? null} preferences={state?.preferences ?? []}
-              swapDisabled={starting || pending || restoring || swapping || Boolean(swapHold)} swapHold={swapHold}
+              swapDisabled={tripBusy || profileBusy || Boolean(swapHold)} swapHold={swapHold}
               swapping={swapping} feedback={swapFeedback} onSwap={swapActivity} />
           </div>
         )}
-        {!started && <TripSetup presets={presets} onChange={setPresets} onStart={() => void startPlanning()} busy={starting} error={error} />}
+        {!started && <TripSetup presets={presets} onChange={setPresets} onStart={(values) => void startPlanning(values)} busy={starting} error={error}
+          profileId={selectedProfileId} onProfileSelect={(id) => { setSelectedProfileId(id); setError(null); }} />}
       </main>
     </div>
   );

@@ -7,13 +7,13 @@ It is the final project for COMS 4995-15, Introduction to Designing LLM Agents.
 `planner/ingest` downloads the sources, embeds them, and loads them into the SQLite store, together with 7 curated venues whose prices and hours were checked on their own pages.
 `planner/orchestrator` runs one turn as a LangGraph graph: input check, a rewrite of short follow-ups into self-contained requests, constraint extraction, and for each date live lookup, retrieval, pricing, selection, and a search over feasible day plans, then a step that splits the budget across the dates, followed by the reply.
 While planning, the agent fetches current NYC Parks and permitted-event listings and confirms curated venue prices on the venues' own pages, as described in [docs/06](docs/06-data-pipeline.md#8a-live-lookup-built-on-2026-11-26). The itinerary shows pricing sources and freshness when available.
-The React front end shows guest chat beside a day-by-day itinerary and a budget panel. It includes optional initial trip presets, a read-only Trip context, and execution records after each reply. Available alternatives switch without a model call.
+The React front end shows chat beside a day-by-day itinerary and a budget panel. It includes optional initial trip presets, a read-only Trip context, and execution records after each reply. Available alternatives switch without a model call. Start as a guest or use a saved profile to carry discount eligibility, age band, and interests into future trips.
 [data/README.md](data/README.md) describes the data and how thin it still is: only 13 events say they are free and 7 venues have sourced prices, so most event prices are unknown.
 
 The expanded catalog covers cafés, bookstores, and the carousel across Manhattan, DUMBO, and Williamsburg. The planner uses published weekly hours and recorded date exceptions. Each stop with a published address has a map link in its pricing details.
 For starts in DUMBO and Williamsburg, the planner checks the [DUMBO Improvement District calendar](https://dumbo.nyc/events/) or [Pete's Candy Store's showtimes](https://www.petescandystore.com/calendar) for the requested date. The dated catalog also includes organizer listings for the Whitney, Domino Park, and St. Ann's Warehouse. Check the event link for ticket availability.
 
-Not built yet: `check_plan` as a separate tool, profiles, the model-based repair attempt, the streamed step log, and accessibility needs such as step-free routes.
+Not built yet: `check_plan` as a separate tool, the model-based repair attempt, the streamed step log, and accessibility needs such as step-free routes.
 Until the travel table exists, every leg is an estimate from the distance between neighborhood centroids.
 
 ## How the budget works
