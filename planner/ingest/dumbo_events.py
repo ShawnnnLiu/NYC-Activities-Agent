@@ -44,8 +44,13 @@ def extract(payload, fetched_at, day):
         if not (isinstance(source_url, str) and urlsplit(source_url).scheme == "https"
                 and urlsplit(source_url).hostname in {"dumbo.nyc", "www.dumbo.nyc"}):
             continue
-        if not venue.get("venue") or clean_text(venue.get("city")).casefold() != "brooklyn":
+        venue_name = clean_text(venue.get("venue"))
+        city = clean_text(venue.get("city")).casefold()
+        postal_code = clean_text(venue.get("zip"))
+        if not venue_name or city not in {"brooklyn", "brooklyn, ny"} or postal_code != "11201":
             continue
+        street = clean_text(venue.get("address"))
+        venue_location = ", ".join(dict.fromkeys(part for part in (venue_name, street, "Brooklyn, NY 11201") if part))
         try:
             start = datetime.datetime.fromisoformat(event["start_date"])
             end = datetime.datetime.fromisoformat(event["end_date"])
@@ -63,7 +68,7 @@ def extract(payload, fetched_at, day):
         records.append(StagedRecord(
             record_id=SOURCE + ":" + source_id, source=SOURCE, source_id=source_id, kind="event",
             title=title, description="", category_hint=category(event), tags=[],
-            location_text=clean_text(venue.get("address")) or clean_text(venue.get("venue")),
+            location_text=venue_location,
             lat=None, lon=None, borough="brooklyn", area_hint="DUMBO",
             start=start.isoformat(timespec="minutes"), end=end.isoformat(timespec="minutes"),
             url=source_url, source_url=source_url, fetched_at=fetched_at, details=details,

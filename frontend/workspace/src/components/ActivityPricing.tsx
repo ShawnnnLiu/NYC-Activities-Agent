@@ -48,7 +48,8 @@ export function ActivityPricing({ option }: { option: SlotOption }) {
   const map = option.address ? new URL("https://www.google.com/maps/search/") : null;
   if (map && option.address) {
     map.searchParams.set("api", "1");
-    map.searchParams.set("query", `${title}, ${option.address}, New York City`);
+    const location = option.candidate_id.startsWith("evt:") ? option.address : `${title}, ${option.address}`;
+    map.searchParams.set("query", `${location}, New York City`);
   }
   const sameSource = Boolean(activityUrl && priceUrl && activityUrl.href === priceUrl.href);
   const isParks = Boolean(parksSource(option));

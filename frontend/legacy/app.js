@@ -520,7 +520,8 @@ function slotElement(day, slot) {
     source.appendChild(document.createTextNode(" · " + chosen.address + " · "));
     const map = new URL("https://www.google.com/maps/search/");
     map.searchParams.set("api", "1");
-    map.searchParams.set("query", chosen.title + ", " + chosen.address + ", New York City");
+    const location = chosen.candidate_id.startsWith("evt:") ? chosen.address : chosen.title + ", " + chosen.address;
+    map.searchParams.set("query", location + ", New York City");
     const mapLink = sourceLink(map.href);
     mapLink.textContent = "Open map";
     source.appendChild(mapLink);

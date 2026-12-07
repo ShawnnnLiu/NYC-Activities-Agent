@@ -41,15 +41,17 @@ def test_dumbo_calendar_only_imports_dated_local_published_events():
     base = {
         "id": 20, "title": "Holiday Flea Market", "status": "publish",
         "start_date": "2026-12-12 10:00:00", "end_date": "2026-12-12 17:00:00", "cost": "Free",
-        "venue": {"venue": "DUMBO Archway", "address": "80 Pearl Street", "city": "Brooklyn"},
+        "venue": {"venue": "DUMBO Archway", "address": "80 Pearl Street", "city": "Brooklyn, NY", "zip": "11201"},
         "url": "https://dumbo.nyc/event/market/",
     }
     payload = {"events": [base, {**base, "id": 21, "cost": "$40"},
                           {**base, "id": 22, "status": "draft"},
-                          {**base, "id": 23, "url": "https://example.org/"}]}
+                          {**base, "id": 23, "url": "https://example.org/"},
+                          {**base, "id": 24, "venue": {**base["venue"], "zip": "11215"}}]}
     free, paid = dumbo_events.extract(payload, "2026-12-06T10:00:00-05:00", day)
     assert free.category_hint == "market_food"
     assert free.details["free"]
+    assert free.location_text == "DUMBO Archway, 80 Pearl Street, Brooklyn, NY 11201"
     assert not paid.details["free"]
     assert "$40" in paid.details["price_note"]
 
