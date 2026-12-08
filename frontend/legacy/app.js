@@ -216,7 +216,7 @@ function scrollChatToEnd() {
 
 function stepsElement(events) {
   const details = element("details", "steps");
-  details.appendChild(element("summary", null, events.length + " steps"));
+  details.appendChild(element("summary", null, events.length + (events.length === 1 ? " step" : " steps")));
   const list = element("ol");
   for (const event of events) {
     const item = element("li", "status-" + event.status, event.label);

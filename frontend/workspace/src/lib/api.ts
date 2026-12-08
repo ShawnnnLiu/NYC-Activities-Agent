@@ -150,7 +150,7 @@ export interface Plan {
   days: Day[];
 }
 
-export type Outcome = "valid_plan" | "partial_plan" | "clarify" | "answer" | "refusal" | "crisis" | "error";
+export type Outcome = "valid_plan" | "partial_plan" | "clarify" | "answer" | "refusal" | "emergency" | "crisis" | "error";
 
 export interface StepEvent {
   seq: number;

@@ -400,7 +400,7 @@ button:not(:disabled) { cursor: pointer; }
 .turn-role { margin-bottom: 4px; color: var(--muted-ink); font-size: .8125rem; font-weight: 500; }
 .turn--user .turn-role { color: var(--ivory); }
 .turn-text { white-space: pre-wrap; line-height: 1.56; font-size: .96875rem; font-weight: 400; }
-.crisis-help { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
+.support-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
 
 .turn-request summary, .turn-steps summary { cursor: pointer; }
 .turn-request summary { display: block; }

@@ -142,7 +142,7 @@ class SearchEventsResult(Contract):
 Pace = Literal["relaxed", "normal", "packed"]
 Weekday = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DayStatus = Literal["valid", "partial", "empty"]
-Outcome = Literal["valid_plan", "partial_plan", "clarify", "answer", "refusal", "error"]
+Outcome = Literal["valid_plan", "partial_plan", "clarify", "answer", "refusal", "emergency", "crisis", "error"]
 
 
 class StartPlace(Contract):
@@ -186,7 +186,7 @@ class Constraints(Contract):
 
 class GuardResult(Contract):
     reason: str
-    safety: Literal["ok", "self_harm", "injection", "unsafe"]
+    safety: Literal["ok", "emergency", "self_harm", "injection", "unsafe"]
     route: Literal["plan", "question", "greeting", "booking", "other_place", "out_of_scope"]
 
 
