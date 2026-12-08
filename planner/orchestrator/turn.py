@@ -8,7 +8,11 @@ from planner.memory.knowledge import load_neighborhoods
 from planner.memory.profiles import ProfileError, remember_profile_facts
 from planner.memory.session import load_session, load_turns, new_id, save_turn
 from planner.orchestrator import templates
-from planner.orchestrator.constraints import claimed_flags, load_place_names, normalized_interests
+from planner.orchestrator.constraints import (
+    claimed_flags,
+    load_place_names,
+    normalized_interests,
+)
 from planner.orchestrator.graph import TURN_GRAPH
 from planner.orchestrator.state import EventLog, Services
 from planner.tools.get_travel import Travel

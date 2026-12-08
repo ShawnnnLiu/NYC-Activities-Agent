@@ -13,7 +13,13 @@ import re
 from urllib.parse import urlsplit
 
 from planner import config
-from planner.ingest import dumbo_events, load, nyc_parks, nyc_permitted_events, petes_events
+from planner.ingest import (
+    dumbo_events,
+    load,
+    nyc_parks,
+    nyc_permitted_events,
+    petes_events,
+)
 from planner.live.fetcher import FetchFailed, FetchRefused, SafeFetcher
 from planner.tools.price_items import venue_price_evidence
 
@@ -212,9 +218,9 @@ class LiveLookup:
         now = config.now()
         if recently_failed(latest, now):
             return
-        if latest is not None and latest["status"] == "ok" and not refresh:
-            if now - parse_time(latest["finished_at"]) < datetime.timedelta(hours=LISTINGS_FRESH_HOURS[source]):
-                return
+        fresh_for = datetime.timedelta(hours=LISTINGS_FRESH_HOURS[source])
+        if latest is not None and latest["status"] == "ok" and not refresh and now - parse_time(latest["finished_at"]) < fresh_for:
+            return
         url = SOURCE_URLS[source]
         label = SOURCE_LABELS[source]
         started = now.isoformat(timespec="seconds")

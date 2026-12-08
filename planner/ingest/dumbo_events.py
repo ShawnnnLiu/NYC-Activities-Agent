@@ -28,7 +28,7 @@ def category(event):
 
 def extract(payload, fetched_at, day):
     if not isinstance(payload, dict) or not isinstance(payload.get("events"), list):
-        raise ValueError("DUMBO calendar did not return an event list")
+        raise TypeError("DUMBO calendar did not return an event list")
     if payload.get("total_pages", 1) > 1:
         raise ValueError("DUMBO calendar exceeded the per-date page limit")
     records = []

@@ -2,7 +2,6 @@
 
 from datetime import date, timedelta
 
-
 ROUTES = [
     ("Times Square", "art and local history", 35, "10:00", "16:00"),
     ("Chelsea", "galleries and architecture", 24, "11:00", "17:00"),
@@ -60,9 +59,9 @@ def complex_cases():
             "action": "plan", "kind": "per_person_per_day", "party": party, "interest": interest,
             "dates": [first, second], "window": ["10:00", "17:00"],
             "limit": day_amount * party * 2 * 100, "day_limit": day_amount * party * 100,
-            "turns": [f"Plan two days, {first} and {second}, 10:00–17:00 each day from {place} for {party} people. "
-                      f"${day_amount} per person per day for tickets, transit and a $7 lunch allowance per person each day. "
-                      f"Keep $5 unspent for the whole trip. We like {interest}."],
+            "turns": [(f"Plan two days, {first} and {second}, 10:00–17:00 each day from {place} for {party} people. "
+                       f"${day_amount} per person per day for tickets, transit and a $7 lunch allowance per person each day. "
+                       f"Keep $5 unspent for the whole trip. We like {interest}.")],
             "meal": 700 * party * 2, "reserve": 500,
         }
     for index, (place, interest, _, _, _) in enumerate(ROUTES[10:]):
