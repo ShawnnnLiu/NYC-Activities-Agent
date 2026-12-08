@@ -8,6 +8,7 @@ from planner.orchestrator.nodes.fill_constraints import (
 )
 from planner.orchestrator.nodes.input_check import (
     crisis_support,
+    emergency_support,
     greet,
     input_check,
     refuse,
@@ -31,6 +32,7 @@ def build_graph():
     graph = StateGraph(TurnState, context_schema=Services)
     graph.add_node("input_check", input_check)
     graph.add_node("refuse", refuse)
+    graph.add_node("emergency_support", emergency_support)
     graph.add_node("crisis_support", crisis_support)
     graph.add_node("greet", greet)
     graph.add_node("rewrite_request", rewrite_request)
@@ -46,6 +48,7 @@ def build_graph():
     graph.add_conditional_edges("input_check", route, {
         "done": END,
         "refuse": "refuse",
+        "emergency_support": "emergency_support",
         "crisis_support": "crisis_support",
         "greet": "greet",
         "rewrite_request": "rewrite_request",
@@ -55,6 +58,7 @@ def build_graph():
         "fill_constraints": "fill_constraints",
     })
     graph.add_edge("refuse", END)
+    graph.add_edge("emergency_support", END)
     graph.add_edge("crisis_support", END)
     graph.add_edge("greet", END)
     graph.add_edge("answer_question", END)

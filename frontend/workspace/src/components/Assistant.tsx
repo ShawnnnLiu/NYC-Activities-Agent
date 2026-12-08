@@ -32,9 +32,19 @@ function Introduction({ onIdea, disabled }: { onIdea: (text: string) => void; di
   );
 }
 
+function EmergencyHelp() {
+  return (
+    <div className="support-actions" aria-label="Emergency help">
+      <Button asChild size="sm">
+        <a href="tel:911"><Phone aria-hidden="true" /> Call 911</a>
+      </Button>
+    </div>
+  );
+}
+
 function CrisisHelp() {
   return (
-    <div className="crisis-help" aria-label="Crisis support">
+    <div className="support-actions" aria-label="Crisis support">
       <Button asChild variant="outline" size="sm" className="support-link">
         <a href="tel:988"><Phone aria-hidden="true" /> Call 988</a>
       </Button>
@@ -70,6 +80,7 @@ function TranscriptTurn({ turn, firstRequest }: { turn: Turn; firstRequest: bool
         "Tap any choice in the panel to switch it.",
         "When available, activity alternatives are listed under each stop in the itinerary.",
       ) : turn.text}</div>}
+      {agent && turn.outcome === "emergency" && <EmergencyHelp />}
       {agent && turn.outcome === "crisis" && <CrisisHelp />}
       {agent && turn.events.length > 0 && <ExecutionDetails events={turn.events} />}
     </article>

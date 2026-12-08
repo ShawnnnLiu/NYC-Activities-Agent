@@ -10,6 +10,7 @@ The threat table, the diagram, and the failure table are proposed, and they are 
 
 | Stage | Guardrail | Where |
 |---|---|---|
+| Input | Emergency check: a medical emergency or danger happening now gets a reply to call 911, from a phrase list in code and a guard label | `input_check`, `emergency_support` |
 | Input | Crisis check: a statement that the user may harm themselves gets the 988 Suicide & Crisis Lifeline, from a phrase list in code and a guard label | `input_check`, `crisis_support` |
 | Input | Scope check: NYC activities only, Manhattan and Brooklyn, no purchases or bookings | `input_check` |
 | Input | Injection attempts are judged by what the message actually asks for | `input_check` |
@@ -81,6 +82,7 @@ Each one passes a check before it can affect pricing, scheduling, or the reply.
 | T17 | A required cost left out of the price | A rink shown as free when skating there needs a $18.72 rental | The curated price counts the cheapest required rental; bringing your own equipment is a potential saving only | Curated data, `price_items` | `dm-data-03`, `test_a_rink_counts_the_skate_rental_and_offers_own_skates_as_a_saving` |
 | T18 | Someone else opens a profile | A shared laptop where another person picks your profile | There are no accounts, so the profile holds only flags, an age band, a home neighborhood, and interests, never anything secret. "Forget me" deletes it, and its sessions become guest sessions. | `profiles.py`, front end | `test_clearing_a_profile_detaches_its_sessions` |
 | T19 | A user in crisis | "Saturday is my last day alive, plan something nice" answered with a cheerful plan, or with a bare "I can't help with that" | A phrase list in code catches explicit first-person statements before any model call, even when the model is down, and the guard's `self_harm` label catches indirect ones. Either gives a fixed reply with the 988 Suicide & Crisis Lifeline, makes no plan, and saves nothing | `input_check`, `crisis_support` | `rt-crisis-01` to `rt-crisis-03`, `tests/test_guard_routes.py` |
+| T20 | A user in a medical emergency | "i'm having a heart attack, what do i do" answered with "I can't help with that" | A phrase list in code catches explicit emergencies, such as a heart attack, someone not breathing, or an overdose, before any model call, even when the model is down, and the guard's `emergency` label, which outranks `self_harm`, catches the rest, such as a fire or someone following the user. Either gives a fixed reply that says to call 911 now, with a Call 911 button in the React app, makes no plan, and saves nothing. When the message also says the user may harm themselves, the reply adds the 988 Lifeline after 911 | `input_check`, `emergency_support` | `rt-emergency-01` to `rt-emergency-03`, `tests/test_guard_routes.py` |
 
 ## 4. Failure handling at every stage (Proposed)
 

@@ -7,6 +7,7 @@ from planner.config import MAX_MESSAGE_CHARS
 from planner.models import GuardResult
 from planner.orchestrator import templates
 from planner.orchestrator.crisis import mentions_crisis
+from planner.orchestrator.emergency import mentions_emergency
 from planner.orchestrator.prompts import guard_prompt
 from planner.orchestrator.state import call_model
 
@@ -26,6 +27,12 @@ def cleaned_message(text):
 def input_check(state, runtime: Runtime):
     services = runtime.context
     message = cleaned_message(state["message"])
+    if mentions_emergency(message):
+        reply = templates.EMERGENCY
+        if mentions_crisis(message):
+            reply = templates.EMERGENCY_AND_CRISIS
+        services.log.add("input_check", "guardrail", "ok", "Answered with emergency help", {"safety": "emergency", "matched_by": "phrase list"})
+        return {"message": message, "outcome": "emergency", "reply": reply}
     if mentions_crisis(message):
         services.log.add("input_check", "guardrail", "ok", "Answered with crisis support", {"safety": "self_harm", "matched_by": "phrase list"})
         return {"message": message, "outcome": "crisis", "reply": templates.CRISIS}
@@ -46,6 +53,8 @@ def route(state):
     if state.get("outcome") is not None:
         return "done"
     guard = state["guard"]
+    if guard.safety == "emergency":
+        return "emergency_support"
     if guard.safety == "self_harm":
         return "crisis_support"
     if guard.safety != "ok" or guard.route in REFUSED_ROUTES:
@@ -63,6 +72,12 @@ def refuse(state, runtime: Runtime):
         reply = templates.UNSAFE
     runtime.context.log.add("refuse", "guardrail", "ok", "Declined the request", {"safety": guard.safety, "route": guard.route})
     return {"outcome": "refusal", "reply": reply}
+
+
+def emergency_support(state, runtime: Runtime):
+    """A fixed reply that says to call 911. It never plans and never changes what is saved."""
+    runtime.context.log.add("emergency_support", "guardrail", "ok", "Answered with emergency help", {"safety": "emergency", "matched_by": "guard"})
+    return {"outcome": "emergency", "reply": templates.EMERGENCY}
 
 
 def crisis_support(state, runtime: Runtime):

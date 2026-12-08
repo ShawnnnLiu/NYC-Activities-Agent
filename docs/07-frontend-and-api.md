@@ -132,9 +132,11 @@ The rubric asks that a new user can use the agent with no instructions, so the f
 A clarifying question has no chips, and the "what to relax" suggestions are plain text, not clickable prompts.
 An empty day centers the suggestions under its message.
 An error is a chat line asking the user to try again, with no retry button.
+An `emergency` reply is plain text that says to call 911.
 A `crisis` reply is plain text with the 988 number and site in it.
 
 **React workspace:** a pending indicator appears while a turn runs. Trip context is available during clarification, including before the first plan. If clarification is pending or a known inconsistency is detected, the UI labels the displayed itinerary as awaiting revision and pauses swaps. Refreshing the page restores the active guest session and its completed execution records.
+An `emergency` reply shows a filled "Call 911" button under the text.
 A `crisis` reply shows buttons under the text to call 988, text 988, and open the chat at 988lifeline.org.
 
 ## 3. API (Proposed)

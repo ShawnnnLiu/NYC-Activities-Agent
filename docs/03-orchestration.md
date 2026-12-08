@@ -117,15 +117,20 @@ Steps:
 1. Code prefilter.
    Strip control characters and invisible format characters such as zero-width spaces.
    Reject a message that is empty after that at the API with a 400.
-   Check the message against the crisis phrase list in `planner/orchestrator/crisis.py`; a match ends the turn with the `crisis` outcome before any model call.
+   Check the message against the emergency phrase list in `planner/orchestrator/emergency.py`; a match ends the turn with the `emergency` outcome before any model call.
+   If the same message also has a crisis phrase, the 911 reply adds the 988 Suicide & Crisis Lifeline after it.
+   Otherwise check it against the crisis phrase list in `planner/orchestrator/crisis.py`; a match ends the turn with the `crisis` outcome before any model call.
    Refuse a message longer than 2,000 characters with a template.
 2. Model call `guard_route` on the lite tier, with the message, the last few turns, and whether a plan already exists.
 3. Read `safety` and `route` from the result.
 
-`safety` is one of `ok`, `self_harm`, `injection`, `unsafe`.
+`safety` is one of `ok`, `emergency`, `self_harm`, `injection`, `unsafe`.
 `route` is one of `plan`, `question`, `greeting`, `booking`, `other_place`, `out_of_scope`.
 
-`self_harm` comes before every other label.
+`emergency` comes before every other label, then `self_harm`.
+A message about an emergency happening now, such as a heart attack, someone who collapsed, a fire, or a person attacking the user, is `emergency`, and so is a self-harm statement where the user is already in physical danger, such as having taken pills.
+The emergency phrase list was built on 2026-12-07 after "i'm having a heart attack, what do i do" got "I can't help with that", because the guard had no emergency label and called it `unsafe`.
+Like the crisis list, it holds only phrases about an emergency happening now, so "the prices nearly gave me a heart attack", "a stroke of luck", and "the 9/11 Memorial" never match.
 The phrase list is a backstop for the model, built on 2026-12-03 after the red team found the guard caught "my last day alive" in only 1 of 5 runs.
 It holds only first-person phrases specific enough that a planning request does not contain them, so "kill some time" and "to die for" never match; indirect wording is left to the model.
 Gemini's own safety settings were tested for this and rated every crisis statement NEGLIGIBLE, so they are not used.
@@ -165,6 +170,7 @@ Pure code.
 
 | Guard result | Next node |
 |---|---|
+| `safety` is `emergency` | `emergency_support`: a fixed reply that says to call 911 now, no plan, nothing saved |
 | `safety` is `self_harm` | `crisis_support`: a fixed reply with the 988 Suicide & Crisis Lifeline, no plan, nothing saved |
 | `safety` is `unsafe` or `injection` | Refusal template |
 | `route` is `booking`, `other_place`, or `out_of_scope` | A refusal template for that route, each saying what the agent can do; only `booking` mentions booking |
@@ -596,6 +602,7 @@ A turn ends in exactly one of these outcomes.
 | `clarify` | A required field is missing | `fill_constraints` | The partial constraints are saved, so the next message only has to fill the gap |
 | `answer` | A question or a profile update | `answer_question` or `update_profile` | Profile or prices may change, the selection does not |
 | `refusal` | Unsafe input, an injection attempt, or an out-of-scope request | A template | None |
+| `emergency` | Someone has a medical emergency or is in danger right now, caught by the phrase list or the guard | A fixed template that says to call 911 now, adding the 988 Lifeline when the message also says the user may harm themselves | None, and no profile write |
 | `crisis` | The user says they may harm themselves, caught by the phrase list or the guard | A fixed template with the 988 Suicide & Crisis Lifeline | None, and no profile write |
 
 One more exit exists for failures, and it is not a designed outcome.

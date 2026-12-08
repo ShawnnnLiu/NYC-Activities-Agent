@@ -21,7 +21,16 @@ CRISIS = (
     "If you're in immediate danger, call 911. "
     "I'm here to help you plan a day out whenever you want."
 )
-TOO_LONG = "That message is too long for me to read. Could you shorten it? " + CAPABILITY
+EMERGENCY = (
+    "Please call 911 right now. This sounds like an emergency, and the 911 dispatcher can tell you exactly what to do "
+    "until help arrives. If anyone is near you, tell them what's happening so they can help. "
+    "I'm only a trip planner, so I can't guide you through this, but 911 can."
+)
+EMERGENCY_AND_CRISIS = (
+    EMERGENCY + " If you're thinking about hurting yourself, you can also call or text 988 any time "
+    "to reach the 988 Suicide & Crisis Lifeline."
+)
+TOO_LONG ="That message is too long for me to read. Could you shorten it? " + CAPABILITY
 ERROR = "Something went wrong on my side and nothing was changed. Please send that again."
 NO_ANSWER = "I can't confirm that from the current plan."
 MODEL_SETUP_CODES = {"missing_key", "invalid_key", "permission_denied", "quota_exhausted", "model_unavailable", "network", "model_overloaded", "model_timeout"}
